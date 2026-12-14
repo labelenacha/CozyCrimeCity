@@ -1,0 +1,185 @@
+# CrimeCozyCity — CLAUDE.md
+
+> Documento vivo. Define la visión, el alcance y las reglas de trabajo del proyecto.
+> Todo lo marcado como **[PENDIENTE]** está por decidir con el equipo.
+
+---
+
+## 1. Visión
+
+**CrimeCozyCity** es un juego de **mundo abierto urbano de acción y crimen** con **estética cozy**,
+en **3D** y jugable **100 % en el navegador** (escritorio y móvil).
+La mecánica es la de un sandbox criminal clásico (robar autos, pelear, disparar, atropellar,
+escapar de la policía), pero todo se presenta con un tono **tierno, colorido y amable**:
+ciudad tipo maqueta, colores pastel, animaciones suaves y humor ligero.
+
+El contraste es el corazón del juego: **"caos adorable"**. Lo que en otro juego sería
+brutal, aquí se siente como una travesura de dibujo animado.
+
+### Pilares
+1. **Libertad urbana** — la ciudad es un patio de juegos; el jugador decide qué hacer.
+2. **Estética cozy** — todo debe verse acogedor, incluso el caos.
+3. **Consecuencias caricaturescas** — nada de sangre ni gore; la violencia es slapstick.
+4. **Ciudad viva** — peatones, tráfico, tiendas y rutinas que reaccionan al jugador.
+
+---
+
+## 2. Dirección de arte
+
+Referencias de inspiración (imágenes compartidas al iniciar el proyecto):
+- Ciudad isométrica en pixel art con calles, cruces peatonales, buses, scooters, cafés con terraza.
+- Pueblo isométrico pastel con casas de techo rojizo, árboles otoñales, agua, muelles y tranvía.
+- Barrio ilustrado con calles amplias, casitas y habitantes con forma de animalitos.
+
+Son **solo inspiración de estilo**: todo el arte, personajes y ciudad deben ser **originales**.
+
+### Reglas visuales
+- **Cámara:** 3D ortográfica con ángulo isométrico, siguiendo al jugador. Efecto "maqueta/diorama".
+  **[PENDIENTE: cámara fija o rotable en pasos de 90°]**
+- **Estilo:** 3D **low-poly estilizado**, formas redondeadas, sombreado toon / colores planos, contornos suaves.
+  **[PENDIENTE: evaluar post-proceso "pixel art 3D" (render a baja resolución escalado)]**
+- **Paleta:** pastel cálida — verdes menta, rosados/terracota, celestes de agua, cremas, amarillos otoñales.
+- **Personajes:** **animalitos** muy tiernos, pequeños, redondeados y expresivos ("chibi"). Jugador, peatones y policía son animalitos.
+- **Violencia visual cozy:**
+  - Golpes → estrellitas, nubecitas de polvo, onomatopeyas ("¡poc!", "¡bonk!").
+  - Disparos → proyectiles caricaturescos / confeti / burbujas. **[PENDIENTE: tipo exacto]**
+  - Atropellos → el peatón sale volando en arco (ragdoll suave/caricaturesco), rebota, queda mareado con pajaritos.
+  - **Nunca** sangre, gore, cadáveres ni muerte explícita: los NPC "quedan K.O." y se reincorporan o desaparecen en un *puff*.
+- **UI:** redondeada, tipografía amigable, iconos tipo pegatina.
+
+### Pipeline de arte
+1. **Referencias 2D (Gemini):** el equipo genera imágenes de referencia/concept (vistas de
+   personajes, vehículos, edificios, props) y las deja en `art/references/<categoría>/`.
+2. **Modelado en Blender vía MCP:** Claude modela en Blender a través del servidor MCP de Blender,
+   usando esas imágenes como guía. Archivos fuente `.blend` en `art/blender/<categoría>/`.
+3. **Exportación:** a **glTF binario (`.glb`)** en `public/models/<categoría>/`.
+4. **Carga en el juego:** Three.js (`GLTFLoader`) desde `public/models/`.
+
+Reglas para los modelos:
+- **Escala:** 1 unidad de Blender = 1 metro; eje "arriba" correcto al exportar (+Y en glTF).
+- **Origen (pivot):** en la base del objeto, centrado (los personajes, entre los pies).
+- **Low-poly y presupuesto** (orientativo): personaje ≤ 3k triángulos, vehículo ≤ 5k, edificio ≤ 5k, prop ≤ 500.
+- **Materiales:** pocos y simples; preferir color por vértice o una **textura de paleta compartida**
+  (atlas de colores) para que muchos objetos usen el mismo material.
+- **Ciudad modular:** calles, veredas, esquinas, casas y árboles como piezas en grilla
+  (**[PENDIENTE: tamaño de celda, ej. 4 m]**) para armar barrios y reutilizar con instancing.
+- **Animaciones:** esqueleto compartido entre personajes humanoides; clips con nombres
+  consistentes (`idle`, `walk`, `run`, `jump`, `fall`, `punch`, `shoot`, `knocked`, `getup`, `drive`).
+- **Nombres:** `snake_case`, en inglés (`car_compact.glb`, `tree_autumn_01.glb`).
+
+---
+
+## 3. Alcance de gameplay (MVP)
+
+### 3.1 Jugador
+- Movimiento a pie analógico (teclado/joystick virtual) sobre la ciudad 3D.
+- Caminar, correr, **saltar**, interactuar, entrar/salir de vehículos.
+- Barra de vida (corazones). Al "caer" reaparece en un punto seguro (ej. clínica del barrio).
+
+### 3.2 Acciones de crimen (núcleo)
+| Acción | Descripción | Tono cozy |
+|---|---|---|
+| **Robar autos** | Acercarse a un vehículo y tomarlo; el conductor sale indignado. | El conductor patalea, le salen nubecitas de enojo. |
+| **Golpear peatones** | Ataque cuerpo a cuerpo básico. | Estrellas, "¡bonk!", el NPC queda mareado. |
+| **Disparar armas** | Armas a distancia con munición. | Armas de juguete / caricaturescas. |
+| **Atropellar peatones** | Colisión vehículo ↔ peatón. | Vuelo en arco + rebote + K.O. caricaturesco. |
+
+### 3.3 Vehículos
+- Tipos iniciales: auto compacto, scooter, bus/tranvía. **[PENDIENTE: lista final]**
+- Física arcade (aceleración, frenado, derrape leve, choques con rebote) sobre el controlador de vehículos de Rapier.
+
+### 3.4 Sistema de "búsqueda" (wanted)
+- Nivel de búsqueda de 1 a 5 (iconos tiernos, ej. donitas o estrellitas).
+- Sube con delitos, baja al esconderse o tras un tiempo sin ser visto.
+- La policía es cozy pero persistente. **[PENDIENTE: diseño de la policía]**
+
+### 3.5 Ciudad y NPCs
+- Mapa único pequeño pero denso (unos pocos barrios).
+- Peatones con rutinas simples (caminar, sentarse en bancas, comprar).
+- Tráfico básico que respeta calles y cruces.
+- NPCs reaccionan al crimen: huyen, se esconden, llaman a la policía.
+
+### 3.6 Fuera del MVP (por ahora)
+- Misiones con historia, multijugador, personalización de personaje,
+  economía/propiedades, ciclo día/noche y clima. Se evaluarán después.
+
+---
+
+## 4. Stack técnico
+
+**Plataforma: 100 % web.** El juego es un sitio web que corre en navegadores de escritorio y móvil.
+No hay builds nativos ni instaladores (como mucho, PWA "Agregar a pantalla de inicio").
+
+### Stack (confirmado)
+| Capa | Elección | Notas |
+|---|---|---|
+| Lenguaje | **TypeScript** (strict) | |
+| Render 3D | **Three.js** | WebGL2; cámara ortográfica isométrica. |
+| Física | **Rapier** (`@dimforge/rapier3d-compat`, WASM) | Colisiones, raycasts y controlador de vehículos. |
+| Build / dev server | **Vite** | Hot reload; build estático. |
+| Modelos | **Blender** (vía MCP) → **glTF/GLB** | Ver "Pipeline de arte". Compresión Draco/Meshopt para producción. |
+| Controles móviles | Joystick virtual + botones en pantalla (HTML/CSS sobre el canvas) | |
+| PWA | **vite-plugin-pwa** | Pantalla completa, ícono de inicio, caché de assets. |
+| Tests | **Vitest** (lógica) + **Playwright** (smoke test en navegador, viewport móvil) | |
+| Hosting | Estático (GitHub Pages / Cloudflare Pages / Netlify) | |
+
+### Decisiones técnicas clave
+- **Simulación separada del render:** la lógica (estado de jugador, NPCs, búsqueda, armas) no depende
+  de Three.js; se puede testear con Vitest sin navegador. Física a paso fijo (ej. 60 Hz) con
+  interpolación en el render.
+- **Rendimiento móvil es requisito:** objetivo 60 FPS en un teléfono de gama media.
+  - `InstancedMesh` para piezas repetidas (árboles, faroles, bancas, tramos de calle).
+  - Iluminación simple (1 luz direccional + ambiente/hemisférica); sombras solo cerca de la cámara o falsas (blob shadows).
+  - Limitar `devicePixelRatio` (ej. ≤ 1.5) y, si se adopta, render a baja resolución para el estilo pixelado.
+  - Pools de objetos (peatones, proyectiles, efectos) y desactivar NPCs/física fuera de cámara.
+- **Responsive:** horizontal en móvil (pedir rotar si está en vertical) y escritorio.
+- **Datos en archivos** (JSON/TS): vehículos, armas, NPCs y niveles de búsqueda se definen como datos, no en código.
+
+### Estructura de carpetas (propuesta)
+```
+art/
+  references/      # imágenes de Gemini (concept/referencias)
+  blender/         # archivos .blend fuente
+public/
+  models/          # .glb exportados
+  textures/        # paleta/atlas
+src/
+  core/            # loop, tiempo, input, eventos
+  world/           # ciudad, carga de piezas, tráfico
+  entities/        # jugador, peatones, vehículos, policía
+  systems/         # combate, armas, búsqueda, IA
+  render/          # escena, cámara, materiales, efectos
+  ui/              # HUD y controles táctiles
+  data/            # definiciones de vehículos, armas, NPCs
+tests/
+```
+
+Una vez creado el proyecto, documentar aquí: comandos (`npm run dev`, `build`, `test`) y versiones.
+
+---
+
+## 5. Reglas para Claude al trabajar en este repo
+- Idioma del proyecto: **español** (docs, comentarios de diseño, commits). Código e identificadores en inglés.
+- Respetar siempre la regla de **violencia caricaturesca sin gore**.
+- Todo asset y personaje debe ser **original**; no copiar arte, nombres ni mapas de otros juegos.
+- Al modelar en Blender vía MCP: seguir las reglas de escala, pivot, presupuesto y nombres del
+  pipeline de arte; guardar el `.blend` y exportar el `.glb` en sus carpetas.
+- Preferir sistemas simples y data-driven (tablas de vehículos, armas, NPCs en archivos de datos).
+- Antes de agregar una mecánica nueva, verificar que esté dentro del alcance de la sección 3; si no, preguntar.
+- Mantener este archivo actualizado cuando se tomen decisiones marcadas como **[PENDIENTE]**.
+
+---
+
+## 6. Decisiones pendientes
+
+Plan de trabajo por hitos: ver [ROADMAP.md](ROADMAP.md) (indica en qué hito se necesita cada decisión).
+
+- [x] Stack: TypeScript + Three.js + Rapier + Vite, 100 % web.
+- [ ] Cámara fija o rotable.
+- [ ] Post-proceso pixelado: sí/no.
+- [ ] Tamaño de celda de la ciudad modular.
+- [x] Personajes: animalitos.
+- [ ] Tipo de armas y proyectiles (juguete, agua, confeti…).
+- [ ] Diseño y comportamiento de la policía.
+- [ ] Tamaño y barrios del mapa inicial.
+- [ ] Nombre definitivo del juego y de la ciudad.

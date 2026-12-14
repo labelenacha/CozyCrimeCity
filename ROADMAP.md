@@ -1,0 +1,267 @@
+# CrimeCozyCity — Roadmap
+
+> Plan de trabajo por **hitos iterativos**. Cada hito termina en una **demo jugable en el navegador**
+> (escritorio y móvil) que se puede mostrar y probar. Se avanza al siguiente hito solo cuando el
+> anterior cumple su "Definición de hecho".
+>
+> Visión, estilo y reglas: ver [CLAUDE.md](CLAUDE.md).
+
+---
+
+## Principios de iteración
+
+1. **Primero se juega, después se embellece.** Cada mecánica nace en *greybox* (cubos y cápsulas de
+   colores pastel) y recibe arte final más tarde. Así nunca esperamos a un modelo para probar si algo es divertido.
+2. **Rebanadas verticales.** Cada hito agrega una capacidad completa de punta a punta
+   (lógica + física + render + input + HUD mínimo), no capas sueltas.
+3. **Lógica testeable.** Toda regla de juego (vida, búsqueda, munición, IA) vive en `src/systems/`
+   sin depender de Three.js y se cubre con Vitest.
+4. **Móvil desde el día uno.** Cada demo se prueba también en un teléfono (viewport horizontal, controles táctiles).
+5. **Siempre cozy.** Ninguna demo muestra sangre ni muerte: K.O., estrellitas, *puff*.
+
+### Dos pistas en paralelo
+- **Pista Código:** los hitos de abajo.
+- **Pista Arte:** referencias (Gemini) → Blender (MCP) → `.glb`. Va **un hito por delante**: mientras
+  programamos el hito N, se preparan los modelos que reemplazarán el greybox del hito N.
+
+---
+
+## Mapa general
+
+| Hito | Nombre | Resultado jugable |
+|---|---|---|
+| **H0** | Cimientos | Pantalla con escena 3D isométrica vacía, desplegada en la web. |
+| **H1** | Un animalito en la maqueta | Caminar, correr y saltar por un barrio de cubos. |
+| **H2** | Barrio modular | Primer barrio armado con piezas en grilla, con instancing. |
+| **H3** | ¡Al volante! | Entrar, conducir y salir de autos; robar un auto con conductor. |
+| **H4** | Ciudad viva | Peatones con rutinas y tráfico que circula. |
+| **H5** | Travesuras de contacto | Golpear y atropellar con K.O. caricaturesco. |
+| **H6** | Armas de juguete | Disparar con munición, cambiar de arma. |
+| **H7** | ¡Te buscan! | Nivel de búsqueda 1–5 y policía que persigue. |
+| **H8** | Ciclo de juego completo | Vida, caída y reaparición, HUD, minimapa, pausa. |
+| **H9** | Arte y encanto | Modelos finales, animaciones, VFX, sonido y música. |
+| **H10** | MVP público | Rendimiento móvil, PWA, pruebas y lanzamiento. |
+
+---
+
+## H0 — Cimientos
+
+**Objetivo:** un proyecto que compila, se prueba y se despliega solo.
+
+- [ ] Vite + TypeScript strict + Three.js + Rapier (`rapier3d-compat`).
+- [ ] Estructura de carpetas de CLAUDE.md (`src/core`, `world`, `entities`, `systems`, `render`, `ui`, `data`).
+- [ ] Bucle de juego: física a paso fijo 60 Hz + render interpolado.
+- [ ] Cámara ortográfica isométrica con seguimiento suave (*lerp*) a un objetivo.
+- [ ] Iluminación base cozy: luz direccional cálida + hemisférica, fondo pastel, niebla suave.
+- [ ] Capa de input abstracta (acciones `move`, `run`, `jump`, `interact`, `attack`…) con teclado + gamepad.
+- [ ] Vitest + Playwright (smoke test: la página carga y dibuja en viewport móvil).
+- [ ] CI (GitHub Actions) y despliegue estático automático.
+- [ ] Documentar comandos y versiones en CLAUDE.md.
+
+**Definición de hecho:** la URL pública muestra un suelo pastel con un cubo y la cámara isométrica; CI en verde.
+
+**Decisiones a cerrar:** cámara fija o rotable en 90° · hosting definitivo.
+
+---
+
+## H1 — Un animalito en la maqueta
+
+**Objetivo:** que moverse ya se sienta bien.
+
+- [ ] Controlador de personaje cinemático de Rapier (cápsula): caminar, correr, **saltar**, gravedad, escalones y rampas.
+- [ ] Movimiento relativo a la cámara isométrica; rotación suave hacia la dirección de marcha.
+- [ ] *Coyote time* y *jump buffer* para un salto amable.
+- [ ] Controles táctiles: joystick virtual + botones (correr, saltar, acción).
+- [ ] Barrio greybox: bloques-edificio, veredas, una plaza, obstáculos para saltar.
+- [ ] Sombra *blob* bajo el personaje.
+- [ ] Máquina de estados de animación (aunque en greybox solo cambie un color/escala): `idle`, `walk`, `run`, `jump`, `fall`, `land`.
+- [ ] Panel de depuración (FPS, estado, velocidad) con tecla oculta.
+
+**Definición de hecho:** en teléfono y PC se recorre el barrio caminando, corriendo y saltando sin atravesar paredes ni trabarse.
+
+**Pista Arte (preparar para H2/H9):** referencias del **animalito protagonista** y 2–3 especies de peatones;
+primer modelo low-poly del protagonista con esqueleto compartido.
+
+**Decisiones a cerrar:** especie del protagonista · proporciones chibi (altura en metros).
+
+---
+
+## H2 — Barrio modular
+
+**Objetivo:** la ciudad se arma con piezas y datos, no a mano.
+
+- [ ] Fijar **tamaño de celda** (propuesta: 4 m) y catálogo de piezas: calle recta, esquina, cruce, T, vereda, plaza, lote de casa.
+- [ ] Formato de mapa en datos (JSON o grilla en TS) → generador que instancia piezas.
+- [ ] `InstancedMesh` para piezas repetidas (árboles, faroles, bancas, tramos de calle).
+- [ ] Colisionadores estáticos generados desde el mapa.
+- [ ] Grafo de navegación: **carriles** para autos y **senderos** para peatones (base de H4).
+- [ ] Carga de `.glb` desde `public/models/` con caché y reemplazo transparente del greybox.
+- [ ] Primeras piezas finales de Blender: tramo de calle, casa, árbol otoñal, farol.
+
+**Definición de hecho:** un barrio de ~8×8 celdas generado desde un archivo de datos, a 60 FPS en móvil de gama media.
+
+**Decisiones a cerrar:** tamaño de celda · tamaño del mapa inicial y cantidad de barrios · nombre de la ciudad.
+
+---
+
+## H3 — ¡Al volante!
+
+**Objetivo:** conducir es divertido y robar autos funciona.
+
+- [ ] Vehículo con controlador de Rapier: aceleración, freno, marcha atrás, derrape leve, choques con rebote.
+- [ ] Datos de vehículos en `src/data/vehicles` (velocidad, masa, agarre, asientos, color).
+- [ ] Entrar / salir del vehículo con `interact`; cámara se aleja un poco al conducir.
+- [ ] Autos estacionados por la ciudad.
+- [ ] **Robar auto ocupado:** el conductor animalito es sacado, patalea con nubecitas de enojo y se aleja.
+- [ ] Controles táctiles de conducción (acelerar, frenar, giro con joystick).
+- [ ] Vehículos iniciales en greybox: auto compacto y scooter.
+
+**Definición de hecho:** se puede tomar cualquier auto, recorrer el barrio, chocar y bajarse; robar uno con conductor dentro.
+
+**Decisiones a cerrar:** lista final de vehículos (¿bus/tranvía en MVP?).
+
+---
+
+## H4 — Ciudad viva
+
+**Objetivo:** la ciudad se siente habitada.
+
+- [ ] Peatones animalitos que caminan por senderos, se sientan en bancas, miran vitrinas.
+- [ ] Tráfico que sigue carriles, frena ante obstáculos y respeta cruces (semáforos simples o prioridad).
+- [ ] *Spawner* alrededor del jugador + **pools** de objetos; NPCs fuera de cámara se desactivan.
+- [ ] Reacciones básicas al jugador: esquivar, saludar, asustarse si corre un auto hacia ellos.
+- [ ] Datos de NPCs en `src/data/npcs` (especie, velocidad, personalidad: tímido / valiente / chismoso).
+- [ ] Bus de eventos de "incidentes" (base para H5–H7).
+
+**Definición de hecho:** al recorrer el barrio hay ≥ 30 peatones y ≥ 10 autos circulando sin trabarse, a 60 FPS en móvil.
+
+---
+
+## H5 — Travesuras de contacto
+
+**Objetivo:** golpear y atropellar, todo en clave de dibujo animado.
+
+- [ ] Ataque cuerpo a cuerpo: combo simple (1–2 golpes), área de impacto, retroceso.
+- [ ] Efectos cozy: estrellitas, nubecitas de polvo, onomatopeyas ("¡poc!", "¡bonk!").
+- [ ] Estados del NPC: `dizzy` (pajaritos girando) → `knocked` → `getup` o desaparecer en un *puff*.
+- [ ] Atropello: el peatón sale en arco (ragdoll suave / trayectoria parabólica), rebota y queda mareado.
+- [ ] NPCs reaccionan al crimen: huyen, se esconden, algunos devuelven el golpe, otros "llaman a la policía" (evento para H7).
+- [ ] Los NPCs también pueden golpear al jugador (preparación de la vida en H8).
+
+**Definición de hecho:** golpear y atropellar se ve gracioso, nunca violento; tests de la lógica de estados K.O.
+
+---
+
+## H6 — Armas de juguete
+
+**Objetivo:** disparar a distancia con armas caricaturescas.
+
+- [ ] Definir el tipo de armas (propuesta: lanzaburbujas, pistola de agua, cañón de confeti, honda de malvaviscos).
+- [ ] Datos en `src/data/weapons` (cadencia, alcance, munición, efecto, proyectil).
+- [ ] Apuntado asistido para vista isométrica (auto-apuntar al objetivo más cercano en el cono de mira; en PC, mouse).
+- [ ] Proyectiles con pool, impactos con VFX (burbujas que revientan, confeti, salpicaduras).
+- [ ] Munición, recarga y cambio de arma (rueda/botones).
+- [ ] Recoger armas y munición en el mundo; disparar desde el vehículo (opcional en MVP).
+
+**Definición de hecho:** se puede disparar a NPCs y autos con al menos 2 armas, en PC y móvil, con apuntado cómodo en ambas.
+
+**Decisiones a cerrar:** tipo exacto de armas y proyectiles.
+
+---
+
+## H7 — ¡Te buscan!
+
+**Objetivo:** el crimen tiene consecuencias divertidas.
+
+- [ ] Sistema de búsqueda 1–5 (iconos tiernos: donitas o estrellitas) basado en una tabla de delitos → puntos.
+- [ ] Testigos: el nivel solo sube si alguien ve el delito.
+- [ ] Bajada del nivel: escapar de la vista de la policía + tiempo, o esconderse (callejones, garajes, arbustos).
+- [ ] Policía animalita: patrulla a pie y en auto, persigue, intenta "atrapar" (no matar).
+- [ ] Escalada por nivel (más patrullas, bloqueos de calle, helicóptero-globo en nivel 5, etc.) definida en datos.
+- [ ] Ser atrapado: animación cozy (te llevan a la comisaría) y penalización suave.
+
+**Definición de hecho:** cometer delitos sube el nivel, la policía persigue de forma creíble y se puede escapar; lógica cubierta con Vitest.
+
+**Decisiones a cerrar:** diseño y comportamiento de la policía · penalización al ser atrapado.
+
+---
+
+## H8 — Ciclo de juego completo
+
+**Objetivo:** una sesión de juego con principio, caos y reinicio.
+
+- [ ] Vida en corazones; daño por golpes, choques, proyectiles.
+- [ ] "Caer" → reaparecer en la clínica del barrio (con penalización suave).
+- [ ] HUD: corazones, arma y munición, nivel de búsqueda, velocímetro al conducir.
+- [ ] Minimapa con calles, jugador, policía y puntos de interés.
+- [ ] Menú de pausa, opciones (volumen, calidad gráfica, controles), pantalla de título.
+- [ ] Guardado simple en `localStorage` (opciones y estadísticas).
+- [ ] Aviso "gira tu teléfono" en vertical.
+
+**Definición de hecho:** se puede jugar 15 minutos seguidos en móvil sin bloqueos, con todos los sistemas activos.
+
+---
+
+## H9 — Arte y encanto
+
+**Objetivo:** que se vea y suene como un diorama tierno.
+
+- [ ] Reemplazar todo el greybox por modelos finales de Blender (presupuestos de CLAUDE.md).
+- [ ] Textura de paleta compartida (atlas) y materiales toon.
+- [ ] Animaciones con esqueleto compartido: `idle`, `walk`, `run`, `jump`, `fall`, `punch`, `shoot`, `knocked`, `getup`, `drive`.
+- [ ] Variedad de especies y colores para peatones y policía.
+- [ ] VFX pulidos (polvo al correr, humo de escape, confeti, *puffs*).
+- [ ] Sonido: pasos, motores, "bonks", sirenas tiernas; música ambiente relajada.
+- [ ] Evaluar post-proceso "pixel art 3D" y contornos suaves.
+- [ ] Detalles de vida: cafés con terraza, muelles, agua, árboles otoñales.
+
+**Definición de hecho:** las capturas del juego transmiten "caos adorable" sin explicación.
+
+**Decisiones a cerrar:** post-proceso pixelado sí/no.
+
+---
+
+## H10 — MVP público
+
+**Objetivo:** lanzar una versión jugable a cualquiera con un enlace.
+
+- [ ] Perfilado en teléfono de gama media: 60 FPS objetivo, `devicePixelRatio ≤ 1.5`, LOD y culling.
+- [ ] Compresión de modelos (Draco/Meshopt) y texturas; carga progresiva con pantalla de carga cozy.
+- [ ] PWA (`vite-plugin-pwa`): pantalla completa, ícono, caché offline de assets.
+- [ ] Pruebas Playwright de recorrido principal en viewport móvil y escritorio.
+- [ ] Sesión de playtest con 3–5 personas y ronda de ajustes.
+- [ ] Página de inicio con nombre, capturas y botón "Jugar".
+
+**Definición de hecho:** URL pública estable, instalable como app, probada en Android, iOS y escritorio.
+
+**Decisiones a cerrar:** nombre definitivo del juego.
+
+---
+
+## Después del MVP (ideas a evaluar)
+
+Fuera del alcance actual según CLAUDE.md §3.6; se priorizarán tras el lanzamiento:
+
+- Misiones con historia y personajes recurrentes.
+- Ciclo día/noche y clima (lluvia, hojas al viento).
+- Radio en los vehículos con estaciones originales.
+- Más barrios, vehículos (bus, tranvía, bote) y armas.
+- Personalización del animalito (gorritos, ropa).
+- Economía: tiendas, dinero, propiedades.
+- Actividades secundarias (carreras, entregas, minijuegos).
+- Multijugador.
+
+---
+
+## Tablero de decisiones pendientes (por hito)
+
+| Decisión | Se necesita en |
+|---|---|
+| Cámara fija o rotable | H0 |
+| Especie y proporciones del protagonista | H1 |
+| Tamaño de celda, tamaño del mapa y barrios | H2 |
+| Lista final de vehículos | H3 |
+| Tipo de armas y proyectiles | H6 |
+| Diseño de la policía y penalización | H7 |
+| Post-proceso pixelado | H9 |
+| Nombre del juego y de la ciudad | H10 |
