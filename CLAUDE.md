@@ -154,7 +154,28 @@ src/
 tests/
 ```
 
-Una vez creado el proyecto, documentar aquí: comandos (`npm run dev`, `build`, `test`) y versiones.
+### Comandos
+| Comando | Qué hace |
+|---|---|
+| `npm install` | Instala dependencias (Node ≥ 22). |
+| `npm run dev` | Servidor de desarrollo con hot reload en `http://localhost:5173` (también accesible desde el teléfono en la red local). |
+| `npm run typecheck` | Verifica tipos con `tsc`. |
+| `npm test` | Tests de lógica con Vitest (`tests/unit/`). |
+| `npm run test:e2e` | Smoke tests con Playwright en escritorio y móvil horizontal (`tests/e2e/`; la primera vez: `npx playwright install chromium`). |
+| `npm run build` | Typecheck + build estático en `dist/`. |
+| `npm run preview` | Sirve el build de `dist/`. |
+
+CI (`.github/workflows/ci.yml`): en cada push y PR corre tipos, Vitest, build y Playwright; en `main` publica `dist/` en GitHub Pages.
+
+### Versiones (H0, dic 2026)
+TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 · Vitest 5.1 · Playwright 1.66.
+
+### Convenciones técnicas
+- Ejes del mundo: +Y arriba, suelo en el plano XZ, 1 unidad = 1 metro.
+- Cámara isométrica: yaw 45°, pitch ≈ 35,26° (`src/core/iso.ts`); el input de pantalla se convierte a dirección en el suelo con `screenToGround`.
+- Simulación a 60 Hz fijos (`FixedStepper`); el render interpola con `alpha`.
+- El input se lee como **acciones** (`move`, `run`, `jump`, `interact`, `attack`), nunca teclas sueltas.
+- `window.__ccc` expone ganchos de depuración que usan los tests de Playwright.
 
 ---
 

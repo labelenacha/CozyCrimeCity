@@ -48,15 +48,15 @@
 
 **Objetivo:** un proyecto que compila, se prueba y se despliega solo.
 
-- [ ] Vite + TypeScript strict + Three.js + Rapier (`rapier3d-compat`).
-- [ ] Estructura de carpetas de CLAUDE.md (`src/core`, `world`, `entities`, `systems`, `render`, `ui`, `data`).
-- [ ] Bucle de juego: física a paso fijo 60 Hz + render interpolado.
-- [ ] Cámara ortográfica isométrica con seguimiento suave (*lerp*) a un objetivo.
-- [ ] Iluminación base cozy: luz direccional cálida + hemisférica, fondo pastel, niebla suave.
-- [ ] Capa de input abstracta (acciones `move`, `run`, `jump`, `interact`, `attack`…) con teclado + gamepad.
-- [ ] Vitest + Playwright (smoke test: la página carga y dibuja en viewport móvil).
+- [x] Vite + TypeScript strict + Three.js + Rapier (`rapier3d-compat`).
+- [x] Estructura de carpetas de CLAUDE.md (`src/core`, `world`, `entities`, `systems`, `render`, `ui`, `data`).
+- [x] Bucle de juego: física a paso fijo 60 Hz + render interpolado.
+- [x] Cámara ortográfica isométrica con seguimiento suave (*lerp*) a un objetivo.
+- [x] Iluminación base cozy: luz direccional cálida + hemisférica, fondo pastel, niebla suave.
+- [x] Capa de input abstracta (acciones `move`, `run`, `jump`, `interact`, `attack`…) con teclado + gamepad.
+- [x] Vitest + Playwright (smoke test: la página carga y dibuja en viewport móvil).
 - [ ] CI (GitHub Actions) y despliegue estático automático.
-- [ ] Documentar comandos y versiones en CLAUDE.md.
+- [x] Documentar comandos y versiones en CLAUDE.md.
 
 **Definición de hecho:** la URL pública muestra un suelo pastel con un cubo y la cámara isométrica; CI en verde.
 

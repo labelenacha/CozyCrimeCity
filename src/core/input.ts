@@ -1,0 +1,132 @@
+import type { Vec2 } from './iso';
+
+/**
+ * Capa de input abstracta: el juego solo conoce acciones, no teclas ni botones.
+ * Fuentes en H0: teclado y gamepad. El joystick táctil se agrega en H1.
+ */
+export type ButtonAction = 'run' | 'jump' | 'interact' | 'attack';
+
+export interface InputFrame {
+  /** Dirección de movimiento en pantalla (x = derecha, y = arriba), magnitud 0..1. */
+  move: Vec2;
+  run: boolean;
+}
+
+/** Teclas por acción, usando `KeyboardEvent.code` (independiente de la distribución del teclado). */
+export const KEY_BINDINGS: Record<ButtonAction | 'up' | 'down' | 'left' | 'right', readonly string[]> = {
+  up: ['KeyW', 'ArrowUp'],
+  down: ['KeyS', 'ArrowDown'],
+  left: ['KeyA', 'ArrowLeft'],
+  right: ['KeyD', 'ArrowRight'],
+  run: ['ShiftLeft', 'ShiftRight'],
+  jump: ['Space'],
+  interact: ['KeyE', 'KeyF'],
+  attack: ['KeyJ'],
+};
+
+/** Botones de un gamepad con mapeo "standard" (A, B, X, RB/RT). */
+const GAMEPAD_BUTTONS: Record<ButtonAction, readonly number[]> = {
+  jump: [0],
+  interact: [1, 3],
+  attack: [2],
+  run: [5, 7],
+};
+
+const STICK_DEADZONE = 0.18;
+
+/** Dirección normalizada a partir de las teclas presionadas. */
+export function keysToMove(pressed: ReadonlySet<string>): Vec2 {
+  const any = (codes: readonly string[]) => codes.some((c) => pressed.has(c));
+  const x = (any(KEY_BINDINGS.right) ? 1 : 0) - (any(KEY_BINDINGS.left) ? 1 : 0);
+  const y = (any(KEY_BINDINGS.up) ? 1 : 0) - (any(KEY_BINDINGS.down) ? 1 : 0);
+  const len = Math.hypot(x, y);
+  return len > 0 ? { x: x / len, y: y / len } : { x: 0, y: 0 };
+}
+
+/** Aplica zona muerta radial y reescala para que el borde de la zona muerta sea 0. */
+export function applyDeadzone(stick: Vec2, deadzone = STICK_DEADZONE): Vec2 {
+  const len = Math.hypot(stick.x, stick.y);
+  if (len <= deadzone) return { x: 0, y: 0 };
+  const scaled = Math.min((len - deadzone) / (1 - deadzone), 1);
+  return { x: (stick.x / len) * scaled, y: (stick.y / len) * scaled };
+}
+
+export class Input {
+  private readonly keys = new Set<string>();
+  /** Acciones presionadas desde el último `consume` (para no perder toques entre pasos fijos). */
+  private readonly pressedLatch = new Set<ButtonAction>();
+  private readonly prevGamepadButtons = new Map<number, boolean>();
+
+  constructor(private readonly target: Window = window) {
+    target.addEventListener('keydown', this.onKeyDown);
+    target.addEventListener('keyup', this.onKeyUp);
+    target.addEventListener('blur', this.onBlur);
+  }
+
+  dispose(): void {
+    this.target.removeEventListener('keydown', this.onKeyDown);
+    this.target.removeEventListener('keyup', this.onKeyUp);
+    this.target.removeEventListener('blur', this.onBlur);
+  }
+
+  /** Estado continuo (movimiento y botones mantenidos). Llamar una vez por paso de simulación. */
+  read(): InputFrame {
+    const pad = this.pollGamepad();
+    const keyMove = keysToMove(this.keys);
+    const move = Math.hypot(pad.move.x, pad.move.y) > Math.hypot(keyMove.x, keyMove.y) ? pad.move : keyMove;
+    const run = this.isKeyHeld('run') || pad.held.has('run');
+    return { move, run };
+  }
+
+  /** Devuelve si la acción fue presionada desde la última consulta y la limpia. */
+  consumePressed(action: ButtonAction): boolean {
+    const was = this.pressedLatch.has(action);
+    this.pressedLatch.delete(action);
+    return was;
+  }
+
+  private isKeyHeld(action: ButtonAction): boolean {
+    return KEY_BINDINGS[action].some((c) => this.keys.has(c));
+  }
+
+  private pollGamepad(): { move: Vec2; held: Set<ButtonAction> } {
+    const held = new Set<ButtonAction>();
+    const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
+    const pad = Array.from(pads).find((p) => p?.connected);
+    if (!pad) return { move: { x: 0, y: 0 }, held };
+
+    // En el gamepad, el eje Y es positivo hacia abajo.
+    const move = applyDeadzone({ x: pad.axes[0] ?? 0, y: -(pad.axes[1] ?? 0) });
+    for (const [action, indices] of Object.entries(GAMEPAD_BUTTONS) as [ButtonAction, readonly number[]][]) {
+      for (const i of indices) {
+        const down = pad.buttons[i]?.pressed ?? false;
+        if (down) held.add(action);
+        if (down && !this.prevGamepadButtons.get(i)) this.pressedLatch.add(action);
+        this.prevGamepadButtons.set(i, down);
+      }
+    }
+    return { move, held };
+  }
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    const isBound = Object.values(KEY_BINDINGS).some((codes) => codes.includes(e.code));
+    if (isBound) e.preventDefault();
+    if (!e.repeat) {
+      for (const [action, codes] of Object.entries(KEY_BINDINGS)) {
+        if (codes.includes(e.code) && action !== 'up' && action !== 'down' && action !== 'left' && action !== 'right') {
+          this.pressedLatch.add(action as ButtonAction);
+        }
+      }
+    }
+    this.keys.add(e.code);
+  };
+
+  private readonly onKeyUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+  };
+
+  private readonly onBlur = (): void => {
+    this.keys.clear();
+    this.pressedLatch.clear();
+  };
+}
