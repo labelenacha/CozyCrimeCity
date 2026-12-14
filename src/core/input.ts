@@ -2,7 +2,7 @@ import type { Vec2 } from './iso';
 
 /**
  * Capa de input abstracta: el juego solo conoce acciones, no teclas ni botones.
- * Fuentes en H0: teclado y gamepad. El joystick táctil se agrega en H1.
+ * Fuentes: teclado, gamepad y controles virtuales (táctiles) que llaman a `setVirtual*`.
  */
 export type ButtonAction = 'run' | 'jump' | 'interact' | 'attack';
 
@@ -56,6 +56,10 @@ export class Input {
   /** Acciones presionadas desde el último `consume` (para no perder toques entre pasos fijos). */
   private readonly pressedLatch = new Set<ButtonAction>();
   private readonly prevGamepadButtons = new Map<number, boolean>();
+  private padHeld = new Set<ButtonAction>();
+  /** Estado de los controles táctiles. */
+  private virtualMove: Vec2 = { x: 0, y: 0 };
+  private readonly virtualHeld = new Set<ButtonAction>();
 
   constructor(private readonly target: Window = window) {
     target.addEventListener('keydown', this.onKeyDown);
@@ -72,10 +76,27 @@ export class Input {
   /** Estado continuo (movimiento y botones mantenidos). Llamar una vez por paso de simulación. */
   read(): InputFrame {
     const pad = this.pollGamepad();
-    const keyMove = keysToMove(this.keys);
-    const move = Math.hypot(pad.move.x, pad.move.y) > Math.hypot(keyMove.x, keyMove.y) ? pad.move : keyMove;
-    const run = this.isKeyHeld('run') || pad.held.has('run');
-    return { move, run };
+    this.padHeld = pad.held;
+    const candidates = [keysToMove(this.keys), pad.move, this.virtualMove];
+    const move = candidates.reduce((best, m) => (Math.hypot(m.x, m.y) > Math.hypot(best.x, best.y) ? m : best));
+    return { move, run: this.isHeld('run') };
+  }
+
+  /** Si la acción está mantenida por cualquier fuente. Usar después de `read()` en el mismo paso. */
+  isHeld(action: ButtonAction): boolean {
+    return this.isKeyHeld(action) || this.padHeld.has(action) || this.virtualHeld.has(action);
+  }
+
+  /** Joystick virtual: dirección en pantalla (x derecha, y arriba), magnitud 0..1. */
+  setVirtualMove(move: Vec2): void {
+    this.virtualMove = move;
+  }
+
+  /** Botón virtual presionado o soltado. */
+  setVirtualButton(action: ButtonAction, down: boolean): void {
+    if (down && !this.virtualHeld.has(action)) this.pressedLatch.add(action);
+    if (down) this.virtualHeld.add(action);
+    else this.virtualHeld.delete(action);
   }
 
   /** Devuelve si la acción fue presionada desde la última consulta y la limpia. */
@@ -128,5 +149,7 @@ export class Input {
   private readonly onBlur = (): void => {
     this.keys.clear();
     this.pressedLatch.clear();
+    this.virtualHeld.clear();
+    this.virtualMove = { x: 0, y: 0 };
   };
 }

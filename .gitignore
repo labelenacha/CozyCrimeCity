@@ -6,3 +6,7 @@ playwright-report/
 .DS_Store
 # Blender
 *.blend1
+# Blender: renders de revisión y archivos intermedios
+art/blender/**/_preview/
+art/blender/**/_build/
+art/blockbench/**/_preview/

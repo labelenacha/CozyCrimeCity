@@ -1,0 +1,9 @@
+Create a character turnaround / model sheet of this cat for 3D modeling, in one wide horizontal image.
+
+Five ORTHOGRAPHIC views (no perspective), left to right: FRONT, LEFT SIDE (facing left), BACK, TOP (seen from directly above, head pointing up in the image), THREE-QUARTER FRONT.
+
+The SAME neutral pose in all five views: standing on all four legs, legs straight and slightly apart, head looking straight forward (not tilted, not turned), mouth closed, eyes open, tail raised with the same gentle curve.
+
+All views at exactly the same scale, standing on the same horizontal ground line, with the ear tips at the same height in front, side and back views. Leave clear space between views so they don't overlap.
+
+Flat colors, no outlines, no shading, white background, no text.

@@ -14,7 +14,7 @@ export class IsoCameraRig {
 
   constructor(
     /** Metros de mundo visibles en vertical. */
-    private viewHeight = 18,
+    private viewHeight = 9,
     /** Velocidad de seguimiento (1/s): más alto = más pegado al objetivo. */
     private readonly followRate = 6,
     distance = 60,
