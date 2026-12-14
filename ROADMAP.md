@@ -55,7 +55,7 @@
 - [x] Iluminación base cozy: luz direccional cálida + hemisférica, fondo pastel, niebla suave.
 - [x] Capa de input abstracta (acciones `move`, `run`, `jump`, `interact`, `attack`…) con teclado + gamepad.
 - [x] Vitest + Playwright (smoke test: la página carga y dibuja en viewport móvil).
-- [ ] CI (GitHub Actions) y despliegue estático automático.
+- [x] CI (GitHub Actions) y despliegue estático automático → https://labelenacha.github.io/CrimeCozyCity/
 - [x] Documentar comandos y versiones en CLAUDE.md.
 
 **Definición de hecho:** la URL pública muestra un suelo pastel con un cubo y la cámara isométrica; CI en verde.
