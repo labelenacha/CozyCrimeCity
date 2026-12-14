@@ -40,6 +40,8 @@ Son **solo inspiración de estilo**: todo el arte, personajes y ciudad deben ser
   **[PENDIENTE: evaluar post-proceso "pixel art 3D" (render a baja resolución escalado)]**
 - **Paleta:** pastel cálida — verdes menta, rosados/terracota, celestes de agua, cremas, amarillos otoñales.
 - **Personajes:** **animalitos** muy tiernos, pequeños, redondeados y expresivos ("chibi"). Jugador, peatones y policía son animalitos.
+  Protagonista: **gato atigrado naranja** (referencia: `art/references/characters/cat_sheet.webp`).
+  Postura: **cuadrúpedo**, fiel a la hoja de referencia.
 - **Violencia visual cozy:**
   - Golpes → estrellitas, nubecitas de polvo, onomatopeyas ("¡poc!", "¡bonk!").
   - Disparos → proyectiles caricaturescos / confeti / burbujas. **[PENDIENTE: tipo exacto]**
@@ -54,6 +56,26 @@ Son **solo inspiración de estilo**: todo el arte, personajes y ciudad deben ser
    usando esas imágenes como guía. Archivos fuente `.blend` en `art/blender/<categoría>/`.
 3. **Exportación:** a **glTF binario (`.glb`)** en `public/models/<categoría>/`.
 4. **Carga en el juego:** Three.js (`GLTFLoader`) desde `public/models/`.
+
+**Personajes en Blender** (decisión 14 dic 2026; reemplaza el intento en Blockbench, que se descartó).
+Proceso completo, inputs requeridos y checkpoints: [art/GUIA_PERSONAJE_BLENDER.md](art/GUIA_PERSONAJE_BLENDER.md).
+- **Nunca proyectar ni calcar las hojas de sprites** (`*_sheet.webp`): son pixel art de baja resolución con
+  vistas en poses distintas. Sirven para el diseño; para modelar se usan *model sheets* ortográficas en
+  `art/references/characters/<especie>/`.
+- **Estilo (decidido):** formas redondeadas low-poly (≤ 3k tris), textura pequeña pintada a mano con
+  **colores planos** de la paleta (sin contorno, sombras ni píxeles dibujados), sombreado **toon** del juego y
+  **contorno marrón** con *inverted hull*. Cara en zona de UV aparte para intercambiar expresiones.
+  El look pixelado, si se adopta, viene del post-proceso y no de la textura.
+- Revisión con el equipo en cada checkpoint: silueta → color → animación.
+- El `.glb` va a `public/models/characters/<especie>.glb`; el juego lo normaliza al alto de `src/data/player.ts`.
+- Lo de Blockbench (`art/blockbench/`) queda solo como histórico.
+- **Gato (dic 2026):** pipeline reproducible en `art/blender/characters/cat_hq/`, en este orden:
+  `make_refs.py` (recorta vistas, sistema) → `build_blockout.py` (malla, Blender) → `uv_dump.py` (Blender) →
+  `paint_texture.py` (textura de paleta proyectando las vistas, sistema) → `apply_texture.py` (Blender) →
+  `rig_anim.py` (esqueleto + clips, Blender) → `export_glb.py` (Blender) → `validate_glb.py` (sistema).
+  `render_views.py` + `compare.py` miden la silueta contra la referencia (IoU) y `anim_preview.py` renderiza clips.
+  Los de Blender se corren por MCP con `exec(open(ruta).read(), ns)`. El contorno es un casco invertido en
+  `src/render/cat-model.ts`.
 
 Reglas para los modelos:
 - **Escala:** 1 unidad de Blender = 1 metro; eje "arriba" correcto al exportar (+Y en glTF).
@@ -176,6 +198,10 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
 - Simulación a 60 Hz fijos (`FixedStepper`); el render interpola con `alpha`.
 - El input se lee como **acciones** (`move`, `run`, `jump`, `interact`, `attack`), nunca teclas sueltas.
 - `window.__ccc` expone ganchos de depuración que usan los tests de Playwright.
+- Panel de depuración: **F3** o la tecla `` ` `` (o `?debug` en la URL).
+- Escaleras: se ven con peldaños pero colisionan como **rampa invisible** (el autostep de Rapier
+  falla al acercarse despacio). El autostep (≤ 0,35 m) queda para cordones y bordes bajos.
+- Movimiento a pie en `src/systems/locomotion.ts` (puro, testeado); la física solo resuelve colisiones.
 
 ---
 
@@ -199,7 +225,7 @@ Plan de trabajo por hitos: ver [ROADMAP.md](ROADMAP.md) (indica en qué hito se 
 - [ ] Cámara fija o rotable.
 - [ ] Post-proceso pixelado: sí/no.
 - [ ] Tamaño de celda de la ciudad modular.
-- [x] Personajes: animalitos.
+- [x] Personajes: animalitos. Protagonista: gato atigrado naranja.
 - [ ] Tipo de armas y proyectiles (juguete, agua, confeti…).
 - [ ] Diseño y comportamiento de la policía.
 - [ ] Tamaño y barrios del mapa inicial.

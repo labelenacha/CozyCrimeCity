@@ -68,21 +68,23 @@
 
 **Objetivo:** que moverse ya se sienta bien.
 
-- [ ] Controlador de personaje cinemático de Rapier (cápsula): caminar, correr, **saltar**, gravedad, escalones y rampas.
-- [ ] Movimiento relativo a la cámara isométrica; rotación suave hacia la dirección de marcha.
-- [ ] *Coyote time* y *jump buffer* para un salto amable.
-- [ ] Controles táctiles: joystick virtual + botones (correr, saltar, acción).
-- [ ] Barrio greybox: bloques-edificio, veredas, una plaza, obstáculos para saltar.
-- [ ] Sombra *blob* bajo el personaje.
-- [ ] Máquina de estados de animación (aunque en greybox solo cambie un color/escala): `idle`, `walk`, `run`, `jump`, `fall`, `land`.
-- [ ] Panel de depuración (FPS, estado, velocidad) con tecla oculta.
+- [x] Controlador de personaje cinemático de Rapier (cápsula): caminar, correr, **saltar**, gravedad, escalones y rampas.
+- [x] Movimiento relativo a la cámara isométrica; rotación suave hacia la dirección de marcha.
+- [x] *Coyote time* y *jump buffer* para un salto amable.
+- [x] Controles táctiles: joystick virtual + botones (correr, saltar, acción).
+- [x] Barrio greybox: bloques-edificio, veredas, una plaza, obstáculos para saltar.
+- [x] Sombra *blob* bajo el personaje.
+- [x] Máquina de estados de animación (aunque en greybox solo cambie un color/escala): `idle`, `walk`, `run`, `jump`, `fall`, `land`.
+- [x] Panel de depuración (FPS, estado, velocidad) con tecla oculta.
 
 **Definición de hecho:** en teléfono y PC se recorre el barrio caminando, corriendo y saltando sin atravesar paredes ni trabarse.
 
 **Pista Arte (preparar para H2/H9):** referencias del **animalito protagonista** y 2–3 especies de peatones;
 primer modelo low-poly del protagonista con esqueleto compartido.
+- [x] Gato protagonista modelado en **Blockbench** (cajas + textura de píxeles de su hoja de referencia,
+  huesos y clips `idle`, `walk`, `run`, `jump`, `fall`, `land`) e integrado en el juego.
 
-**Decisiones a cerrar:** especie del protagonista · proporciones chibi (altura en metros).
+**Decisiones:** ~~especie del protagonista~~ → **gato atigrado naranja** · ~~postura~~ → **cuadrúpedo** como la referencia (~0,9 m en el juego).
 
 ---
 
@@ -258,7 +260,7 @@ Fuera del alcance actual según CLAUDE.md §3.6; se priorizarán tras el lanzami
 | Decisión | Se necesita en |
 |---|---|
 | Cámara fija o rotable | H0 |
-| Especie y proporciones del protagonista | H1 |
+| ~~Especie~~ (gato) y proporciones del protagonista | H1 |
 | Tamaño de celda, tamaño del mapa y barrios | H2 |
 | Lista final de vehículos | H3 |
 | Tipo de armas y proyectiles | H6 |

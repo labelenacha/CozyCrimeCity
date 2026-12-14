@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GREYBOX_BLOCKS, GROUND_SIZE } from '../world/greybox';
+import { GREYBOX_BLOCKS, GREYBOX_RAMPS, GREYBOX_STAIRS, GROUND_SIZE, rampTransform, stairsBlocks } from '../world/greybox';
 import { toonMaterial } from './materials';
 import { PALETTE } from './palette';
 
@@ -77,18 +77,23 @@ function addGreybox(scene: THREE.Scene): void {
   }
 
   const box = new THREE.BoxGeometry(1, 1, 1);
-  for (const b of GREYBOX_BLOCKS) {
+  for (const b of [...GREYBOX_BLOCKS, ...GREYBOX_STAIRS.flatMap(stairsBlocks)]) {
     const mesh = new THREE.Mesh(box, toonMaterial(b.color));
     mesh.scale.set(b.width, b.height, b.depth);
-    mesh.position.set(b.x, b.height / 2, b.z);
+    mesh.position.set(b.x, (b.y ?? 0) + b.height / 2, b.z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     scene.add(mesh);
   }
-}
 
-export function createPlayerMesh(size: number): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), toonMaterial(PALETTE.player));
-  mesh.castShadow = true;
-  return mesh;
+  for (const r of GREYBOX_RAMPS) {
+    const t = rampTransform(r);
+    const mesh = new THREE.Mesh(box, toonMaterial(r.color));
+    mesh.scale.set(t.halfExtents.x * 2, t.halfExtents.y * 2, t.halfExtents.z * 2);
+    mesh.position.set(t.center.x, t.center.y, t.center.z);
+    mesh.quaternion.set(t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
 }

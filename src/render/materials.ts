@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /** Rampa de 3 tonos compartida: sombreado toon suave para todo el mundo. */
 let gradient: THREE.DataTexture | null = null;
 
-function toonGradient(): THREE.DataTexture {
+export function toonGradient(): THREE.DataTexture {
   if (gradient) return gradient;
   const steps = new Uint8Array([150, 210, 255]);
   const tex = new THREE.DataTexture(steps, steps.length, 1, THREE.RedFormat);
