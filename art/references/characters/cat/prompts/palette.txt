@@ -1,1 +1,0 @@
-Now a simple color palette chart of this cat: flat square swatches in a single row for base fur, stripes, cream, pink (ears/cheeks/nose), eyes, nose. Write the name and HEX code under each swatch. White background.

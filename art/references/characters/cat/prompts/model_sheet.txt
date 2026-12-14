@@ -1,9 +1,1 @@
-Create a character turnaround / model sheet of this cat for 3D modeling, in one wide horizontal image.
-
-Five ORTHOGRAPHIC views (no perspective), left to right: FRONT, LEFT SIDE (facing left), BACK, TOP (seen from directly above, head pointing up in the image), THREE-QUARTER FRONT.
-
-The SAME neutral pose in all five views: standing on all four legs, legs straight and slightly apart, head looking straight forward (not tilted, not turned), mouth closed, eyes open, tail raised with the same gentle curve.
-
-All views at exactly the same scale, standing on the same horizontal ground line, with the ear tips at the same height in front, side and back views. Leave clear space between views so they don't overlap.
-
-Flat colors, no outlines, no shading, white background, no text.
+The attached sprite sheet shows my original game character: a cute chibi orange tabby cat (big round head, small bean-shaped body, short legs, cream chest/muzzle/paws, pink inner ears and cheeks, darker orange stripes on head, back, legs and tail, curved tail, big shiny black eyes). Create a character turnaround / model sheet of THIS EXACT cat for 3D modeling, in one wide horizontal 16:9 image, highest resolution. Five ORTHOGRAPHIC views (no perspective), left to right: FRONT, LEFT SIDE (facing left), BACK, TOP (seen from directly above, head pointing up in the image), THREE-QUARTER FRONT. The SAME neutral pose in all five views: standing on all four legs, legs straight and slightly apart, head looking straight forward (not tilted, not turned), mouth closed, eyes open, tail raised with the same gentle curve. All views at exactly the same scale, standing on the same horizontal ground line, ear tips at the same height in front, side and back views, clear space between views. Keep the exact same design, proportions, colors and stripe pattern. Clean smooth illustration, NOT pixel art. Flat colors only: no outlines, no line art, no shading, no gradients, no highlights, no ground shadows. Plain pure white background, no text, no labels, no watermark.

@@ -1,13 +1,1 @@
-The second attached image is the approved model sheet of this cat: match its head shape and face exactly.
-
-Now a facial expression sheet of the same cat: only the head, seen from the FRONT, orthographic, head straight, identical size and position in every panel.
-
-A 3x2 grid with these six expressions:
-1) neutral, eyes open
-2) happy, eyes closed as upward arcs, small smile
-3) blink, eyes fully closed as straight lines
-4) dizzy / knocked out, cartoon spiral eyes, cute (no injuries)
-5) annoyed, frowning eyebrows, little pout
-6) surprised, wide round eyes, small open mouth
-
-Flat colors, no outlines, no shading, white background, no text.
+Great. Now a facial expression sheet of exactly this cat (same head shape and face as the approved model sheet): only the head, seen strictly from the FRONT, orthographic, head straight, identical size and position in every panel, in a 3x2 grid in one 16:9 image. Expressions: 1) neutral, eyes open; 2) happy, eyes closed as upward arcs, small smile; 3) blink, eyes fully closed as straight lines; 4) dizzy / knocked out, cartoon spiral eyes, cute, no injuries; 5) annoyed, frowning eyebrows, little pout; 6) surprised, wide round eyes, small open mouth. Only the eyes, eyebrows and mouth change between panels. Flat colors, no outlines, no shading, white background, no text.

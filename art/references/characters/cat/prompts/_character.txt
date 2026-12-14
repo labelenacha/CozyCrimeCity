@@ -1,8 +1,0 @@
-The attached sprite sheet shows my original game character: a cute chibi orange tabby cat. Study it carefully: big round head, small bean-shaped body, short legs, cream chest/muzzle/paws, pink inner ears and cheeks, darker orange stripes on head, back, legs and tail, curved tail, big shiny black eyes.
-
-Create a new reference image of THIS EXACT cat so a 3D artist can model it:
-- Keep the exact same design, proportions, colors and stripe pattern.
-- Clean smooth illustration, NOT pixel art.
-- Flat colors only: no outlines, no line art, no shading, no gradients, no highlights, no shadows on the ground.
-- Plain pure white background, no text, no labels, no watermark.
-

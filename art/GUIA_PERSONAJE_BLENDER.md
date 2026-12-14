@@ -1,83 +1,128 @@
-# Guía: de la hoja de referencia a un personaje 3D de calidad (Blender)
+# Guía: generar un personaje 3D (de la hoja de Gemini al juego)
 
-> Caso piloto: el gato atigrado naranja. La misma guía sirve para capibara, pato, cerdito y jirafa.
-> Fecha: dic 2026.
+> Probado con el gato atigrado naranja (dic 2026). Sirve para capibara, pato, cerdito y jirafa
+> cambiando la especie en los prompts y las medidas del modelo.
+>
+> Resumen del flujo: **hoja de sprites** → **Gemini** genera referencias limpias para modelar →
+> **Blender** (scripts) arma forma, color, esqueleto y animaciones → **GLB** → **juego** (toon + contorno).
 
 ---
 
-## 1. Por qué fallaron los dos intentos anteriores
+## 1. Por qué no se modela directo desde la hoja de sprites
 
-| Intento | Qué se hizo | Por qué se ve mal |
-|---|---|---|
-| Blender v1/v2 (`art/blender/characters/`) | Casco a partir de siluetas + **proyección de la hoja** como textura | La hoja es pixel art de ~115×140 px por gato. Al proyectarla, el contorno marrón, los píxeles y el sombreado 2D quedan "pegados" en la malla y se estiran en los costados y en la parte de arriba. Resultado: manchas, ojos enormes, colores lavados. |
-| Blockbench (`art/blockbench/characters/`) | Cajas medidas sobre la hoja, cada cara pintada con su vista | Mismo problema: las vistas no coinciden entre sí y las caras de arriba o de los costados no tienen referencia. Además, las cajas rectas no se ven *chibi*. |
+Las hojas `art/references/characters/<especie>_sheet.webp` son **hojas de sprites animados en pixel art**
+(~115×140 px por personaje), no hojas de modelado:
+- cada vista está en otra pose (caminando, de espalda, etc.), así que no se pueden alinear;
+- no hay vista superior;
+- traen contorno, píxeles y sombras dibujadas, que en 3D tienen que venir del motor;
+- la resolución no alcanza para medir formas ni colores.
 
-**Causa de fondo:** la hoja de Gemini es una **hoja de sprites animados**, no una **model sheet**.
-- No tiene vista superior ni 3/4 en una pose neutra.
-- El frente está caminando, el perfil está caminando y la espalda tiene otra pose: no se pueden alinear.
-- Trae contorno, pixelado y sombras dibujadas que en 3D tiene que dar el motor (toon + contorno), no la textura.
-- La resolución no alcanza para sacar formas ni colores con precisión.
-
-**Conclusión:** la hoja sirve para el **diseño y el carácter**, pero no para modelar. Hacen falta referencias
-hechas para modelar, y el modelo se **interpreta** en 3D (formas redondeadas + colores planos + toon), no se calca.
+Los dos primeros gatos (proyección de la hoja en Blender y cajas en Blockbench) salieron mal por eso.
+**La hoja define el diseño y el carácter; para modelar hacen falta referencias nuevas** (sección 3).
 
 ---
 
 ## 2. Estilo (✅ decidido el 14 dic 2026)
 
-El modelo tiene que verse como el resto de la ciudad (low-poly redondeado, toon de 3 tonos, paleta pastel,
-`src/render/materials.ts` y `src/render/palette.ts`). Estilo acordado:
-
-- **Formas:** redondeadas y suaves (cabeza grande, cuerpo de "frijol", patas cortas tipo cono), ~2–3k triángulos.
-- **Color:** colores planos en una textura pequeña (256–512 px) **pintada a mano en Blender**, sin contorno
-  ni sombras dibujadas. Las rayas y el pecho crema son pintura, no geometría.
-- **Contorno:** marrón oscuro con *inverted hull* (casco invertido), igual que en la hoja, controlado desde el juego.
-- **Cara:** ojos, nariz y boca en una zona aparte de la textura, para cambiar expresiones (normal, feliz,
-  parpadeo, K.O. con espirales, enojado) intercambiando la zona de UV.
-- **Pixel art:** no se replica en la textura. Si se quiere el look pixelado, que venga del post-proceso de render
-  a baja resolución (decisión **[PENDIENTE]** en CLAUDE.md), igual para todo el mundo.
-
+- **Formas:** redondeadas y suaves, cabeza grande, cuerpo de "frijol", patas cortas. ≤ 3k triángulos.
+- **Color:** textura de **colores planos de la paleta** (sin contorno, sombras ni píxeles dibujados).
+- **Sombreado:** toon de 3 tonos del juego (`src/render/materials.ts`).
+- **Contorno:** marrón oscuro con casco invertido (*inverted hull*), lo pone el juego (`src/render/cat-model.ts`).
+- **Pixel art:** no va en la textura; si se adopta, vendrá de un post-proceso para todo el mundo (**[PENDIENTE]**).
 
 ---
 
-## 3. Inputs que necesito
+## 3. Referencias con Gemini
 
-### 3.1 Obligatorios
+### 3.1 Qué hay que generar
 
-#### A. *Model sheet* ortográfica del gato (lo más importante)
-Una sola imagen o varias, **generadas con Gemini a partir de la hoja actual** para conservar el diseño:
+| # | Imagen | Para qué | Archivo |
+|---|---|---|---|
+| A | **Hoja de modelado**: frente, perfil izquierdo, espalda, arriba y 3/4, misma pose de pie | Medir la forma y proyectar el color | `model_sheet.jpg` |
+| B | **Mapa de patrón** (rayas, manchas…): arriba y perfil | Pintar el lomo, que la hoja de sprites no muestra | `stripes.jpg` |
+| C | **Expresiones**: normal, feliz, parpadeo, mareado (K.O.), enojado, sorprendido | Cara y futuras expresiones | `expressions.jpg` |
 
-- **Vistas:** frente, perfil izquierdo, espalda, **arriba**, y 3/4 frontal.
-- **Misma pose en todas:** de pie en cuatro patas, patas rectas y separadas, cola hacia arriba con la curva
-  de la hoja, boca cerrada, ojos abiertos, cabeza mirando al frente (no girada).
-- **Proyección ortográfica**, sin perspectiva, vistas alineadas en la misma línea de suelo y al mismo tamaño
-  (la punta de la oreja y la planta de las patas a la misma altura en frente, perfil y espalda).
-- **Sin contorno, sin pixel art, sin sombras ni brillos:** colores planos, como un modelo de arcilla pintado.
-- **Resolución:** ≥ 2048 px de ancho; cada vista de al menos 600–800 px de alto.
-- **Fondo** blanco o transparente liso, sin texto encima de los dibujos.
+Todo va en `art/references/characters/<especie>/`, con los prompts usados en `prompts/`.
+La paleta **no** se le pide a Gemini (inventa los códigos HEX): se saca de las imágenes (sección 3.6).
 
-Prompt base para Gemini (adjuntar `cat_sheet.webp`):
+### 3.2 Dónde generar: Gemini web (recomendado) o API
 
-> Character model sheet / turnaround for 3D modeling of THIS exact orange tabby cat character.
-> Orthographic views, same neutral standing pose on four legs in all views, aligned on the same ground line
-> and same scale: front, left side, back, top, three-quarter front. Flat colors only, no outlines,
-> no shading, no highlights, no pixel art, smooth clean shapes. Keep the exact proportions (big head,
-> small body, short legs), stripe pattern, cream chest and muzzle, pink inner ears and cheeks.
-> Plain white background, no text, high resolution.
+| | Gemini web (gemini.google.com) | API (`art/tools/gemini_image.py`) |
+|---|---|---|
+| Requisito | Cuenta con **Google AI Pro** (la del teléfono sirve) | Clave `GEMINI_API_KEY` **con facturación de Google Cloud** |
+| Costo | Incluido en la suscripción | Se paga por imagen |
+| Estado (dic 2026) | ✅ Es lo que usamos | ⚠️ La clave actual está en el plan gratuito: **0 imágenes** en todos los modelos de imagen (error 429). La suscripción Pro **no** da cupo de API. |
+| Ventaja | Sin configuración | Automatizable, guarda directo en el repo |
 
-Si Gemini no mantiene alineadas las vistas, mejor pedir **una vista por imagen** con el mismo prompt
-y "same pose and scale as previous image", y yo las alineo.
+### 3.3 Paso a paso en Gemini web (con Claude en el navegador integrado)
 
-#### B. Mapa de rayas
-Vista **superior** y **lateral** del lomo, cabeza y cola mostrando solo el patrón de rayas (naranja oscuro sobre
-naranja), plano. Es lo que más delata a un gato atigrado y la hoja actual no muestra el lomo desde arriba.
+1. Claude abre `https://gemini.google.com/app` en el **navegador integrado** de la app de Claude.
+   **Tú inicias sesión** con la cuenta que tiene el plan Pro (Claude no escribe contraseñas).
+2. Claude elige el modo **Neon ("Análisis más detallado")** en el selector de modelo y activa
+   **Subidas y herramientas → Crear imagen**. Gemini usa entonces **Nano Banana** (en dic 2026 decía "Nano Banana 3").
+3. **Tú adjuntas** la hoja de sprites (`art/references/characters/<especie>_sheet.webp`) con el **+** o
+   arrastrándola. Claude no puede usar el selector de archivos del sistema.
+4. Claude fija **Relación de aspecto: 16:9**, escribe el prompt A (sección 3.4) y lo envía.
+   Cada imagen tarda **1 a 2 minutos**.
+5. Claude revisa el resultado con los criterios de la sección 3.5 y, si hace falta, manda la corrección
+   **en la misma conversación** (así Gemini mantiene el personaje). Tope sugerido: 3 intentos por imagen.
+6. Con la hoja A aprobada, en la misma conversación: prompt B (patrón) y prompt C (expresiones).
+7. **Descarga:** menú **⋯ → Descargar** de cada imagen (resolución completa, 2720×1530).
+   - Desde el navegador integrado la descarga **sí funciona**, pero tarda unos segundos y llega a
+     `~/Downloads/` como `Gemini_Generated_Image_<código>.jpeg`. Los nombres no dicen qué es cada una:
+     Claude las identifica mirando el contenido.
+   - Ojo: el menú de la imagen también escribe en el portapapeles. Revisa antes de pegar.
+   - Claude pide permiso antes de descargar (nombre, origen y tamaño).
+8. Claude las copia a `art/references/characters/<especie>/` con los nombres de la tabla 3.1
+   y guarda los prompts en `prompts/`.
 
-#### C. Hoja de expresiones de la cara (frente, plano, sin contorno)
-Normal · feliz (ojos en arco) · parpadeo · dormido/K.O. · enojado/indignado · sorpresa.
-Cada una al mismo encuadre y tamaño, ≥ 1024 px.
+### 3.4 Prompts que funcionaron (reemplaza `<...>` según la especie)
 
-#### D. Paleta (hex)
-Sacada de las referencias nuevas generadas con Gemini (`model_sheet.jpg`, `stripes.jpg` y `expressions.jpg`), 14 dic 2026:
+**A. Hoja de modelado** (con la hoja de sprites adjunta):
+
+```
+The attached sprite sheet shows my original game character: a cute chibi <species description: e.g. orange tabby cat (big round head, small bean-shaped body, short legs, cream chest/muzzle/paws, pink inner ears and cheeks, darker orange stripes on head, back, legs and tail, curved tail, big shiny black eyes)>. Create a character turnaround / model sheet of THIS EXACT <species> for 3D modeling, in one wide horizontal 16:9 image, highest resolution. Five ORTHOGRAPHIC views (no perspective), left to right: FRONT, LEFT SIDE (facing left), BACK, TOP (seen from directly above, head pointing up in the image), THREE-QUARTER FRONT. The SAME neutral pose in all five views: standing on all four legs, legs straight and slightly apart, head looking straight forward (not tilted, not turned), mouth closed, eyes open, tail raised with the same gentle curve. All views at exactly the same scale, standing on the same horizontal ground line, ear tips at the same height in front, side and back views, clear space between views. Keep the exact same design, proportions, colors and stripe pattern. Clean smooth illustration, NOT pixel art. Flat colors only: no outlines, no line art, no shading, no gradients, no highlights, no ground shadows. Plain pure white background, no text, no labels, no watermark.
+```
+
+**A — corrección** (la primera versión del gato tenía la cabeza girada en el perfil y la vista superior inclinada):
+
+```
+Very good design, keep it exactly. Fix these problems for 3D modeling, in the same 16:9 layout with five views: 1) LEFT SIDE view must be a strict profile: head also in pure profile (only one eye visible, nose pointing left), NOT turned toward the viewer; all four paws flat on the ground, legs straight, NOT walking. 2) FRONT view strictly frontal and symmetrical, head not turned. 3) BACK view strictly from behind and symmetrical. 4) TOP view strictly from directly above (bird's eye, 90 degrees down): we see the top of the head, both ears, the back and the tail, no face visible. 5) Same standing pose and same size in all views, all paws on the same ground line. Make the <species> bigger so they fill the image. Flat colors, no outlines, white background, no text.
+```
+
+**B. Mapa de patrón:**
+
+```
+Perfect, this is the approved model sheet. Now, using exactly this <species>, create a <stripe/spot> pattern reference: two large orthographic views side by side in one 16:9 image, same standing pose and proportions as the model sheet. 1) TOP view (seen from directly above, head pointing up), showing all <stripes> on the head, back and tail. 2) LEFT SIDE strict profile, showing all <stripes> on the head, body, legs and tail. <Base color> base, <pattern color> <stripes>, cream areas cream. <Stripes> must be clear, clean shapes and match the model sheet exactly. Flat colors, no outlines, no shading, no fur texture, white background, no text.
+```
+
+**C. Expresiones:**
+
+```
+Great. Now a facial expression sheet of exactly this <species> (same head shape and face as the approved model sheet): only the head, seen strictly from the FRONT, orthographic, head straight, identical size and position in every panel, in a 3x2 grid in one 16:9 image. Expressions: 1) neutral, eyes open; 2) happy, eyes closed as upward arcs, small smile; 3) blink, eyes fully closed as straight lines; 4) dizzy / knocked out, cartoon spiral eyes, cute, no injuries; 5) annoyed, frowning eyebrows, little pout; 6) surprised, wide round eyes, small open mouth. Only the eyes, eyebrows and mouth change between panels. Flat colors, no outlines, no shading, white background, no text.
+```
+
+**Arreglos rápidos** si algo sale mal:
+- Con contorno, sombras o pixel art → `Same image but remove all outlines and shading, flat colors only, not pixel art.`
+- El personaje cambió → `The <species> changed. Match the original sheet exactly: same proportions and pattern.`
+- Las vistas no se alinean → pedir **una vista por imagen**, cada una con `Same pose, same size and same framing as the previous image.`
+
+### 3.5 Cómo revisar la hoja de modelado antes de aceptarla
+
+- [ ] Frente y espalda **simétricos**, cabeza sin girar.
+- [ ] Perfil **estricto**: un solo ojo visible, cuatro patas apoyadas, sin dar un paso.
+- [ ] Vista superior **cenital** (no se ve la cara).
+- [ ] Misma pose, tamaño y línea de suelo en todas las vistas.
+- [ ] Colores planos, sin contorno, sin pixel art, fondo blanco.
+- [ ] Es **el mismo personaje** que la hoja de sprites (proporciones, colores, patrón).
+
+Aunque la hoja pase la revisión, Gemini no es 100 % consistente entre vistas. En el gato, la cola sube
+más en el frente que en el perfil, y en la espalda tapa la nuca. Los scripts lo compensan (sección 4.3).
+
+### 3.6 Paleta
+
+Se saca de las imágenes generadas (cuantización de colores) y se anota aquí y en `paint_texture.py`.
+Paleta del gato:
 
 | Zona | Hex |
 |---|---|
@@ -88,86 +133,104 @@ Sacada de las referencias nuevas generadas con Gemini (`model_sheet.jpg`, `strip
 | Nariz | `#94432D` |
 | Interior de la boca | `#E08070` |
 | Ojos | `#2E180C` |
-| Contorno (*inverted hull*), boca y cejas | `#502817` |
+| Contorno, boca y cejas | `#502817` |
 
-Y que encaje con la ciudad: `src/render/palette.ts` (cielo `#F6E7D8`, pasto `#BFE3C0`, plaza `#F3E3C8`…).
+### 3.7 Por API (cuando la clave tenga facturación)
 
-#### E. Captura del juego como referencia de escala y luz
-Una captura del juego (cámara isométrica normal) con el placeholder del gato junto a un edificio o banca.
-Con eso fijo cuántos píxeles ocupa el gato en pantalla → cuánto detalle vale la pena modelar.
+```bash
+fish -c 'python3 art/tools/gemini_image.py --prompt-file art/references/characters/cat/prompts/model_sheet.txt --ref art/references/characters/cat_sheet.webp --out art/references/characters/cat/model_sheet.png --aspect 16:9 --size 2K'
+```
 
-### 3.2 Útiles (no bloquean)
-- **Referencias de movimiento**: 2–3 videos o GIFs de gatos reales caminando, trotando y saltando
-  (o del estilo de animación que les guste). La fila 3 de la hoja da solo 4 cuadros de caminata.
-- **Un "gato de calidad" de referencia** que les guste en 3D (de cualquier juego o artista), solo como
-  objetivo de nivel de acabado, **no** para copiarlo.
-- **Pose de reposo sentado** y **dormido** en ortográfico si se quieren como poses especiales.
+- La clave está como variable universal de **fish**; desde zsh/bash hay que correrlo vía `fish -c`.
+- Modelo por defecto `gemini-3-pro-image` (Nano Banana Pro); `--model gemini-3.1-flash-image` es más barato.
+- El script manda cada pedido por separado: para B y C, adjunta también la hoja A aprobada con un segundo `--ref`.
 
 ---
 
-## 4. Lo que haré en Blender (con los inputs listos)
+## 4. Modelado en Blender (scripts en `art/blender/characters/cat_hq/`)
 
-Cada paso termina con una **revisión con ustedes**; no avanzo al siguiente sin aprobación.
+Blender corre con el **add-on MCP** y Claude ejecuta cada script con
+`exec(open('<ruta>').read(), ns)`. Los marcados "sistema" corren con `python3` normal.
+Para una especie nueva: copiar la carpeta a `art/blender/characters/<especie>_hq/` y ajustar las medidas.
 
-1. **Montaje de referencias:** las vistas ortográficas como *image empties* alineadas a ejes, escala real
-   (≈ 0,9 m hasta las orejas, ≈ 1,05 m hasta la punta de la cola, según `src/data/player.ts`).
-2. **Blockout de formas** (esferas/cápsulas con *metaballs* o *subdivision*): cabeza, cuerpo, patas, cola, orejas.
-   - ✅ **Checkpoint 1 — silueta:** render ortográfico en las mismas vistas que la model sheet, superpuesto
-     a la referencia, con medida automática de coincidencia de silueta. Y render en la cámara del juego.
-3. **Malla final low-poly** (retopología o remesh + decimate guiado), ≤ 3k triángulos, *loops* limpios en
-   hombros, caderas, cuello y base de la cola para que deforme bien.
-4. **UV y textura** de 512 px con colores planos de la paleta; zona de la cara separada para expresiones.
-   - ✅ **Checkpoint 2 — color:** turntable + vista isométrica del juego con luz y toon del juego.
-5. **Rig cuadrúpedo simple** (~20 huesos): raíz, cadera, columna (2), pecho, cuello, cabeza, orejas (2),
-   cola (4), 4 patas × 2–3 huesos. Pesos pintados y revisados en poses extremas.
-6. **Animaciones** con los nombres de CLAUDE.md: `idle`, `walk`, `run`, `jump`, `fall`, `land`
-   (luego `punch`, `knocked`, `getup`, `drive`). Caminata cuadrúpeda real (patrón lateral de 4 tiempos).
-   - ✅ **Checkpoint 3 — movimiento:** GIF/cuadros de cada clip y prueba en el juego.
-7. **Contorno** *inverted hull* y material toon en el juego (`cat-model.ts`), exportación a
-   `public/models/characters/cat.glb`, origen entre las patas, +Y arriba, mira a +Z.
-8. **Validación automática** del `.glb`: triángulos, huesos, nombres de clips, alto, origen, un solo material.
+### 4.1 Orden de los scripts
+
+| # | Script | Dónde | Qué hace |
+|---|---|---|---|
+| 1 | `make_refs.py` | sistema | Recorta frente, perfil, espalda, 3/4 y arriba de la hoja A a **una escala** (0,9 m hasta las orejas) y **una línea de suelo**, y borra pedazos de las vistas vecinas → `refs/` |
+| 2 | `build_blockout.py` | Blender | Arma la forma con elipsoides, conos y curvas (medidas en metros en `HEAD`, `BODY_*`, `LEGS`, `EAR`, `TAIL`…), las funde con *remesh* por vóxeles, suaviza y reduce a ~2800 triángulos. Origen en el suelo, mira a −Y. |
+| 3 | `render_views.py` + `compare.py` | Blender + sistema | Renderiza las siluetas en el encuadre de `refs/` y mide la coincidencia (IoU) por vista → `_preview/compare.png` (magenta = falta, verde = sobra). |
+| 4 | `uv_dump.py` | Blender | UV automático y volcado de triángulos → `_build/mesh.npz` |
+| 5 | `paint_texture.py` | sistema | Pinta `textures/cat_albedo.png` (1024²): cada texel toma el color de la vista que mejor lo mira, reducido a la paleta. |
+| 6 | `apply_texture.py` | Blender | Asigna la textura y renderiza `_preview/tex_*.png` |
+| 7 | `rig_anim.py` | Blender | Esqueleto cuadrúpedo (23 huesos), pesos automáticos corregidos y clips `idle`, `walk`, `run`, `jump`, `fall`, `land` |
+| 8 | `anim_preview.py` | Blender | Cuadros de cada clip → `_preview/anim_*.png` |
+| 9 | `export_glb.py` | Blender | Exporta a `public/models/characters/cat.glb` |
+| 10 | `validate_glb.py` | sistema | Revisa triángulos ≤ 3000, clips, huesos, material con textura, origen en el suelo y que mire a +Z |
+
+`_preview/` y `_build/` no se versionan: se regeneran.
+
+### 4.2 Revisiones
+
+1. **Silueta** (después del paso 3): IoU ≥ 0,85 en frente, perfil y espalda, más un render isométrico.
+   El gato llegó a 0,88 / 0,86 / 0,90 en 5 rondas de ajuste de medidas.
+2. **Color** (paso 6): vistas texturizadas comparadas lado a lado con la hoja.
+3. **Movimiento** (paso 8) y **en el juego**: el personaje carga sin errores, con los 6 clips, y las
+   pruebas pasan (`npm run typecheck`, `npm test`, `npm run test:e2e`).
+
+### 4.3 Problemas que ya aparecieron (y cómo se resolvieron)
+
+| Síntoma | Causa | Solución (ya en los scripts) |
+|---|---|---|
+| Recortes con pedazos de la vista vecina, nariz cortada | Vistas muy juntas en la hoja | Recortes de 700 px de ancho + `isolate()` en `make_refs.py` |
+| Malla con origen en la cabeza | `join()` hereda el origen del primer objeto | `transform_apply(location=True)` después de unir |
+| Orejas como cuernitos | Cono enterrado en el cráneo | Base de la oreja más ancha y más alta (`EAR`) |
+| Borde duro en las caderas | Tapa plana del cilindro de la pata | Elipsoides de hombro y anca (`haunch_*`) |
+| Collar rosado bajo la cabeza | Sombreado del cuello en la hoja cuantizado como rosado | Bajo la cabeza, rosado → crema y oscuros → raya |
+| Mancha rosada en la nuca | Interior de la oreja (vista frontal) proyectado sobre el cráneo | Rosado solo fuera del cráneo |
+| **Línea de cola en la nuca** | En la vista de espalda la cola tapa la nuca | La nuca se pinta desde la vista superior |
+| **La cabeza se infla** al mover una oreja | Los pesos automáticos dieron parte del cráneo a las orejas | `fix_ear_weights()`: las orejas solo mueven lo que sobresale del cráneo y está sobre su base |
+| Patas que se cruzan en el galope | Amplitud excesiva | Amplitud 32° en `run` |
+
+### 4.4 Ajustes por especie
+
+- **Medidas:** se toman fila por fila de `refs/side.png` y `refs/front.png` (ancho de la silueta a cada
+  altura) y se convierten con `K = 0,9/602` m/px, ajustando 602 al alto real hasta las orejas.
+- **Rig:** el de `rig_anim.py` sirve para cuadrúpedos (gato, capibara, cerdito). La jirafa necesita más
+  huesos de cuello; el pato es bípedo y necesita su propio esqueleto.
+- **Patrón:** gato = rayas; los demás pueden no tenerlo (entonces la imagen B se omite).
+- **Altura en el juego:** `PLAYER_MODEL_HEIGHT` en `src/data/player.ts`, o el equivalente para NPCs.
 
 ---
 
-## 5. Plan de skill
+## 5. En el juego
 
-Sí conviene una skill de proyecto, porque esto se repite para 5 especies y los errores (proyectar la hoja,
-no comparar con la referencia, saltarse checkpoints) son fáciles de repetir.
-
-**`.claude/skills/character-from-sheet/`** — se escribe **después** de que el gato quede aprobado, extrayendo
-lo que funcionó (no antes, para no codificar un proceso que todavía no probamos).
-
-| Archivo | Contenido |
-|---|---|
-| `SKILL.md` | Cuándo usarla; checklist de inputs (sección 3) que **bloquea** el trabajo si falta algo; los pasos y checkpoints de la sección 4; reglas: no proyectar sprites, no inventar diseño, comparar siempre con la referencia. |
-| `prompts/gemini_model_sheet.md` | Prompts de la sección 3 (model sheet, rayas/patrón, expresiones) parametrizados por especie. |
-| `scripts/setup_refs.py` | Carga y alinea las vistas como *image empties* en Blender. |
-| `scripts/render_views.py` | Render ortográfico de frente/perfil/espalda/arriba + cámara isométrica del juego. |
-| `scripts/silhouette_diff.py` | Compara siluetas render vs. referencia (IoU por vista + imagen de diferencias). |
-| `scripts/validate_glb.py` | Verifica presupuesto, huesos, clips, alto, origen y material del `.glb`. |
-| `rig/quadruped_rig.py` | Rig cuadrúpedo base reutilizable (gato, capibara, cerdito; jirafa con cuello largo; pato aparte). |
-
-Los scripts ya existentes en `art/blender/characters/` (`cat_rig.py`, `cat_export.py`, `cat_preview.py`)
-se reaprovechan donde sirvan.
+- `src/render/cat-model.ts` carga el GLB, lo normaliza al alto pedido, aplica el material toon con la
+  textura y agrega el **contorno** (copia de la malla con caras invertidas, inflada según la normal antes
+  del skinning, así sigue la animación). Color `#502817`, grosor 0,011 m.
+- Los clips se eligen según `AnimState` (`src/systems/locomotion.ts`); `walk` y `run` ajustan su velocidad
+  a la del personaje.
+- Para verlo: `npm run dev` (o la configuración `dev-alt` de `.claude/launch.json` en el puerto 5174 si la
+  5173 está ocupada).
 
 ---
 
-## 6. Checklist rápida para entregar
+## 6. Pendientes y mejoras conocidas del gato
 
-- [x] Decisión de estilo (sección 2): colores planos + toon + contorno, sin pixel art en la textura
-- [x] A. Model sheet ortográfica (5 vistas, misma pose, sin contorno, ≥ 2048 px)
-- [x] B. Mapa de rayas (arriba + lado)
-- [x] C. Hoja de expresiones
-- [x] D. Paleta
-- [ ] E. Captura del juego con escala
-- [ ] (opcional) referencias de movimiento y de nivel de acabado
+- Algunas manchas crema en los costados del pecho y las patas delanteras (la silueta no calza exacta con la hoja).
+- El rosado del interior de las orejas quedó tenue.
+- Animaciones hechas por código: funcionan, pero un animador las haría con más gracia.
+- Al caminar rápido las patas resbalan un poco (igual que el modelo anterior).
+- Expresiones: `expressions.jpg` ya existe, pero la cara todavía no cambia en el juego.
 
-Todo queda en `art/references/characters/cat/`:
+---
 
-| Archivo | Contenido |
-|---|---|
-| `model_sheet.jpg` | Hoja de modelado aprobada: frente, perfil izquierdo, espalda, arriba y 3/4 (2720×1530) |
-| `model_sheet_v1.jpg` | Primer intento (cabeza girada en el perfil): solo como referencia secundaria |
-| `stripes.jpg` | Mapa de rayas: arriba y perfil |
-| `expressions.jpg` | Expresiones: normal, feliz, parpadeo, mareado, enojado y sorprendido |
-| `prompts/` | Prompts usados (se generaron en Gemini web con Nano Banana, en la conversación "Cat Character Turnaround") |
+## 7. Plan de skill
+
+Cuando se haga el segundo personaje, conviene convertir esta guía en una skill de proyecto
+(`.claude/skills/character-from-sheet/`), con:
+- la checklist de la sección 3 como requisito antes de empezar;
+- los prompts de 3.4 parametrizados por especie;
+- los scripts de la sección 4 generalizados (medidas en un archivo de datos por especie).
+
+Así se extrae de dos casos reales y no de uno solo.
