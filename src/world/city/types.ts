@@ -35,3 +35,9 @@ export interface CityGrid {
   kinds: CellKind[];
   spawn: CellRef;
 }
+
+/** Tipo de pieza de calle según cuántos lados conectan. */
+export type RoadKind = 'straight' | 'corner' | 'tee' | 'cross' | 'end';
+
+/** Cuartos de vuelta: `rotY = q * Math.PI / 2` (antihorario visto desde arriba). */
+export type QuarterTurns = 0 | 1 | 2 | 3;
