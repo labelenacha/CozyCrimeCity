@@ -22,17 +22,17 @@ HEAD = dict(loc=(0, -0.040, 0.745), r=(0.240, 0.185, 0.195))  # redonda: sin ala
 CRANIUM = dict(loc=(0, -0.030, 0.825), r=(0.230, 0.160, 0.125))  # cabeza ancha arriba (forma de "pan")
 CHEEKS = dict(loc=(0, -0.070, 0.675), r=(0.250, 0.170, 0.110))
 MUZZLE = dict(loc=(0, -0.195, 0.660), r=(0.100, 0.065, 0.060))
-NECK = dict(loc=(0, -0.005, 0.555), r=(0.135, 0.115, 0.075))
-TORSO = dict(loc=(0, 0.020, 0.355), r=(0.180, 0.150, 0.205))
-CHEST = dict(loc=(0, -0.080, 0.450), r=(0.140, 0.095, 0.115))  # pecho crema bajo el mentón
-BELLY = dict(loc=(0, -0.035, 0.265), r=(0.180, 0.150, 0.125))  # cuerpo de pera: más ancho abajo
+NECK = dict(loc=(0, -0.015, 0.555), r=(0.132, 0.105, 0.070))
+# Torso unificado (superelipsoide suave): estómago con inflado uniforme y continuo, sin pliegue ni panza baja.
+TORSO = dict(zc=0.365, rz=0.215, rx=0.184, rx_slope=-0.022, px=2.5,
+             yc=-0.012, yc_slope=-0.012, ry=0.158, ry_slope=-0.012, py=2.35)
 LEG_R = (0.058, 0.070)  # radio abajo / arriba
 LEGS = [(-0.095, 0.010), (0.095, 0.010)]  # (x, y) de cada pierna
 FOOT = (0.055, 0.098, 0.040)  # radios del pie (largo hacia adelante)
 ARMS = [((-0.155, -0.010, 0.485), (-0.278, -0.095, 0.325)),
         ((0.155, -0.010, 0.485), (0.278, -0.095, 0.325))]  # (hombro, mano)
 ARM_R = 0.048
-HAND = (0.050, 0.048, 0.056)
+HAND = (0.042, 0.052, 0.056)  # palma más plana orientada hacia el centro del cuerpo (±X)
 TAIL = [(0.150, 0.200), (0.200, 0.240), (0.232, 0.310), (0.255, 0.380), (0.268, 0.450),
         (0.300, 0.515), (0.330, 0.550)]  # (y, z) a lo largo de la cola
 TAIL_R = 0.040
@@ -53,6 +53,26 @@ def ellipsoid(name: str, loc, r, segs=32) -> bpy.types.Object:
     o = bpy.context.active_object
     o.name = name
     o.scale = r
+    return o
+
+
+def torso_bean() -> bpy.types.Object:
+    t = TORSO
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=32, location=(0, 0, 0))
+    o = bpy.context.active_object
+    o.name = 'torso'
+    for v in o.data.vertices:
+        u = max(-1.0, min(1.0, v.co.z))
+        r_xy = math.hypot(v.co.x, v.co.y)
+        ca, sa = (v.co.x / r_xy, v.co.y / r_xy) if r_xy > 1e-6 else (1.0, 0.0)
+        env_x = max(0.0, 1.0 - abs(u) ** t['px']) ** (1.0 / t['px'])
+        env_y = max(0.0, 1.0 - abs(u) ** t['py']) ** (1.0 / t['py'])
+        rx = (t['rx'] + t['rx_slope'] * u) * env_x
+        ry = (t['ry'] + t['ry_slope'] * u) * env_y
+        yc = t['yc'] + t['yc_slope'] * u
+        v.co.x = rx * ca
+        v.co.y = yc + ry * sa
+        v.co.z = t['zc'] + t['rz'] * u
     return o
 
 
@@ -114,9 +134,7 @@ def build() -> bpy.types.Object:
         ellipsoid('cheeks', **CHEEKS),
         ellipsoid('muzzle', **MUZZLE),
         ellipsoid('neck', **NECK),
-        ellipsoid('torso', **TORSO),
-        ellipsoid('chest', **CHEST),
-        ellipsoid('belly', **BELLY),
+        torso_bean(),
         ear(1), ear(-1),
     ]
     for i, (x, y) in enumerate(LEGS):
@@ -160,6 +178,7 @@ def build() -> bpy.types.Object:
     tris = sum(len(p.vertices) - 2 for p in cat.data.polygons)
     dec.ratio = min(1.0, 2800 / max(tris, 1))
     bpy.ops.object.modifier_apply(modifier='decimate')
+    cat.data.validate()
     bpy.ops.object.shade_smooth()
 
     mat = bpy.data.materials.get('cat_fur') or bpy.data.materials.new('cat_fur')

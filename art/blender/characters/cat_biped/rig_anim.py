@@ -164,13 +164,11 @@ def anim_idle(rig) -> None:
     for f in range(n + 1):
         t = f / n
         b = math.sin(2 * math.pi * t)
-        twitch = 18 if 34 <= f <= 38 else 0
         p = merge(tail_wave(t, 12),
                   {'spine': [(X, 1.5 * b)], 'neck': [(X, -1.0 * b)],
                    'head': [(Y, 4 * math.sin(2 * math.pi * t + 1.0))],
                    'upper_arm_l': [raise_arm('l', -10 + 2 * b)], 'upper_arm_r': [raise_arm('r', -10 + 2 * b)],
-                   'forearm_l': [(X, -10)], 'forearm_r': [(X, -10)],
-                   'ear_l': [(Y, -twitch)], 'ear_r': [(Y, 2 * b)]})
+                   'forearm_l': [(X, -10)], 'forearm_r': [(X, -10)]})
         key(rig, f + 1, p, (0, 0, 0.004 * b))
 
 
@@ -194,7 +192,7 @@ def anim_run(rig) -> None:
         p = merge(gait(t, 40, 75, 40, 70), tail_wave(t, 8, lift=25),
                   {'hips': [(Z, 8 * math.sin(2 * math.pi * t))],
                    'spine': [(Z, -10 * math.sin(2 * math.pi * t)), (X, 14)],
-                   'neck': [(X, -8)], 'ear_l': [(X, 20)], 'ear_r': [(X, 20)]})
+                   'neck': [(X, -8)]})
         key(rig, f + 1, p, (0, 0, 0.035 * abs(math.sin(2 * math.pi * t)) - 0.015))
 
 
@@ -207,7 +205,7 @@ def anim_jump(rig) -> None:
                'foot_l': [(X, 30)], 'foot_r': [(X, 10)], 'spine': [(X, -6)], 'head': [(X, -8)],
                'upper_arm_l': [(X, -150)], 'upper_arm_r': [(X, -150)],
                'forearm_l': [(X, -15)], 'forearm_r': [(X, -15)],
-               'ear_l': [(X, 25)], 'ear_r': [(X, 25)], **tail_wave(0, 0, lift=35)}
+               **tail_wave(0, 0, lift=35)}
     key(rig, 1, {}, (0, 0, 0))
     key(rig, 3, crouch, (0, 0, -0.07))
     key(rig, 7, stretch, (0, 0, 0.02))
@@ -220,10 +218,10 @@ def anim_fall(rig) -> None:
     for f in range(n + 1):
         t = f / n
         w = 10 * math.sin(2 * math.pi * t)
-        p = merge({'upper_arm_l': [raise_arm('l', 60 + w)], 'upper_arm_r': [raise_arm('r', 60 - w)],
-                   'forearm_l': [(X, -20)], 'forearm_r': [(X, -20)],
+        p = merge({'upper_arm_l': [raise_arm('l', -10)], 'upper_arm_r': [raise_arm('r', -10)],
+                   'forearm_l': [(X, -10)], 'forearm_r': [(X, -10)],
                    'thigh_l': [(X, -20 + w)], 'thigh_r': [(X, -10 - w)], 'shin_l': [(X, 30)], 'shin_r': [(X, 25)],
-                   'head': [(X, -6)], 'ear_l': [(X, 35)], 'ear_r': [(X, 35)]},
+                   'head': [(X, -6)]},
                   tail_wave(t, 15, lift=40))
         key(rig, f + 1, p, (0, 0, 0))
 
@@ -233,7 +231,7 @@ def anim_land(rig) -> None:
     squash = {'thigh_l': [(X, -40)], 'thigh_r': [(X, -40)], 'shin_l': [(X, 70)], 'shin_r': [(X, 70)],
               'foot_l': [(X, -30)], 'foot_r': [(X, -30)], 'spine': [(X, 14)], 'head': [(X, 6)],
               'upper_arm_l': [raise_arm('l', 25)], 'upper_arm_r': [raise_arm('r', 25)],
-              'ear_l': [(Y, -15)], 'ear_r': [(Y, 15)], **tail_wave(0, 0, lift=-10)}
+              **tail_wave(0, 0, lift=-10)}
     key(rig, 1, squash, (0, 0, -0.06))
     key(rig, 4, squash, (0, 0, -0.05))
     key(rig, 8, {}, (0, 0, 0))
