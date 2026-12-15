@@ -16,8 +16,10 @@ from PIL import Image
 HERE = Path(__file__).resolve().parent
 K = 1.0 / 682
 HEAD_Z = 0.56  # bajo esta altura es cuerpo (cuello en z ≈ 0,55)
-TAIL_HALF_W = 0.06  # medio ancho de la cola en la vista de espalda (m)
+TAIL_HALF_W = 0.078  # medio ancho de la cola (incl. punta) en la vista de espalda (m)
 N = 1024
+ARMS = [((-0.155, -0.010, 0.485), (-0.278, -0.095, 0.325)),
+        ((0.155, -0.010, 0.485), (0.278, -0.095, 0.325))]  # (hombro, mano) de build_blockout.py
 
 PALETTE = {
     'base': '#FEB660', 'stripe': '#ED8338', 'cream': '#FEEBC6', 'pink': '#FE9882',
@@ -130,43 +132,83 @@ def main() -> None:
         -ny * np.where(head, 1.6, 1.0),  # 0 frente
         ny,                               # 1 espalda
         np.abs(nx),                       # 2 perfil
-        nz * 0.9,                         # 3 arriba
+        nz * np.where(head, 1.15, 0.9),   # 3 arriba
         -nz,                              # 4 abajo (panza)
     ], -1)
     view = scores.argmax(-1)
+    # En la cola, las caras internas (-Y) e inferiores (-Z) usan el perfil para no proyectar la panza crema.
+    on_tail = (Y > 0.14) & (Z < 0.62) & (np.abs(X) < 0.10)
+    view[on_tail & ((view == 0) | (view == 4))] = 2
+
+    # Máscaras 3D de brazos y manos (para separar el torso de los brazos y orientar las palmas al centro).
+    on_arm = np.zeros((N, N), bool)
+    on_hand = np.zeros((N, N), bool)
+    for sh, hd in ARMS:
+        a, b = np.array(sh, np.float32), np.array(hd, np.float32)
+        ab = b - a
+        t_seg = np.clip(((P - a) * ab).sum(-1) / float((ab * ab).sum()), 0.0, 1.0)
+        closest = a + t_seg[..., None] * ab
+        dist_arm = np.linalg.norm(P - closest, axis=-1)
+        on_arm |= dist_arm < 0.072
+        dist_hand = np.linalg.norm(P - b, axis=-1)
+        on_hand |= dist_hand < 0.066
 
     out = np.full((N, N), NAMES.index('base'))
     sel = view == 0
     out[sel] = sample(front, 350 + X[sel] / K, 700 - Z[sel] / K)
     sel = view == 1
-    # En la vista de espalda la cola sube pegada a la columna: en la espalda del cuerpo se toma el color
-    # de al lado de la cola (no se pintan sus rayas sobre el lomo).
+    # En la vista de espalda la cola sube pegada a la columna hasta la nuca (Z ≈ 0,61):
+    # se toma el color de al lado de la cola para no pintar su punta crema ni sus rayas sobre el lomo/nuca.
     bx = X.copy()
-    spine = sel & (np.abs(X) < TAIL_HALF_W) & (Z > 0.12) & (Z < HEAD_Z) & (Y < 0.18)
-    bx[spine] = np.where(X[spine] >= 0, 1, -1) * (TAIL_HALF_W + 0.02)
+    spine = sel & (np.abs(X) < TAIL_HALF_W) & (Z > 0.12) & (Z < 0.65) & (Y < 0.18)
+    bx[spine] = np.where(X[spine] >= 0, 1, -1) * (TAIL_HALF_W + 0.025)
     out[sel] = sample(back, 350 - bx[sel] / K, 700 - Z[sel] / K)
+    # Evitar duplicar en la parte trasera de la cabeza las 3 rayas que ya dibuja la vista superior.
+    back_head_dup = sel & head & (Y > 0.02) & (Z < 0.91)
+    out[back_head_dup & (out == NAMES.index('stripe'))] = NAMES.index('base')
     sel = view == 2
     sv = sample(side, 350 + Y[sel] / K, 700 - Z[sel] / K)
     # En el perfil, la cara (ojo, nariz, mejilla) es de la vista lateral: no se repite en los costados.
     face_feat = np.isin(sv, FACE_ONLY) & head[sel]
     sv[face_feat] = NAMES.index('base')
-    # En el perfil la mano crema está dibujada delante de la panza: no se pinta en el costado del torso.
-    sx, sz = X[sel], Z[sel]
-    torso_side = (np.abs(sx) < 0.21) & (sz > 0.12) & (sz < HEAD_Z)
-    sv[torso_side & (sv == NAMES.index('cream'))] = NAMES.index('base')
+    # En el perfil el brazo y la mano tapan el costado del torso: pintar los costados del torso con el pelaje base.
+    sy, sz = Y[sel], Z[sel]
+    torso_side = (~on_arm[sel]) & (sy < 0.15) & (sz > 0.21) & (sz < HEAD_Z)
+    sv[torso_side] = NAMES.index('base')
     out[sel] = sv
     sel = view == 3
     out[sel] = sample(top, tcx + X[sel] / s, tr0 + (Y[sel] - y_front) / s)
-    out[view == 4] = NAMES.index('cream')
+    crotch = (view == 4) & (Z > 0.08) & (Z < 0.28) & (np.abs(X) < 0.20)
+    out[(view == 4) & ~crotch] = NAMES.index('cream')
     # El rosado del interior de la oreja (vista frontal) solo va en las orejas, no en el cráneo detrás.
     c, r = np.array([0, -0.030, 0.825]), np.array([0.230, 0.160, 0.125])  # CRANIUM de build_blockout.py
     on_skull = (((P - c) / r) ** 2).sum(-1) < 1.2
     out[(Z > 0.80) & on_skull & (out == NAMES.index('pink'))] = NAMES.index('base')
     # Bajo la cabeza, el rosado y las líneas oscuras de la hoja son sombreado (collar): no son color.
     body = Z < HEAD_Z
-    hands = np.abs(X) > 0.22  # las almohadillas rosadas de las manos sí son color
-    out[body & ~hands & (out == NAMES.index('pink'))] = NAMES.index('cream')
+    out[body & (out == NAMES.index('pink'))] = NAMES.index('cream')
+    out[body & (out == NAMES.index('white'))] = NAMES.index('base')
     out[body & np.isin(out, [NAMES.index(n) for n in ('line', 'eye', 'nose', 'mouth')])] = NAMES.index('stripe')
+    # Nuca trasera limpia (sin mancha crema residual de la cola).
+    nape_clean = (Y > 0.02) & (Z > 0.48) & (Z < 0.65) & (np.abs(X) < 0.12)
+    out[nape_clean & (out == NAMES.index('cream'))] = NAMES.index('base')
+    # Cola sin zonas crema: todo del color del pelaje (base/rayas).
+    out[on_tail & (out == NAMES.index('cream'))] = NAMES.index('base')
+    # Manitas: dorso y frente crema limpio; almohadillas rosadas orientadas hacia el centro del gato (±X).
+    out[on_hand] = NAMES.index('cream')
+    inward = nx * np.where(X >= 0, -1.0, 1.0)
+    for _, hd in ARMS:
+        hx, hy, hz = hd
+        same_side = (X * hx) > 0
+        palm = on_hand & same_side & (inward > 0.28)
+        dy, dz = Y - hy, Z - hz
+        main_pad = ((dy / 0.018) ** 2 + ((dz - 0.005) / 0.016) ** 2) < 1.0
+        toes = (
+            ((dy + 0.016) ** 2 + (dz + 0.017) ** 2 < 0.0075 ** 2)
+            | ((dy) ** 2 + (dz + 0.021) ** 2 < 0.0075 ** 2)
+            | ((dy - 0.016) ** 2 + (dz + 0.017) ** 2 < 0.0075 ** 2)
+        )
+        out[palm & (main_pad | toes)] = NAMES.index('pink')
     out[Z < 0.025] = NAMES.index('cream')  # plantas de las patas
 
     out = bleed(out, cov, steps=12)  # margen alrededor de las islas UV
