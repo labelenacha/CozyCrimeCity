@@ -1,4 +1,5 @@
 import { wrapAngle } from '../core/math';
+import { KO, PLAYER_ATTACK, RETALIATE, RUN_OVER, WITNESS } from '../data/combat';
 import { PERSONALITIES, POPULATION, SPECIES, type PersonalityDef, type SpeciesDef } from '../data/npcs';
 import { walkHeight, type Bench, type WalkGraph } from '../world/city/walk';
 import type { Incident } from './incidents';
@@ -7,12 +8,43 @@ import type { Incident } from './incidents';
  * Peatones animalitos (H4): pasean por los senderos, cruzan en los cruces peatonales cuando no
  * viene nadie, se sientan en bancas, miran vitrinas y conversan. Reaccionan al gatito (se apartan,
  * saludan) y a los vehículos que se les vienen encima (saltan a un lado y se asustan).
+ * H5: reciben golpes (mareo → K.O. → se levantan, o *puff*), salen volando si los atropellan,
+ * los valientes devuelven el empujón y los testigos huyen o llaman a la policía.
  * Lógica pura: sin Three.js ni Rapier.
  */
 
-export type PedAnim = 'idle' | 'walk' | 'run' | 'sit' | 'wave' | 'scared' | 'chat' | 'look';
+export type PedAnim =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'sit'
+  | 'wave'
+  | 'scared'
+  | 'chat'
+  | 'look'
+  | 'dizzy'
+  | 'knocked'
+  | 'airborne'
+  | 'getup';
 type Activity = 'walk' | 'wait' | 'sit' | 'window' | 'chat' | 'idle';
-type Reaction = 'none' | 'dodge' | 'hop' | 'scared' | 'greet' | 'look';
+type Reaction =
+  | 'none'
+  | 'dodge'
+  | 'hop'
+  | 'scared'
+  | 'greet'
+  | 'look'
+  | 'dizzy'
+  | 'knocked'
+  | 'airborne'
+  | 'getup'
+  | 'shove'
+  | 'poof';
+
+/** Reacciones de travesura: mientras dura una, el peatón no hace caso a nada más. */
+const DOWN: ReadonlySet<Reaction> = new Set(['dizzy', 'knocked', 'airborne', 'getup', 'shove', 'poof']);
+/** En estas no se lo puede volver a atropellar. */
+const GROUNDED_KO: ReadonlySet<Reaction> = new Set(['knocked', 'airborne', 'getup', 'poof']);
 type Plan = 'stroll' | 'bench' | 'window' | 'flee';
 
 export interface Pedestrian {
@@ -53,6 +85,23 @@ export interface Pedestrian {
   sleep: number;
   /** Fase de animación (s). */
   animTime: number;
+  /** Velocidad vertical durante un vuelo (m/s). */
+  vy: number;
+  /** Ya rebotó una vez en el vuelo actual. */
+  bounced: boolean;
+  /** Altura del suelo donde aterriza tras un vuelo (m). */
+  groundY: number;
+  /** Empujón horizontal de un golpe o atropello (m/s). */
+  pushX: number;
+  pushZ: number;
+  /** Momento del último golpe (s de juego). */
+  lastHit: number;
+  /** Al terminar el mareo devuelve el empujón (solo valientes). */
+  retaliate: boolean;
+  /** Último aviso a la policía (s de juego). */
+  lastPoliceCall: number;
+  /** Terminó su *puff*: se quita en este paso. */
+  gone: boolean;
 }
 
 export interface PedVehicle {
@@ -64,6 +113,9 @@ export interface PedVehicle {
   speed: number;
   /** Del tráfico: ya frena por su cuenta ante los peatones. */
   ai: boolean;
+  /** Medio largo y medio ancho de la carrocería (m); por defecto, los del auto compacto. */
+  halfLength?: number;
+  halfWidth?: number;
 }
 
 export interface PedContext {
@@ -128,7 +180,7 @@ export class PedestrianSystem {
     let removed = 0;
     for (let i = this.peds.length - 1; i >= 0; i--) {
       const p = this.peds[i]!;
-      if (Math.hypot(p.x - px, p.z - pz) > radius) {
+      if (p.gone || Math.hypot(p.x - px, p.z - pz) > radius) {
         this.freeBench(p);
         this.peds.splice(i, 1);
         removed++;
@@ -137,19 +189,117 @@ export class PedestrianSystem {
     return removed;
   }
 
-  /** Reacciona a un incidente (p. ej. un robo de auto cerca). */
-  onIncident(inc: Incident): void {
-    if (inc.type !== 'vehicle_stolen') return;
+  /**
+   * Reacciona a un incidente cercano (robo de auto, golpe, atropello). Los testigos tímidos
+   * huyen y los chismosos se quedan mirando; ante una travesura, además llaman a la policía.
+   */
+  onIncident(inc: Incident, emit?: (incident: Incident) => void): void {
+    const mischief = inc.type === 'npc_hit' || inc.type === 'npc_run_over';
+    if (inc.type !== 'vehicle_stolen' && !mischief) return;
     for (const p of this.peds) {
-      if (Math.hypot(p.x - inc.x, p.z - inc.z) > 9) continue;
+      if (p.id === inc.target || DOWN.has(p.reaction)) continue;
+      if (Math.hypot(p.x - inc.x, p.z - inc.z) > WITNESS.radius) continue;
       const mode = p.personality.onCrime;
       if (mode === 'ignore') continue;
       if (mode === 'look') {
         this.startLook(p, inc.x, inc.z, 2.5);
+        if (mischief && emit && inc.time - p.lastPoliceCall >= WITNESS.policeCooldown) {
+          p.lastPoliceCall = inc.time;
+          emit({ type: 'police_called', x: p.x, z: p.z, time: inc.time, actor: p.id, target: inc.target });
+        }
       } else {
         this.scare(p, inc.x, inc.z, null);
       }
     }
+  }
+
+  /** ¿La banca `i` está libre? */
+  isBenchFree(i: number): boolean {
+    return this.benchTaken[i] === null;
+  }
+
+  /**
+   * El gatito le pega a un peatón desde (fromX, fromZ). Devuelve en qué quedó, o `null` si no
+   * existe o no se le puede pegar (vuela o ya hace *puff*).
+   */
+  hit(
+    id: string,
+    fromX: number,
+    fromZ: number,
+    combo: 1 | 2,
+    ctx: Pick<PedContext, 'time' | 'emit'>,
+  ): 'dizzy' | 'knocked' | 'poof' | null {
+    const p = this.peds.find((o) => o.id === id);
+    if (!p || p.reaction === 'airborne' || p.reaction === 'poof') return null;
+    ctx.emit({
+      type: 'npc_hit',
+      x: p.x,
+      z: p.z,
+      time: ctx.time,
+      actor: 'player',
+      target: p.id,
+      detail: combo === 2 ? 'bonk' : 'poc',
+    });
+    if (p.reaction === 'knocked' || p.reaction === 'getup') {
+      // Pegarle a alguien en el suelo: desaparece en un *puff* (nunca queda tirado).
+      p.reaction = 'poof';
+      p.reactTimer = KO.poofTime;
+      p.pushX = p.pushZ = 0;
+      this.freeBench(p);
+      ctx.emit({ type: 'npc_poofed', x: p.x, z: p.z, time: ctx.time, actor: 'player', target: p.id });
+      return 'poof';
+    }
+    if (p.activity === 'sit') this.standUp(p);
+    if (p.activity === 'chat' || p.activity === 'window' || p.activity === 'wait') p.activity = 'idle';
+    const ko = combo === 2 || ctx.time - p.lastHit <= KO.hitMemory;
+    p.lastHit = ctx.time;
+    const len = Math.hypot(p.x - fromX, p.z - fromZ) || 1;
+    const push = PLAYER_ATTACK.push[combo - 1]!;
+    p.pushX = ((p.x - fromX) / len) * push;
+    p.pushZ = ((p.z - fromZ) / len) * push;
+    p.lookX = fromX;
+    p.lookZ = fromZ;
+    p.groundY = p.y;
+    if (ko) {
+      this.knockOut(p, ctx, 'player');
+      return 'knocked';
+    }
+    p.reaction = 'dizzy';
+    p.reactTimer = KO.dizzyTime;
+    p.retaliate = p.personality.id === 'brave' && this.rng() < RETALIATE.chance;
+    return 'dizzy';
+  }
+
+  private knockOut(p: Pedestrian, ctx: Pick<PedContext, 'time' | 'emit'>, actor: string): void {
+    p.reaction = 'knocked';
+    p.reactTimer = KO.knockedTime;
+    p.retaliate = false;
+    p.vy = 0;
+    ctx.emit({ type: 'npc_knocked', x: p.x, z: p.z, time: ctx.time, actor, target: p.id });
+  }
+
+  /** Un vehículo rápido se lo llevó por delante: sale volando en arco. */
+  private launch(p: Pedestrian, v: PedVehicle, lateral: number, ctx: PedContext): void {
+    if (p.activity === 'sit') this.standUp(p);
+    if (p.activity === 'chat' || p.activity === 'window' || p.activity === 'wait') p.activity = 'idle';
+    const dx = v.vx / v.speed;
+    const dz = v.vz / v.speed;
+    const carry = Math.min(v.speed * RUN_OVER.carry, RUN_OVER.maxCarry);
+    // Un empujoncito hacia el costado donde estaba, para que no caiga justo delante del auto.
+    const side = lateral === 0 ? 0 : Math.sign(lateral);
+    p.pushX = dx * carry + dz * side;
+    p.pushZ = dz * carry - dx * side;
+    const k = Math.min(1, v.speed / 12);
+    const [lo, hi] = RUN_OVER.launchUp;
+    p.vy = lo + (hi - lo) * k;
+    p.bounced = false;
+    p.groundY = p.y;
+    p.reaction = 'airborne';
+    p.reactTimer = 0;
+    p.retaliate = false;
+    p.lookX = v.x;
+    p.lookZ = v.z;
+    ctx.emit({ type: 'npc_run_over', x: p.x, z: p.z, time: ctx.time, actor: v.id, target: p.id });
   }
 
   step(dt: number, ctx: PedContext): void {
@@ -171,6 +321,12 @@ export class PedestrianSystem {
       if (!far) this.react(p, ctx);
       this.act(p, h, ctx, far);
     }
+    for (let i = this.peds.length - 1; i >= 0; i--) {
+      const p = this.peds[i]!;
+      if (!p.gone) continue;
+      this.freeBench(p);
+      this.peds.splice(i, 1);
+    }
   }
 
   /** Animación que corresponde al estado actual. */
@@ -179,6 +335,17 @@ export class PedestrianSystem {
       case 'hop':
       case 'scared':
         return 'scared';
+      case 'dizzy':
+        return 'dizzy';
+      case 'knocked':
+      case 'poof':
+        return 'knocked';
+      case 'airborne':
+        return 'airborne';
+      case 'getup':
+        return 'getup';
+      case 'shove':
+        return 'wave';
       case 'greet':
         return 'wave';
       case 'look':
@@ -205,7 +372,25 @@ export class PedestrianSystem {
   /* ---------- Reacciones ---------- */
 
   private react(p: Pedestrian, ctx: PedContext): void {
-    if (p.reaction === 'hop' || p.reaction === 'scared') return;
+    // Atropello: un vehículo rápido cuya carrocería lo toca.
+    if (!GROUNDED_KO.has(p.reaction)) {
+      for (const v of ctx.vehicles) {
+        if (v.speed <= RUN_OVER.minSpeed) continue;
+        const dx = v.vx / v.speed;
+        const dz = v.vz / v.speed;
+        const rx = p.x - v.x;
+        const rz = p.z - v.z;
+        const along = rx * dx + rz * dz;
+        const lateral = rx * dz - rz * dx;
+        const hl = (v.halfLength ?? 1.1) + RUN_OVER.margin;
+        const hw = (v.halfWidth ?? 0.6) + RUN_OVER.margin;
+        if (Math.abs(along) <= hl && Math.abs(lateral) <= hw) {
+          this.launch(p, v, lateral, ctx);
+          return;
+        }
+      }
+    }
+    if (p.reaction === 'hop' || p.reaction === 'scared' || DOWN.has(p.reaction)) return;
 
     // Un vehículo rápido que se le viene encima (los del tráfico ya frenan solos).
     for (const v of ctx.vehicles) {
@@ -306,6 +491,11 @@ export class PedestrianSystem {
     p.vx = 0;
     p.vz = 0;
 
+    if (DOWN.has(p.reaction)) {
+      this.actDown(p, dt, ctx);
+      return;
+    }
+
     if (p.reaction !== 'none') {
       p.reactTimer -= dt;
       if (p.reaction === 'hop' || p.reaction === 'dodge') {
@@ -360,6 +550,92 @@ export class PedestrianSystem {
         this.walkStep(p, dt, ctx, far);
         return;
     }
+  }
+
+  /** Mareo, K.O., vuelo, levantarse, empujón y *puff*. */
+  private actDown(p: Pedestrian, dt: number, ctx: PedContext): void {
+    const b = RUN_OVER.bounds;
+    if (p.reaction === 'airborne') {
+      p.x = Math.max(-b, Math.min(b, p.x + p.pushX * dt));
+      p.z = Math.max(-b, Math.min(b, p.z + p.pushZ * dt));
+      p.vy += RUN_OVER.gravity * dt;
+      p.y += p.vy * dt;
+      p.facing = wrapAngle(p.facing + 9 * dt);
+      if (p.y <= p.groundY && p.vy < 0) {
+        p.y = p.groundY;
+        if (!p.bounced) {
+          p.bounced = true;
+          p.vy = -p.vy * RUN_OVER.bounce;
+          p.pushX *= 0.5;
+          p.pushZ *= 0.5;
+        } else {
+          p.pushX *= 0.3;
+          p.pushZ *= 0.3;
+          this.knockOut(p, ctx, 'landing');
+        }
+      }
+      return;
+    }
+
+    // Empujón del golpe, que se frena enseguida.
+    if (p.pushX !== 0 || p.pushZ !== 0) {
+      p.x = Math.max(-b, Math.min(b, p.x + p.pushX * dt));
+      p.z = Math.max(-b, Math.min(b, p.z + p.pushZ * dt));
+      const k = Math.exp(-8 * dt);
+      p.pushX *= k;
+      p.pushZ *= k;
+      if (Math.hypot(p.pushX, p.pushZ) < 0.05) p.pushX = p.pushZ = 0;
+    }
+    p.reactTimer -= dt;
+
+    switch (p.reaction) {
+      case 'dizzy':
+        if (p.reactTimer > 0) return;
+        if (p.retaliate && ctx.player.onFoot) {
+          const d = Math.hypot(ctx.player.x - p.x, ctx.player.z - p.z);
+          if (d <= RETALIATE.reach) {
+            p.reaction = 'shove';
+            p.reactTimer = RETALIATE.windup;
+            return;
+          }
+        }
+        this.recover(p);
+        return;
+      case 'shove': {
+        const dx = ctx.player.x - p.x;
+        const dz = ctx.player.z - p.z;
+        this.turnTowards(p, Math.atan2(dx, dz), dt);
+        if (p.reactTimer > 0) return;
+        const len = Math.hypot(dx, dz) || 1;
+        if (ctx.player.onFoot && len <= RETALIATE.reach * 1.5) {
+          ctx.emit({ type: 'player_hit', x: p.x, z: p.z, time: ctx.time, actor: p.id, dirX: dx / len, dirZ: dz / len });
+        }
+        p.retaliate = false;
+        this.recover(p);
+        return;
+      }
+      case 'knocked':
+        if (p.reactTimer > 0) return;
+        p.reaction = 'getup';
+        p.reactTimer = KO.getupTime;
+        return;
+      case 'getup':
+        if (p.reactTimer > 0) return;
+        p.y = p.groundY;
+        this.recover(p);
+        return;
+      case 'poof':
+        if (p.reactTimer <= 0) p.gone = true;
+        return;
+    }
+  }
+
+  /** Vuelve a la normalidad tras una travesura: los tímidos salen corriendo. */
+  private recover(p: Pedestrian): void {
+    p.reaction = 'none';
+    p.pushX = p.pushZ = 0;
+    if (p.personality.onCrime === 'flee') this.planFlee(p, p.lookX, p.lookZ);
+    else this.resumePath(p);
   }
 
   private walkStep(p: Pedestrian, dt: number, ctx: PedContext, far: boolean): void {
@@ -630,6 +906,15 @@ export class PedestrianSystem {
       crossing: false,
       sleep: 0,
       animTime: rng() * 10,
+      vy: 0,
+      bounced: false,
+      groundY: n.y,
+      pushX: 0,
+      pushZ: 0,
+      lastHit: -Infinity,
+      retaliate: false,
+      lastPoliceCall: -Infinity,
+      gone: false,
     };
     return p;
   }
