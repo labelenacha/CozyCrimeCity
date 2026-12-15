@@ -160,20 +160,25 @@ export class VehicleModel {
     const steerNode = template.getObjectByName('steer');
     const frontWheelNode = template.getObjectByName('wheel_front');
     const rearWheelNode = template.getObjectByName('wheel_rear');
+    const wheelNodes4 = (['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'] as const)
+      .map((name) => ({ name, node: template.getObjectByName(name), isFront: name.startsWith('wheel_f') }))
+      .filter((w): w is { name: 'wheel_fl' | 'wheel_fr' | 'wheel_rl' | 'wheel_rr'; node: THREE.Object3D; isFront: boolean } => !!w.node);
+    const sirenNode = template.getObjectByName('siren');
 
-    // 1. Carrocería fija (todo lo que no está dentro de `steer` ni `wheel_rear`).
-    const bodyGeos = collectColoredGeos(
-      template,
-      this.vehicle.color,
-      new Set([steerNode, rearWheelNode].filter((n): n is THREE.Object3D => !!n)),
-    );
+    const excluded = new Set<THREE.Object3D>();
+    for (const n of [steerNode, rearWheelNode, sirenNode, ...wheelNodes4.map((w) => w.node)]) {
+      if (n) excluded.add(n);
+    }
+
+    // 1. Carrocería fija (todo lo que no está dentro de dirección, ruedas ni sirena).
+    const bodyGeos = collectColoredGeos(template, this.vehicle.color, excluded);
     if (bodyGeos.length > 0) {
       const bodyMesh = mergedMesh(bodyGeos);
       bodyMesh.add(makeOutlineMesh(bodyMesh.geometry, outline));
       modelRoot.add(bodyMesh);
     }
 
-    // 2. Conjunto de dirección (`steer`: escudo/carenado/horquilla/manubrio/faro) + rueda delantera.
+    // 2. Motos (2 ruedas): conjunto de dirección (`steer`) + rueda delantera + rueda trasera.
     if (steerNode) {
       const steerGroup = new THREE.Group();
       steerGroup.position.copy(steerNode.position);
@@ -208,7 +213,6 @@ export class VehicleModel {
       this.frontPivots.push(steerGroup);
     }
 
-    // 3. Rueda trasera.
     if (rearWheelNode) {
       const wrGeos = collectColoredGeos(rearWheelNode, this.vehicle.color, new Set(), true);
       if (wrGeos.length > 0) {
@@ -218,6 +222,40 @@ export class VehicleModel {
         wrMesh.add(makeOutlineMesh(wrMesh.geometry, outline));
         modelRoot.add(wrMesh);
         this.wheelMeshes.push(wrMesh);
+      }
+    }
+
+    // 3. Autos (4 ruedas): las 2 delanteras giran en su pivote y las 4 ruedan con `wheelSpin`.
+    for (const { node, isFront } of wheelNodes4) {
+      const wGeos = collectColoredGeos(node, this.vehicle.color, new Set(), true);
+      if (wGeos.length === 0) continue;
+      const wMesh = mergedMesh(wGeos);
+      wMesh.castShadow = false;
+      if (isFront) {
+        const pivot = new THREE.Group();
+        pivot.position.copy(node.position);
+        pivot.add(wMesh);
+        modelRoot.add(pivot);
+        this.frontPivots.push(pivot);
+      } else {
+        wMesh.position.copy(node.position);
+        modelRoot.add(wMesh);
+      }
+      this.wheelMeshes.push(wMesh);
+    }
+
+    // 4. Sirena giratoria de la patrulla (material brillante sin sombreado).
+    if (sirenNode) {
+      const sGeos = collectColoredGeos(sirenNode, this.vehicle.color, new Set(), true);
+      if (sGeos.length > 0) {
+        const merged = mergeGeometries(sGeos, false);
+        for (const g of sGeos) g.dispose();
+        if (merged) {
+          this.siren = new THREE.Mesh(merged, sirenMaterial());
+          this.siren.position.copy(sirenNode.position);
+          this.siren.add(makeOutlineMesh(merged, outline));
+          modelRoot.add(this.siren);
+        }
       }
     }
 

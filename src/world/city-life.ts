@@ -1,7 +1,7 @@
 import { PLAYER_ATTACK } from '../data/combat';
 import { AIM, type WeaponDef } from '../data/weapons';
 import { POPULATION, TRAFFIC, TRAFFIC_DRIVER_COLORS } from '../data/npcs';
-import { MOTORCYCLE_KINDS, VEHICLES, type VehicleKind, type VehicleSpawnDef } from '../data/vehicles';
+import { CAR_KINDS, MOTORCYCLE_KINDS, VEHICLES, type VehicleKind, type VehicleSpawnDef } from '../data/vehicles';
 import type { Vehicle } from '../entities/vehicle';
 import { pickTarget } from '../systems/combat';
 import { IncidentBus } from '../systems/incidents';
@@ -230,7 +230,7 @@ export class CityLife {
       if (!v) {
         v = this.createVehicle({
           id: `police-${this.nextPoliceId++}`,
-          kind: 'compact',
+          kind: 'police',
           x: p.x,
           z: p.z,
           yaw,
@@ -527,7 +527,7 @@ export class CityLife {
       const kind: VehicleKind =
         this.rng() < TRAFFIC.scooterShare
           ? MOTORCYCLE_KINDS[Math.floor(this.rng() * MOTORCYCLE_KINDS.length)]!
-          : TRAFFIC.kind;
+          : CAR_KINDS[Math.floor(this.rng() * CAR_KINDS.length)]!;
       const v = this.takeVehicle(kind, p.x, p.z, Math.atan2(p.tx, p.tz));
       if (!v) break;
       v.setAi(true);
