@@ -41,3 +41,37 @@ export type RoadKind = 'straight' | 'corner' | 'tee' | 'cross' | 'end';
 
 /** Cuartos de vuelta: `rotY = q * Math.PI / 2` (antihorario visto desde arriba). */
 export type QuarterTurns = 0 | 1 | 2 | 3;
+
+/** Piezas que el barrio puede instanciar. */
+export type PieceId =
+  | 'road_straight'
+  | 'road_corner'
+  | 'road_tee'
+  | 'road_cross'
+  | 'road_end'
+  | 'lot_ground'
+  | 'plaza_floor'
+  | 'house_small'
+  | 'tree_autumn'
+  | 'street_lamp'
+  | 'bench'
+  | 'playground';
+
+/** Una pieza colocada en el mundo (x, y, z de su pivot en la base; `rotY` en radianes). */
+export interface PieceInstance {
+  piece: PieceId;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  /** Variante de color/modelo (0 si la pieza no tiene variantes). */
+  variant: number;
+}
+
+/** Resultado de `layoutCity`: todas las instancias, el spawn y puntos de interés. */
+export interface CityLayout {
+  grid: CityGrid;
+  instances: PieceInstance[];
+  spawn: { x: number; y: number; z: number };
+  landmarks: Record<string, { x: number; y: number; z: number }>;
+}

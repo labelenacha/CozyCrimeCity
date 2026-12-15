@@ -1,0 +1,103 @@
+/**
+ * Catálogo de piezas de la ciudad: medidas y geometría local (solo datos).
+ * Los modelos `.glb` se agregan en la tarea 6.
+ */
+
+/** Perfil de calle: vereda | carril | carril | vereda (suman 6 m). */
+export const SIDEWALK = 0.8;
+export const LANE = 2.2;
+/** Altura de veredas y lotes sobre la calzada. */
+export const CURB = 0.15;
+/** Lado de la huella cuadrada de una casa, en metros. */
+export const HOUSE_FOOTPRINT = 4;
+/** Cantidad de variantes de color de la casa. */
+export const HOUSE_VARIANTS = 3;
+
+/**
+ * Juegos del lote `J`, en el marco local del lote: celda de 6×6 m, origen en el centro de la
+ * celda, +Z local = frente. Las alturas son sobre el piso del lote (y = CURB en el mundo).
+ */
+export interface LotStairs {
+  /** Centro del borde inferior (primer peldaño). */
+  x: number;
+  z: number;
+  width: number;
+  steps: number;
+  stepHeight: number;
+  stepDepth: number;
+  /** Hacia dónde sube; por ahora solo -z local. */
+  ascend: '-z';
+}
+
+export interface LotRamp {
+  /** Centro de la planta de la rampa. */
+  x: number;
+  z: number;
+  width: number;
+  length: number;
+  height: number;
+  ascend: '-z';
+}
+
+/** Plataforma (caja) con la base en el piso del lote. */
+export interface LotTerrace {
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  height: number;
+}
+
+export interface LotCrate {
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  height: number;
+}
+
+/** Escalera: 4 peldaños de 0,3 × 0,6 m hasta la terraza de 1,2 m. */
+export const PLAYGROUND_STAIRS: LotStairs = {
+  x: -1.5,
+  z: 2.8,
+  width: 1.2,
+  steps: 4,
+  stepHeight: 0.3,
+  stepDepth: 0.6,
+  ascend: '-z',
+};
+
+/** Terraza a la que llega la escalera (de z = 0,4 hasta z = -2,9). */
+export const PLAYGROUND_STAIRS_TERRACE: LotTerrace = {
+  x: -1.5,
+  z: -1.25,
+  width: 2.4,
+  depth: 3.3,
+  height: 1.2,
+};
+
+/** Rampa de 2,4 m de largo que sube 1,5 m (pendiente ≈ 32°). */
+export const PLAYGROUND_RAMP: LotRamp = {
+  x: 1.2,
+  z: 1.7,
+  width: 1.8,
+  length: 2.4,
+  height: 1.5,
+  ascend: '-z',
+};
+
+/** Terraza de la rampa (de z = 0,5 hasta z = -2,9). */
+export const PLAYGROUND_RAMP_TERRACE: LotTerrace = {
+  x: 1.2,
+  z: -1.2,
+  width: 1.8,
+  depth: 3.4,
+  height: 1.5,
+};
+
+/** Tres cajas de alturas crecientes, pegadas al borde este del lote. */
+export const PLAYGROUND_CRATES: readonly LotCrate[] = [
+  { x: 2.5, z: 2.4, width: 0.8, depth: 0.8, height: 0.6 },
+  { x: 2.5, z: 1.4, width: 0.8, depth: 0.8, height: 1.1 },
+  { x: 2.5, z: 0.4, width: 0.8, depth: 0.8, height: 1.6 },
+];
