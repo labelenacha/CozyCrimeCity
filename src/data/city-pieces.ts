@@ -118,7 +118,7 @@ export interface LocalBox {
  * escalera) se derivan de sus datos en `world/city/colliders.ts`. Calles, `lot_ground` y
  * `plaza_floor` no tienen: su suelo sale de las losas.
  */
-export const PIECE_BOXES: Partial<Record<string, readonly LocalBox[]>> = {
+export const PIECE_BOXES: Partial<Record<PieceId, readonly LocalBox[]>> = {
   house_small: [{ x: 0, y: 1.5, z: 0, hx: HOUSE_FOOTPRINT / 2, hy: 1.5, hz: HOUSE_FOOTPRINT / 2 }],
   tree_autumn: [{ x: 0, y: 1, z: 0, hx: 0.2, hy: 1, hz: 0.2 }],
   street_lamp: [{ x: 0, y: 1.5, z: 0, hx: 0.1, hy: 1.5, hz: 0.1 }],
@@ -127,8 +127,11 @@ export const PIECE_BOXES: Partial<Record<string, readonly LocalBox[]>> = {
 
 /** Datos de una pieza: modelo, colisiones locales, sombras y variantes de color por instancia. */
 export interface PieceDef {
-  /** Ruta del `.glb` relativa a la base del sitio. */
-  model: string;
+  /**
+   * Ruta del `.glb` relativa a la base del sitio. Sin `model` la pieza es greybox a propósito
+   * (`ModelLibrary` no pide nada ni avisa).
+   */
+  model?: string;
   /** Cajas de colisión locales (las del playground se derivan de sus datos en `colliders.ts`). */
   colliders: readonly LocalBox[];
   castShadow: boolean;
@@ -136,11 +139,17 @@ export interface PieceDef {
   tintPalette?: readonly string[];
 }
 
+/** Pieza con modelo de Blender en `models/city/<id>.glb`. */
 const def = (id: PieceId, castShadow: boolean, tintPalette?: readonly string[]): PieceDef => ({
   model: `models/city/${id}.glb`,
+  ...greybox(id, castShadow),
+  ...(tintPalette ? { tintPalette } : {}),
+});
+
+/** Pieza que se dibuja con su greybox a propósito (sin `.glb`). */
+const greybox = (id: PieceId, castShadow: boolean): PieceDef => ({
   colliders: PIECE_BOXES[id] ?? [],
   castShadow,
-  ...(tintPalette ? { tintPalette } : {}),
 });
 
 /** Paredes pastel de la casa, una por variante (`HOUSE_VARIANTS`). */
@@ -152,11 +161,11 @@ export const CITY_PIECES: Record<PieceId, PieceDef> = {
   road_tee: def('road_tee', false),
   road_cross: def('road_cross', false),
   road_end: def('road_end', false),
-  lot_ground: def('lot_ground', false),
-  plaza_floor: def('plaza_floor', false),
+  lot_ground: greybox('lot_ground', false),
+  plaza_floor: greybox('plaza_floor', false),
   house_small: def('house_small', true, HOUSE_WALL_COLORS),
   tree_autumn: def('tree_autumn', true),
   street_lamp: def('street_lamp', true),
-  bench: def('bench', true),
-  playground: def('playground', true),
+  bench: greybox('bench', true),
+  playground: greybox('playground', true),
 };

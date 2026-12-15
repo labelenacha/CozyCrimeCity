@@ -102,7 +102,7 @@ primer modelo low-poly del protagonista con esqueleto compartido.
 
 **Definición de hecho:** un barrio de ~8×8 celdas generado desde un archivo de datos, a 60 FPS en móvil de gama media.
 
-**Resultado:** 117 instancias en 23 mallas; 23 draw calls con las piezas finales (11 de la ciudad); 60 FPS con CPU 4× más lenta en la prueba simulada.
+**Resultado:** 119 instancias en 14 `InstancedMesh`; 23 draw calls en el cuadro con las piezas finales, sombras incluidas (11 de la ciudad); 60 FPS con CPU 4× más lenta en la prueba simulada (media 16,67 ms, p95 16,70 ms).
 
 **Decisiones:** ~~tamaño de celda~~ → **6 m** · ~~tamaño del mapa inicial~~ → **8×8** (un barrio; más después) · nombre de la ciudad: pendiente.
 

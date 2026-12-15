@@ -69,6 +69,7 @@ export function layoutCity(grid: CityGrid): CityLayout {
     }
   }
 
+  const lampsPerStreet = new Map<string, number>();
   for (let row = 0; row < grid.rows; row++) {
     for (let col = 0; col < grid.cols; col++) {
       const kind = kindAt(grid, col, row);
@@ -79,7 +80,11 @@ export function layoutCity(grid: CityGrid): CityLayout {
         add(ROAD_PIECE[roadKind], x, 0, z, (rot * Math.PI) / 2);
         if (roadKind === 'straight' && (col + row) % 2 === 0) {
           // Calle norte-sur (rot 0): veredas en ±X; este-oeste (rot 1): veredas en ±Z.
-          const side = col % 2 === 0 ? -1 : 1;
+          // El lado alterna con cada farol de la misma calle (columna o fila), en orden de recorrido.
+          const street = rot === 0 ? `ns${col}` : `ew${row}`;
+          const n = lampsPerStreet.get(street) ?? 0;
+          lampsPerStreet.set(street, n + 1);
+          const side = n % 2 === 0 ? 1 : -1;
           const off = 3 - SIDEWALK / 2;
           if (rot === 0) add('street_lamp', x + side * off, CURB, z);
           else add('street_lamp', x, CURB, z + side * off);

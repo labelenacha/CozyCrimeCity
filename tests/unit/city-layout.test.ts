@@ -60,6 +60,29 @@ describe('layoutCity', () => {
     }
   });
 
+  it('los faroles consecutivos de una misma calle alternan de vereda', () => {
+    const lamps = layout.instances.filter((i) => i.piece === 'street_lamp');
+    const streets = new Map<string, { along: number; side: number }[]>();
+    for (const l of lamps) {
+      const { col, row } = cellOf(l.x, l.z);
+      const c = cellCenter(grid, col, row);
+      // Calle norte-sur: el farol se corre en X; este-oeste: en Z.
+      const ns = Math.abs(l.x - c.x) > Math.abs(l.z - c.z);
+      const key = ns ? `ns${col}` : `ew${row}`;
+      const entry = ns ? { along: l.z, side: Math.sign(l.x - c.x) } : { along: l.x, side: Math.sign(l.z - c.z) };
+      streets.set(key, [...(streets.get(key) ?? []), entry]);
+    }
+    let pairs = 0;
+    for (const group of streets.values()) {
+      group.sort((a, b) => a.along - b.along);
+      for (let i = 1; i < group.length; i++) {
+        expect(group[i]!.side).toBe(-group[i - 1]!.side);
+        pairs++;
+      }
+    }
+    expect(pairs).toBeGreaterThan(0);
+  });
+
   it('cada casa mira a una celda vecina que es calle', () => {
     const houses = layout.instances.filter((i) => i.piece === 'house_small');
     expect(houses.length).toBeGreaterThan(0);

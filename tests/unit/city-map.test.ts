@@ -76,6 +76,20 @@ describe('parseMap', () => {
   });
 });
 
+describe('BARRIO_1: lote de juegos visible', () => {
+  it('las vecinas S, SE y E de J son bajas (la cámara mira desde +X+Z) y la escalera (+Z) da a una calle', () => {
+    const g = parseMap(BARRIO_1);
+    const i = g.kinds.indexOf('playground');
+    const col = i % g.cols;
+    const row = Math.floor(i / g.cols);
+    const low = new Set(['road', 'empty', 'park', null]);
+    for (const [dc, dr] of [[0, 1], [1, 1], [1, 0]] as const) {
+      expect(low.has(kindAt(g, col + dc, row + dr))).toBe(true);
+    }
+    expect(kindAt(g, col, row + 1)).toBe('road');
+  });
+});
+
 describe('kindAt', () => {
   it('devuelve null fuera del mapa', () => {
     const g = parseMap(BARRIO_1);

@@ -11,6 +11,9 @@ const IDS: PieceId[] = [
   'lot_ground', 'plaza_floor', 'house_small', 'tree_autumn', 'street_lamp', 'bench', 'playground',
 ];
 
+/** Piezas sin `.glb` a propósito: se dibujan con su greybox. */
+const GREYBOX_IDS: PieceId[] = ['lot_ground', 'plaza_floor', 'bench', 'playground'];
+
 afterEach(() => vi.restoreAllMocks());
 
 describe('partsFromScene', () => {
@@ -56,7 +59,7 @@ describe('ModelLibrary', () => {
   it('un glb sin mallas cae a greybox con warn', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const lib = new ModelLibrary('/', { loadAsync: async () => ({ scene: new THREE.Group() }) });
-    expect((await lib.load('bench')).length).toBeGreaterThan(0);
+    expect((await lib.load('tree_autumn')).length).toBeGreaterThan(0);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -70,16 +73,25 @@ describe('ModelLibrary', () => {
         return { scene: g };
       },
     });
-    const parts = await lib.load('bench');
+    const parts = await lib.load('street_lamp');
     expect(parts).toHaveLength(1);
-    expect(urls[0]).toBe('/base/models/city/bench.glb');
+    expect(urls[0]).toBe('/base/models/city/street_lamp.glb');
+  });
+
+  it.each(GREYBOX_IDS)('%s (greybox a propósito) no pide glb ni avisa', async (id) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const loadAsync = vi.fn(() => Promise.reject(new Error('no debería pedirse')));
+    const lib = new ModelLibrary('/', { loadAsync });
+    expect((await lib.load(id)).length).toBeGreaterThan(0);
+    expect(loadAsync).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 
 describe('greyboxParts y catálogo', () => {
   it.each(IDS)('%s tiene partes', (id) => {
     expect(greyboxParts(id).length).toBeGreaterThan(0);
-    expect(CITY_PIECES[id].model).toBe(`models/city/${id}.glb`);
+    expect(CITY_PIECES[id].model).toBe(GREYBOX_IDS.includes(id) ? undefined : `models/city/${id}.glb`);
   });
 
   it('la casa tiene paredes con tint y paleta', () => {

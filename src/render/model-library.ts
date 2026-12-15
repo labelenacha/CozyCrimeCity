@@ -59,7 +59,10 @@ export function partsFromScene(scene: THREE.Object3D): PiecePart[] {
   return parts;
 }
 
-/** Carga los `.glb` de las piezas (con caché) y cae al greybox si falta o viene vacío. */
+/**
+ * Carga los `.glb` de las piezas (con caché). Sin `model` usa el greybox directamente; si el
+ * modelo declarado falta o viene vacío, avisa y cae al greybox.
+ */
 export class ModelLibrary {
   private readonly cache = new Map<PieceId, Promise<PiecePart[]>>();
   private readonly loader: SceneLoader;
@@ -80,8 +83,11 @@ export class ModelLibrary {
   }
 
   private async fetch(id: PieceId): Promise<PiecePart[]> {
+    const model = CITY_PIECES[id].model;
+    // Pieza greybox a propósito: ni petición ni aviso.
+    if (!model) return greyboxParts(id);
     try {
-      const gltf = await this.loader.loadAsync(this.base + CITY_PIECES[id].model);
+      const gltf = await this.loader.loadAsync(this.base + model);
       const parts = partsFromScene(gltf.scene);
       if (parts.length > 0) return parts;
       console.warn(`ModelLibrary: ${id} no tiene mallas; se usa el greybox.`);

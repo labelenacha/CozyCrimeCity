@@ -95,6 +95,8 @@ async function boot(): Promise<void> {
   window.addEventListener('keydown', (e) => {
     // N alterna el dibujo del grafo de navegación, solo con el panel de depuración visible.
     if (e.code === 'KeyN' && debug.isVisible) navDebug.visible = !navDebug.visible;
+    // Al cerrar el panel (su listener corre antes que este) también se oculta el grafo.
+    if (!debug.isVisible) navDebug.visible = false;
   });
 
   const resize = () => {

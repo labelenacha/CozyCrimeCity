@@ -14,10 +14,12 @@ export const BARRIO_1: CityMapDef = {
     'H#PPTH#H',
     'H#PP.H#H',
     '########',
-    'T#HHJH#T',
-    'H#H.HH#H',
+    'T#HHTH#T',
+    'H#HJ.H#H',
     '########',
   ],
+  // Juegos en (3, 6): la cámara mira desde +X+Z, así que sus vecinas S, SE y E (calle, calle y
+  // baldío) quedan bajas y no lo tapan; la escalera (+Z local) abre hacia la calle de la fila 7.
   seed: 1,
   // Plaza 2×2 (filas 2-3, columnas 2-3).
   spawn: { col: 2, row: 3 },

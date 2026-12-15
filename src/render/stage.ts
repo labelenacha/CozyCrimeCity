@@ -37,10 +37,12 @@ export function createStage(): Stage {
   sun.position.copy(sunOffset);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  const s = 18;
+  // ±14 m cubre la vista (9 m de alto ≈ 16 × 16 m de suelo) con texeles de ~2,7 cm. El normalBias
+  // de 0,05 quita el acné en las paredes de las casas sin despegar las sombras de su base.
+  const s = 14;
   Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 1, far: 60 });
   sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.02;
+  sun.shadow.normalBias = 0.05;
   scene.add(sun, sun.target);
 
   addGrass(scene);

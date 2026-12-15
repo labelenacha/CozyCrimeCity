@@ -12,7 +12,7 @@ import {
 import { cellCenter } from './map';
 import { rampTransform, stairsRamp } from './ramps';
 import { roadMask } from './roads';
-import type { CityGrid, CityLayout, Side } from './types';
+import type { CityGrid, CityLayout, PieceId, Side } from './types';
 
 type Vec3 = { x: number; y: number; z: number };
 type Quat = { x: number; y: number; z: number; w: number };
@@ -114,7 +114,7 @@ export function slabColliders(grid: CityGrid): ColliderBox[] {
 }
 
 /** Cajas locales (marco de la pieza, y = 0 en su base) de una pieza. */
-function localColliders(piece: string): ColliderBox[] {
+function localColliders(piece: PieceId): ColliderBox[] {
   const fromBox = (b: LocalBox): ColliderBox => ({
     center: { x: b.x, y: b.y, z: b.z },
     halfExtents: { x: b.hx, y: b.hy, z: b.hz },
