@@ -103,7 +103,7 @@ export class VehicleModel {
       -s.height * 0.5 + s.seatOffset.y,
       s.seatOffset.z,
     );
-    this.npcDriver.visible = vehicle.occupiedBy === 'npc';
+    this.npcDriver.visible = !s.hasRoof && vehicle.occupiedBy === 'npc';
     this.root.add(this.npcDriver);
 
     this.shadow = new BlobShadow(s.width * 0.65, s.length * 0.58);
@@ -135,7 +135,7 @@ export class VehicleModel {
       wheel.rotation.x = v.wheelSpin;
     }
 
-    this.npcDriver.visible = v.occupiedBy === 'npc';
+    this.npcDriver.visible = !v.spec.hasRoof && v.occupiedBy === 'npc';
     if (this.siren) this.siren.rotation.y += 0.18;
 
     const groundY = Math.max(0, this.root.position.y - v.spec.height * 0.5 - v.spec.groundClearance);
