@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BARRIO_1 } from '../../src/data/maps/barrio-1';
-import { CURB, SIDEWALK } from '../../src/data/city-pieces';
+import { CURB, HOUSE_ROOF, SIDEWALK } from '../../src/data/city-pieces';
 import { boxAabb, pieceColliders, slabColliders } from '../../src/world/city/colliders';
 import { layoutCity } from '../../src/world/city/layout';
 import { cellCenter, kindAt, parseMap } from '../../src/world/city/map';
@@ -81,7 +81,23 @@ describe('pieceColliders', () => {
     const b = pieceColliders(l)[0]!;
     expect(b.center.x).toBeCloseTo(12);
     expect(b.center.z).toBeCloseTo(-6);
-    expect(b.center.y).toBeCloseTo(CURB + 1.5);
+    expect(b.center.y).toBeCloseTo(CURB + HOUSE_ROOF.eave / 2);
+  });
+
+  it('la casa tiene paredes, frontón y dos faldones inclinados caminables que se unen en la cumbrera', () => {
+    const boxes = pieceColliders(house(0));
+    expect(boxes).toHaveLength(5);
+    const [walls, , , leftRoof, rightRoof] = boxes;
+    expect(walls!.center.y + walls!.halfExtents.y).toBeCloseTo(CURB + HOUSE_ROOF.eave);
+    // Los dos faldones están rotados simétricamente alrededor de Z (~35°).
+    expect(leftRoof!.rotation.z).toBeGreaterThan(0.25);
+    expect(rightRoof!.rotation.z).toBeCloseTo(-leftRoof!.rotation.z);
+    // La arista superior llega hasta la altura de la cumbrera.
+    const leftAabb = boxAabb(leftRoof!);
+    expect(leftRoof!.center.y + leftAabb.hy).toBeCloseTo(
+      CURB + HOUSE_ROOF.peak + HOUSE_ROOF.thickness / Math.cos(Math.atan2(1.4, 2)),
+      2,
+    );
   });
 
   it('las piezas de calle y suelo no tienen colisiones propias', () => {
