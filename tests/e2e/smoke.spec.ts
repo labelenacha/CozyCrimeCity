@@ -44,6 +44,7 @@ test('el barrio se dibuja instanciado y con pocas draw calls', async ({ page }) 
   const stats = await page.evaluate(() => window.__ccc!.cityStats());
   expect(stats.instances).toBeGreaterThan(64);
   expect(stats.meshes).toBeGreaterThan(0);
+  expect(stats.meshes).toBeLessThan(40);
   await expect.poll(() => page.evaluate(() => window.__ccc!.drawCalls())).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.__ccc!.drawCalls())).toBeLessThan(100);
 });
@@ -148,6 +149,7 @@ test.describe('escritorio', () => {
     await ready(page);
     // Esquina SO de vereda del cruce; D = +X y -Z en el mundo: diagonal hacia la esquina NE,
     // bajando el cordón (0,15 m) a la calzada y subiéndolo del otro lado en ángulo de 45°.
+    // El cordón de subida queda a ~6,8 m; 2,6 s caminando (~8,9 m) lo pasan con margen.
     const c = firstCrossing();
     const corner = 3 - 0.4;
     await page.evaluate(([x, z]) => window.__ccc!.teleport(x, 0.15, z), [c.x - corner, c.z + corner] as const);
@@ -159,7 +161,7 @@ test.describe('escritorio', () => {
         new Promise<number>((resolve) => {
           let max = 0;
           let since: number | null = null;
-          const end = performance.now() + 2000;
+          const end = performance.now() + 2600;
           const tick = () => {
             const now = performance.now();
             if (window.__ccc!.playerState().anim === 'fall') {
@@ -178,6 +180,10 @@ test.describe('escritorio', () => {
     const end = await position(page);
     expect(Math.hypot(end.x - start.x, end.z - start.z)).toBeGreaterThan(4);
     expect(fall).toBeLessThan(0.3);
+    // Subió el cordón del otro lado: terminó sobre la vereda, más allá de la esquina de la calzada.
+    expect(end.y).toBeCloseTo(0.15, 1);
+    expect(end.x).toBeGreaterThan(c.x + 2.2);
+    expect(end.z).toBeLessThan(c.z - 2.2);
   });
 });
 

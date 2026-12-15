@@ -114,7 +114,8 @@ async function boot(): Promise<void> {
     return hit ? feetY + 0.1 - hit.timeOfImpact : null;
   };
 
-  // Se reinicia a mano al empezar cada cuadro para que las draw calls incluyan la pasada de sombras.
+  // Reinicio explícito y determinista al empezar cada cuadro: `drawCalls` cuenta todo lo dibujado
+  // en el cuadro (sombras incluidas), sin depender del reinicio automático de Three.
   renderer.info.autoReset = false;
   let drawCalls = 0;
   let steps = 0;
