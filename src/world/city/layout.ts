@@ -22,6 +22,8 @@ const FACING: readonly { side: Side; dx: number; dz: number }[] = [
 
 /** Radio máximo del jitter de props dentro de una celda de parque (deja margen a la vereda). */
 const PARK_RANGE = 2.4;
+/** Radio del jitter del banco: su caja (1,6 m, girada) debe quedar dentro de la celda (3 − 0,84). */
+const BENCH_RANGE = 2.1;
 const TREE_MIN_DISTANCE = 1.5;
 /** Distancia de los bancos al centro del bloque de plaza. */
 const PLAZA_BENCH_OFFSET = 2.2;
@@ -94,7 +96,7 @@ export function layoutCity(grid: CityGrid): CityLayout {
         add('house_small', x, CURB, z, facing(dir?.dx ?? 0, dir?.dz ?? 1), variant);
       } else if (kind === 'park') {
         const jitter = (): number => (rng() * 2 - 1) * PARK_RANGE;
-        const bench = { x: jitter(), z: jitter() };
+        const bench = { x: (jitter() * BENCH_RANGE) / PARK_RANGE, z: (jitter() * BENCH_RANGE) / PARK_RANGE };
         const placed: { x: number; z: number }[] = [bench];
         const wanted = 2 + Math.floor(rng() * 3);
         for (let attempt = 0; attempt < 200 && placed.length < wanted + 1; attempt++) {

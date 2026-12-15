@@ -101,3 +101,25 @@ export const PLAYGROUND_CRATES: readonly LotCrate[] = [
   { x: 2.5, z: 1.4, width: 0.8, depth: 0.8, height: 1.1 },
   { x: 2.5, z: 0.4, width: 0.8, depth: 0.8, height: 1.6 },
 ];
+
+/** Caja de colisión local de una pieza: centro y mitades, en el marco local de la pieza (y = 0 en su base). */
+export interface LocalBox {
+  x: number;
+  y: number;
+  z: number;
+  hx: number;
+  hy: number;
+  hz: number;
+}
+
+/**
+ * Colisiones locales de las piezas simples. Las de `playground` (terrazas, cajas, rampa y
+ * escalera) se derivan de sus datos en `world/city/colliders.ts`. Calles, `lot_ground` y
+ * `plaza_floor` no tienen: su suelo sale de las losas.
+ */
+export const PIECE_BOXES: Partial<Record<string, readonly LocalBox[]>> = {
+  house_small: [{ x: 0, y: 1.5, z: 0, hx: HOUSE_FOOTPRINT / 2, hy: 1.5, hz: HOUSE_FOOTPRINT / 2 }],
+  tree_autumn: [{ x: 0, y: 1, z: 0, hx: 0.2, hy: 1, hz: 0.2 }],
+  street_lamp: [{ x: 0, y: 1.5, z: 0, hx: 0.1, hy: 1.5, hz: 0.1 }],
+  bench: [{ x: 0, y: 0.225, z: 0, hx: 0.8, hy: 0.225, hz: 0.25 }],
+};
