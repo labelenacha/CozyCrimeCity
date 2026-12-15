@@ -70,3 +70,18 @@ export const WITNESS = {
   /** Un mismo chismoso no vuelve a llamar a la policía antes de esto (s). */
   policeCooldown: 8,
 } as const;
+
+/** Burbuja del lanzaburbujas (H6): flota envuelto y al reventar queda mareado. */
+export const BUBBLE = {
+  /** Tiempo flotando dentro de la burbuja (s). */
+  floatTime: 1.2,
+  /** Altura a la que flota sobre su suelo (m). */
+  floatHeight: 0.6,
+  /** Velocidad con que sube (m/s). */
+  riseSpeed: 2,
+  /** Empujoncito del impacto (m/s). */
+  push: 1,
+} as const;
+
+/** Empujón del estallido de confeti (m/s). */
+export const CONFETTI_PUSH = 4;

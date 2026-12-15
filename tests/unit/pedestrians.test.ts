@@ -8,7 +8,7 @@ import { parseMap } from '../../src/world/city/map';
 import { buildNavGraph } from '../../src/world/city/nav';
 import { mulberry32 } from '../../src/world/city/rng';
 import { WalkGraph, benchesFromLayout, walkHeight } from '../../src/world/city/walk';
-import { KO, RETALIATE, WITNESS } from '../../src/data/combat';
+import { BUBBLE, KO, RETALIATE, WITNESS } from '../../src/data/combat';
 
 const grid = parseMap(BARRIO_1);
 const layout = layoutCity(grid);
@@ -346,5 +346,72 @@ describe('Travesuras (H5)', () => {
     expect(s.reaction).toBe('hop');
     sys.onIncident({ type: 'npc_run_over', x: 0, z: 0, time: 2 + WITNESS.policeCooldown + 1, target: 'otro' }, emit);
     expect(events.filter((e) => e.type === 'police_called')).toHaveLength(2);
+  });
+});
+
+describe('Armas (H6)', () => {
+  const GROUND = walkHeight(false, 0);
+  const run = (sys: PedestrianSystem, seconds: number, c: PedContext): void => {
+    for (let t = 0; t < seconds * 60; t++) sys.step(DT, c);
+  };
+  const away = (p: Pedestrian) => ({ x: p.x + 6, z: p.z, onFoot: true, speed: 0 });
+
+  it('la burbuja lo envuelve, flota y queda mareado en el suelo', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const c = ctx({ player: away(ped) }, events);
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', c)).toBe('bubbled');
+    expect(events.find((e) => e.type === 'npc_shot')?.detail).toBe('bubble');
+    expect(sys.anim(ped)).toBe('bubbled');
+    run(sys, BUBBLE.floatTime / 2, c);
+    expect(ped.y).toBeGreaterThan(GROUND + 0.3);
+    run(sys, BUBBLE.floatTime / 2 + 0.3, c);
+    expect(ped.reaction).toBe('dizzy');
+    expect(ped.y).toBeCloseTo(GROUND, 5);
+  });
+
+  it('otra burbuja estando en burbuja o mareado lo deja K.O. y vuelve al suelo', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const c = ctx({ player: away(ped) }, events);
+    sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', c);
+    run(sys, 0.3, c);
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', c)).toBe('knocked');
+    expect(events.map((e) => e.type)).toContain('npc_knocked');
+    run(sys, KO.knockedTime + KO.getupTime + 0.2, c);
+    expect(ped.y).toBeCloseTo(GROUND, 5);
+
+    const { sys: sys2, ped: ped2 } = solo(2);
+    const c2 = ctx({ player: away(ped2) });
+    sys2.shoot(ped2.id, ped2.x - 4, ped2.z, 'bubble', c2);
+    run(sys2, BUBBLE.floatTime + 0.3, c2);
+    expect(ped2.reaction).toBe('dizzy');
+    expect(sys2.shoot(ped2.id, ped2.x - 4, ped2.z, 'bubble', c2)).toBe('knocked');
+  });
+
+  it('el confeti deja K.O. de un tiro y a uno K.O. lo hace puff', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const c = ctx({ player: away(ped) }, events);
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'confetti', c)).toBe('knocked');
+    expect(events.find((e) => e.type === 'npc_shot')?.detail).toBe('confetti');
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'confetti', c)).toBe('poof');
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', c)).toBeNull();
+  });
+
+  it('los testigos reaccionan a npc_shot', () => {
+    const sys = new PedestrianSystem(walk, benches, mulberry32(8));
+    sys.spawnAround(0, 0, 1, 0, 60);
+    const g = sys.peds[0]!;
+    Object.assign(g, { personality: PERSONALITIES.gossip, x: 5, z: 0 });
+    const events: Incident[] = [];
+    sys.onIncident({ type: 'npc_shot', x: 0, z: 0, time: 1, target: 'otro', detail: 'bubble' }, (i) => events.push(i));
+    expect(events.filter((e) => e.type === 'police_called')).toHaveLength(1);
+  });
+
+  it('no se le dispara a quien vuela', () => {
+    const { sys, ped } = solo();
+    ped.reaction = 'airborne';
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', ctx())).toBeNull();
   });
 });

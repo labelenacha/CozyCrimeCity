@@ -1,7 +1,8 @@
 import { wrapAngle } from '../core/math';
-import { KO, PLAYER_ATTACK, RETALIATE, RUN_OVER, WITNESS } from '../data/combat';
+import { BUBBLE, CONFETTI_PUSH, KO, PLAYER_ATTACK, RETALIATE, RUN_OVER, WITNESS } from '../data/combat';
 import { PERSONALITIES, POPULATION, SPECIES, type PersonalityDef, type SpeciesDef } from '../data/npcs';
 import { walkHeight, type Bench, type WalkGraph } from '../world/city/walk';
+import type { WeaponId } from '../data/weapons';
 import type { Incident } from './incidents';
 
 /**
@@ -25,7 +26,8 @@ export type PedAnim =
   | 'dizzy'
   | 'knocked'
   | 'airborne'
-  | 'getup';
+  | 'getup'
+  | 'bubbled';
 type Activity = 'walk' | 'wait' | 'sit' | 'window' | 'chat' | 'idle';
 type Reaction =
   | 'none'
@@ -39,10 +41,11 @@ type Reaction =
   | 'airborne'
   | 'getup'
   | 'shove'
-  | 'poof';
+  | 'poof'
+  | 'bubbled';
 
 /** Reacciones de travesura: mientras dura una, el peatón no hace caso a nada más. */
-const DOWN: ReadonlySet<Reaction> = new Set(['dizzy', 'knocked', 'airborne', 'getup', 'shove', 'poof']);
+const DOWN: ReadonlySet<Reaction> = new Set(['dizzy', 'knocked', 'airborne', 'getup', 'shove', 'poof', 'bubbled']);
 /** En estas no se lo puede volver a atropellar. */
 const GROUNDED_KO: ReadonlySet<Reaction> = new Set(['knocked', 'airborne', 'getup', 'poof']);
 type Plan = 'stroll' | 'bench' | 'window' | 'flee';
@@ -194,7 +197,7 @@ export class PedestrianSystem {
    * huyen y los chismosos se quedan mirando; ante una travesura, además llaman a la policía.
    */
   onIncident(inc: Incident, emit?: (incident: Incident) => void): void {
-    const mischief = inc.type === 'npc_hit' || inc.type === 'npc_run_over';
+    const mischief = inc.type === 'npc_hit' || inc.type === 'npc_run_over' || inc.type === 'npc_shot';
     if (inc.type !== 'vehicle_stolen' && !mischief) return;
     for (const p of this.peds) {
       if (p.id === inc.target || DOWN.has(p.reaction)) continue;
@@ -240,34 +243,75 @@ export class PedestrianSystem {
       target: p.id,
       detail: combo === 2 ? 'bonk' : 'poc',
     });
-    if (p.reaction === 'knocked' || p.reaction === 'getup') {
-      // Pegarle a alguien en el suelo: desaparece en un *puff* (nunca queda tirado).
-      p.reaction = 'poof';
-      p.reactTimer = KO.poofTime;
-      p.pushX = p.pushZ = 0;
-      this.freeBench(p);
-      ctx.emit({ type: 'npc_poofed', x: p.x, z: p.z, time: ctx.time, actor: 'player', target: p.id });
-      return 'poof';
+    if (p.reaction === 'knocked' || p.reaction === 'getup') return this.poof(p, ctx);
+    const ko = combo === 2 || ctx.time - p.lastHit <= KO.hitMemory;
+    this.strike(p, fromX, fromZ, PLAYER_ATTACK.push[combo - 1]!, ctx.time);
+    if (ko) {
+      this.knockOut(p, ctx, 'player');
+      return 'knocked';
     }
+    this.daze(p);
+    return 'dizzy';
+  }
+
+  /**
+   * Un proyectil del gatito alcanza a un peatón (disparado desde fromX, fromZ). La burbuja lo
+   * envuelve y flota; el confeti, o una burbuja estando mareado, lo deja K.O.; estando K.O., *puff*.
+   */
+  shoot(
+    id: string,
+    fromX: number,
+    fromZ: number,
+    weapon: WeaponId,
+    ctx: Pick<PedContext, 'time' | 'emit'>,
+  ): 'bubbled' | 'dizzy' | 'knocked' | 'poof' | null {
+    const p = this.peds.find((o) => o.id === id);
+    if (!p || p.reaction === 'airborne' || p.reaction === 'poof') return null;
+    ctx.emit({ type: 'npc_shot', x: p.x, z: p.z, time: ctx.time, actor: 'player', target: p.id, detail: weapon });
+    if (p.reaction === 'knocked' || p.reaction === 'getup') return this.poof(p, ctx);
+    const wasDown = p.reaction === 'bubbled' || p.reaction === 'dizzy';
+    const ko = weapon === 'confetti' || wasDown || ctx.time - p.lastHit <= KO.hitMemory;
+    // Si estaba flotando en su burbuja, cae a su suelo de antes.
+    if (p.reaction === 'bubbled') p.y = p.groundY;
+    this.strike(p, fromX, fromZ, weapon === 'confetti' ? CONFETTI_PUSH : BUBBLE.push, ctx.time);
+    if (ko) {
+      this.knockOut(p, ctx, 'player');
+      return 'knocked';
+    }
+    p.reaction = 'bubbled';
+    p.reactTimer = BUBBLE.floatTime;
+    p.retaliate = p.personality.id === 'brave' && this.rng() < RETALIATE.chance;
+    return 'bubbled';
+  }
+
+  /** Pegarle a alguien en el suelo: desaparece en un *puff* (nunca queda tirado). */
+  private poof(p: Pedestrian, ctx: Pick<PedContext, 'time' | 'emit'>): 'poof' {
+    p.reaction = 'poof';
+    p.reactTimer = KO.poofTime;
+    p.pushX = p.pushZ = 0;
+    this.freeBench(p);
+    ctx.emit({ type: 'npc_poofed', x: p.x, z: p.z, time: ctx.time, actor: 'player', target: p.id });
+    return 'poof';
+  }
+
+  /** Interrumpe lo que hacía y lo empuja lejos de (fromX, fromZ). */
+  private strike(p: Pedestrian, fromX: number, fromZ: number, push: number, time: number): void {
     if (p.activity === 'sit') this.standUp(p);
     if (p.activity === 'chat' || p.activity === 'window' || p.activity === 'wait') p.activity = 'idle';
-    const ko = combo === 2 || ctx.time - p.lastHit <= KO.hitMemory;
-    p.lastHit = ctx.time;
+    p.lastHit = time;
     const len = Math.hypot(p.x - fromX, p.z - fromZ) || 1;
-    const push = PLAYER_ATTACK.push[combo - 1]!;
     p.pushX = ((p.x - fromX) / len) * push;
     p.pushZ = ((p.z - fromZ) / len) * push;
     p.lookX = fromX;
     p.lookZ = fromZ;
     p.groundY = p.y;
-    if (ko) {
-      this.knockOut(p, ctx, 'player');
-      return 'knocked';
-    }
+  }
+
+  /** Mareado con pajaritos; los valientes pueden devolver el empujón al terminar. */
+  private daze(p: Pedestrian): void {
     p.reaction = 'dizzy';
     p.reactTimer = KO.dizzyTime;
     p.retaliate = p.personality.id === 'brave' && this.rng() < RETALIATE.chance;
-    return 'dizzy';
   }
 
   private knockOut(p: Pedestrian, ctx: Pick<PedContext, 'time' | 'emit'>, actor: string): void {
@@ -344,6 +388,8 @@ export class PedestrianSystem {
         return 'airborne';
       case 'getup':
         return 'getup';
+      case 'bubbled':
+        return 'bubbled';
       case 'shove':
         return 'wave';
       case 'greet':
@@ -600,6 +646,17 @@ export class PedestrianSystem {
     p.reactTimer -= dt;
 
     switch (p.reaction) {
+      case 'bubbled':
+        if (p.reactTimer > 0) {
+          p.y = Math.min(p.groundY + BUBBLE.floatHeight, p.y + BUBBLE.riseSpeed * dt);
+          return;
+        }
+        // Revienta: vuelve a su suelo, mareado.
+        p.y = p.groundY;
+        ctx.emit({ type: 'bubble_popped', x: p.x, z: p.z, time: ctx.time, target: p.id });
+        p.reaction = 'dizzy';
+        p.reactTimer = KO.dizzyTime;
+        return;
       case 'dizzy':
         if (p.reactTimer > 0) return;
         if (p.retaliate && ctx.player.onFoot) {
