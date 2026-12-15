@@ -81,10 +81,10 @@
 
 **Pista Arte (preparar para H2/H9):** referencias del **animalito protagonista** y 2–3 especies de peatones;
 primer modelo low-poly del protagonista con esqueleto compartido.
-- [x] Gato protagonista modelado en **Blockbench** (cajas + textura de píxeles de su hoja de referencia,
-  huesos y clips `idle`, `walk`, `run`, `jump`, `fall`, `land`) e integrado en el juego.
+- [x] Gato protagonista modelado en **Blender** (primero cuadrúpedo `cat_hq`; bípedo `cat_biped` el 15 dic 2026;
+  esqueleto y clips `idle`, `walk`, `run`, `jump`, `fall`, `land`) e integrado en el juego. El intento en Blockbench se descartó.
 
-**Decisiones:** ~~especie del protagonista~~ → **gato atigrado naranja** · ~~postura~~ → **cuadrúpedo** como la referencia (~0,9 m en el juego).
+**Decisiones:** ~~especie del protagonista~~ → **gato atigrado naranja** · ~~postura~~ → **bípedo** (de pie; empezó cuadrúpedo, cambió el 15 dic 2026; ~1 m en el juego).
 
 ---
 
@@ -92,17 +92,19 @@ primer modelo low-poly del protagonista con esqueleto compartido.
 
 **Objetivo:** la ciudad se arma con piezas y datos, no a mano.
 
-- [ ] Fijar **tamaño de celda** (propuesta: 4 m) y catálogo de piezas: calle recta, esquina, cruce, T, vereda, plaza, lote de casa.
-- [ ] Formato de mapa en datos (JSON o grilla en TS) → generador que instancia piezas.
-- [ ] `InstancedMesh` para piezas repetidas (árboles, faroles, bancas, tramos de calle).
-- [ ] Colisionadores estáticos generados desde el mapa.
-- [ ] Grafo de navegación: **carriles** para autos y **senderos** para peatones (base de H4).
-- [ ] Carga de `.glb` desde `public/models/` con caché y reemplazo transparente del greybox.
-- [ ] Primeras piezas finales de Blender: tramo de calle, casa, árbol otoñal, farol.
+- [x] Fijar **tamaño de celda** (6 m) y catálogo de piezas: calle recta, esquina, cruce, T, vereda, plaza, lote de casa.
+- [x] Formato de mapa en datos (JSON o grilla en TS) → generador que instancia piezas.
+- [x] `InstancedMesh` para piezas repetidas (árboles, faroles, bancas, tramos de calle).
+- [x] Colisionadores estáticos generados desde el mapa.
+- [x] Grafo de navegación: **carriles** para autos y **senderos** para peatones (base de H4).
+- [x] Carga de `.glb` desde `public/models/` con caché y reemplazo transparente del greybox.
+- [x] Primeras piezas finales de Blender: tramo de calle, casa, árbol otoñal, farol.
 
 **Definición de hecho:** un barrio de ~8×8 celdas generado desde un archivo de datos, a 60 FPS en móvil de gama media.
 
-**Decisiones a cerrar:** tamaño de celda · tamaño del mapa inicial y cantidad de barrios · nombre de la ciudad.
+**Resultado:** 117 instancias en 23 mallas; 23 draw calls con las piezas finales (11 de la ciudad); 60 FPS con CPU 4× más lenta en la prueba simulada.
+
+**Decisiones:** ~~tamaño de celda~~ → **6 m** · ~~tamaño del mapa inicial~~ → **8×8** (un barrio; más después) · nombre de la ciudad: pendiente.
 
 ---
 
@@ -261,7 +263,7 @@ Fuera del alcance actual según CLAUDE.md §3.6; se priorizarán tras el lanzami
 |---|---|
 | Cámara fija o rotable | H0 |
 | ~~Especie~~ (gato) y proporciones del protagonista | H1 |
-| Tamaño de celda, tamaño del mapa y barrios | H2 |
+| ~~Tamaño de celda, tamaño del mapa y barrios~~ (6 m, 8×8) · nombre de la ciudad pendiente | H2 |
 | Lista final de vehículos | H3 |
 | Tipo de armas y proyectiles | H6 |
 | Diseño de la policía y penalización | H7 |
