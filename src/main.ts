@@ -3,6 +3,7 @@ import { GameLoop } from './core/game-loop';
 import { Input } from './core/input';
 import { wrapAngle } from './core/math';
 import { BARRIO_1 } from './data/maps/barrio-1';
+import { RETALIATE } from './data/combat';
 import { POPULATION } from './data/npcs';
 import { BARRIO_1_VEHICLES, type VehicleSpawnDef } from './data/vehicles';
 import { PLAYER_LOCOMOTION, PLAYER_MODEL_HEIGHT, PLAYER_MODEL_URL } from './data/player';
@@ -18,6 +19,7 @@ import { PedestrianRenderer } from './render/pedestrian-renderer';
 import { buildNavDebug } from './render/nav-debug';
 import { createRenderer, createStage } from './render/stage';
 import { VehicleModel } from './render/vehicle-model';
+import { stepAttack, stunPlayer } from './systems/combat';
 import { buildDriveInput, createEjectedDriver, findNearestVehicle, stepEjectedDriver } from './systems/driving';
 import type { Incident } from './systems/incidents';
 import { DebugPanel } from './ui/debug-panel';
@@ -63,7 +65,16 @@ declare global {
       ejectedDrivers(): Array<{ phase: string; x: number; z: number }>;
       cameraViewHeight(): number;
       /** Ciudad viva (H4). */
-      pedestrians(): Array<{ id: string; species: string; personality: string; x: number; z: number; anim: string }>;
+      pedestrians(): Array<{
+        id: string;
+        species: string;
+        personality: string;
+        x: number;
+        y: number;
+        z: number;
+        anim: string;
+        reaction: string;
+      }>;
       traffic(): Array<{
         id: string;
         x: number;
@@ -75,6 +86,11 @@ declare global {
         route: string[];
       }>;
       incidents(): Incident[];
+      /** Travesuras (H5): gira al gatito (atan2(dx, dz)). */
+      face(angle: number): void;
+      playerStunned(): boolean;
+      /** Golpes que dio el gatito (peguen o no). */
+      punches(): number;
     };
   }
 }
@@ -152,6 +168,12 @@ async function boot(): Promise<void> {
   const pedRenderer = new PedestrianRenderer(POPULATION.pedestrians + 8);
   stage.scene.add(pedRenderer.root);
   let activeVehicle: Vehicle | null = null;
+  let punches = 0;
+  // Un peatón valiente devuelve el empujón: el gatito queda mareado (la vida llega en H8).
+  life.incidents.on('player_hit', (inc) => {
+    if (activeVehicle) return;
+    stunPlayer(player.stun, inc.dirX ?? 0, inc.dirZ ?? 0, RETALIATE.push, RETALIATE.stunTime);
+  });
   const ejectedDrivers: EjectedDriverVisual[] = [];
 
   const touch = new TouchControls(input);
@@ -222,7 +244,7 @@ async function boot(): Promise<void> {
     hintEl = document.createElement('div');
     hintEl.className = 'hint';
     hintEl.textContent =
-      'WASD / flechas: mover · Shift: correr · Espacio: saltar · E/F: subir/bajar auto · F3: depuración';
+      'WASD / flechas: mover · Shift: correr · Espacio: saltar · J: ¡poc! · E/F: subir/bajar auto · F3: depuración';
     document.body.appendChild(hintEl);
   }
 
@@ -236,6 +258,13 @@ async function boot(): Promise<void> {
     update(dt) {
       world.timestep = dt;
       const interactPressed = input.consumePressed('interact');
+      // Manejando no se pega: el toque se consume igual para que no quede guardado.
+      const attackPressed = input.consumePressed('attack') && !activeVehicle && !player.isStunned;
+      const combo = stepAttack(player.attack, attackPressed, dt);
+      if (combo) {
+        punches++;
+        life.punch({ x: player.current.x, z: player.current.z, facing: player.loco.facing }, combo);
+      }
 
       // Tráfico y peatones antes de la física (el tráfico fija sus poses cinemáticas).
       const pv = player.loco.velocity;
@@ -372,7 +401,7 @@ async function boot(): Promise<void> {
           ? `${activeVehicle.spec.name} · W/S: acelerar/frenar · A/D: girar · Espacio: derrape · E/F: bajar`
           : near
             ? `E / F: ${near.occupiedBy === 'npc' ? 'robar' : 'subir a'} ${near.spec.name}`
-            : 'WASD / flechas: mover · Shift: correr · Espacio: saltar · E/F: subir/bajar auto · F3: depuración';
+            : 'WASD / flechas: mover · Shift: correr · Espacio: saltar · J: ¡poc! · E/F: subir/bajar auto · F3: depuración';
       }
 
       rig.follow(focus, frameSeconds);
@@ -437,8 +466,10 @@ async function boot(): Promise<void> {
         species: p.species.id,
         personality: p.personality.id,
         x: p.x,
+        y: p.y,
         z: p.z,
         anim: life.peds.anim(p),
+        reaction: p.reaction,
       })),
     traffic: () =>
       [...life.traffic.cars.values()].map((c) => {
@@ -455,6 +486,9 @@ async function boot(): Promise<void> {
         };
       }),
     incidents: () => [...life.incidents.recent()],
+    face: (angle) => player.face(angle),
+    playerStunned: () => player.isStunned,
+    punches: () => punches,
   };
 
   document.body.dataset.ready = 'true';

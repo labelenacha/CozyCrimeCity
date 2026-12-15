@@ -164,6 +164,14 @@ body[data-ready='true'] .loading {
   background: #f2b5a7;
 }
 
+.btn-attack {
+  right: 92px;
+  bottom: 92px;
+  width: 70px;
+  height: 70px;
+  background: #d9c8f0;
+}
+
 .btn-accel {
   right: 0;
   bottom: 0;

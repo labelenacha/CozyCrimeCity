@@ -13,6 +13,7 @@ const FOOT_BUTTONS: readonly ButtonDef[] = [
   { action: 'jump', label: 'Saltar', className: 'btn-jump' },
   { action: 'run', label: 'Correr', className: 'btn-run' },
   { action: 'interact', label: 'Acción', className: 'btn-action' },
+  { action: 'attack', label: '¡Poc!', className: 'btn-attack' },
 ];
 
 const DRIVE_BUTTONS: readonly ButtonDef[] = [
@@ -80,7 +81,7 @@ export class TouchControls {
     this.root.classList.toggle('visible', visible);
   }
 
-  /** Cambia entre controles a pie (Saltar/Correr/Acción) y conducción (Acelerar/Frenar/Bajar). */
+  /** Cambia entre controles a pie (Saltar/Correr/Acción/¡Poc!) y conducción (Acelerar/Frenar/Bajar). */
   setMode(mode: TouchMode): void {
     if (this.mode === mode) return;
     this.mode = mode;
@@ -89,6 +90,7 @@ export class TouchControls {
     // Suelta botones virtuales del modo anterior para evitar que queden pegados.
     this.input.setVirtualButton('jump', false);
     this.input.setVirtualButton('run', false);
+    this.input.setVirtualButton('attack', false);
     this.input.setVirtualButton('accelerate', false);
     this.input.setVirtualButton('brake', false);
   }

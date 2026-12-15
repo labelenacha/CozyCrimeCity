@@ -1,6 +1,8 @@
+import { PLAYER_ATTACK } from '../data/combat';
 import { POPULATION, TRAFFIC, TRAFFIC_DRIVER_COLORS } from '../data/npcs';
 import { VEHICLES, type VehicleKind, type VehicleSpawnDef } from '../data/vehicles';
 import type { Vehicle } from '../entities/vehicle';
+import { pickTarget } from '../systems/combat';
 import { IncidentBus } from '../systems/incidents';
 import { PedestrianSystem, type PedVehicle } from '../systems/pedestrians';
 import { TrafficSystem, type Obstacle } from '../systems/traffic';
@@ -63,7 +65,11 @@ export class CityLife {
     this.traffic = new TrafficSystem(this.lanes, rng);
     this.peds = new PedestrianSystem(this.walk, benchesFromLayout(layout, this.walk), rng);
     this.straightMovements = this.lanes.all().filter((m) => !m.junction);
-    this.incidents.on('vehicle_stolen', (inc) => this.peds.onIncident(inc));
+    const witness = (inc: Parameters<PedestrianSystem['onIncident']>[0]) =>
+      this.peds.onIncident(inc, (follow) => this.incidents.emit(follow));
+    this.incidents.on('vehicle_stolen', witness);
+    this.incidents.on('npc_hit', witness);
+    this.incidents.on('npc_run_over', witness);
   }
 
   get now(): number {
@@ -88,6 +94,17 @@ export class CityLife {
       actor: 'player',
       target: v.id,
     });
+  }
+
+  /**
+   * El gatito pega al frente: elige al peatón más cercano en el arco y le aplica el golpe.
+   * Devuelve el id del peatón golpeado, o `null` si no había nadie al alcance.
+   */
+  punch(o: { x: number; z: number; facing: number }, combo: 1 | 2): string | null {
+    const targets = this.peds.peds.filter((p) => p.reaction !== 'airborne' && p.reaction !== 'poof');
+    const id = pickTarget(o, targets, PLAYER_ATTACK.reach, PLAYER_ATTACK.arcDeg);
+    if (!id) return null;
+    return this.peds.hit(id, o.x, o.z, combo, { time: this.time, emit: (inc) => this.incidents.emit(inc) }) ? id : null;
   }
 
   /** Antes de `world.step()`: mueve tráfico y peatones y repuebla. */
@@ -139,6 +156,8 @@ export class CityLife {
         vz: vel.vz,
         speed: Math.hypot(vel.vx, vel.vz),
         ai: this.isTraffic(v),
+        halfLength: v.spec.length / 2,
+        halfWidth: v.spec.width / 2,
       });
     }
     this.peds.step(dt, {
