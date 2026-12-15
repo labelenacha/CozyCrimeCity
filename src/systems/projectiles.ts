@@ -51,6 +51,9 @@ export interface ProjectileWorld {
   blocked(ax: number, az: number, bx: number, bz: number, y: number): number | null;
 }
 
+/** Resultado compartido de un paso sin impactos. */
+const NO_HITS: readonly ProjectileHit[] = Object.freeze([]);
+
 /** Radio de un peatón para el choque (m). */
 const PED_RADIUS = 0.35;
 
@@ -92,8 +95,10 @@ export class ProjectilePool {
     this.specs.set(p, weapon);
   }
 
-  /** Avanza todos los proyectiles; devuelve los impactos de este paso. */
-  step(dt: number, world: ProjectileWorld): ProjectileHit[] {
+  /** Avanza todos los proyectiles; devuelve los impactos de este paso (no modificar el resultado). */
+  step(dt: number, world: ProjectileWorld): readonly ProjectileHit[] {
+    // Sin proyectiles en vuelo no se crea nada ni se consulta el mundo (cada paso a 60 Hz).
+    if (this.activeCount() === 0) return NO_HITS;
     const hits: ProjectileHit[] = [];
     for (const p of this.pool) {
       if (!p.active) continue;

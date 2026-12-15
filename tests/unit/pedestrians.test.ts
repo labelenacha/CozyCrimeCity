@@ -414,4 +414,27 @@ describe('Armas (H6)', () => {
     ped.reaction = 'airborne';
     expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', ctx())).toBeNull();
   });
+
+  it('golpear a uno en burbuja lo baja al suelo antes del K.O.', () => {
+    const { sys, ped } = solo();
+    const c = ctx({ player: away(ped) });
+    sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', c);
+    run(sys, 0.6, c);
+    expect(ped.y).toBeGreaterThan(GROUND + 0.3);
+    expect(sys.hit(ped.id, ped.x - 0.8, ped.z, 1, c)).toBe('knocked');
+    expect(ped.y).toBeCloseTo(GROUND, 5);
+    run(sys, KO.knockedTime + KO.getupTime + 0.2, c);
+    expect(ped.y).toBeCloseTo(GROUND, 5);
+  });
+
+  it('atropellar a uno en burbuja lo hace aterrizar en su suelo', () => {
+    const { sys, ped } = solo();
+    const c = ctx({ player: away(ped) });
+    sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', c);
+    run(sys, 0.6, c);
+    const car = { id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: 8, speed: 8, ai: false, halfLength: 1.1, halfWidth: 0.6 };
+    sys.step(DT, ctx({ vehicles: [car], player: away(ped) }));
+    expect(ped.reaction).toBe('airborne');
+    expect(ped.groundY).toBeCloseTo(GROUND, 5);
+  });
 });

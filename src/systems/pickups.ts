@@ -37,6 +37,8 @@ export function stepPickups(pickups: Pickup[], player: { x: number; z: number } 
       continue;
     }
     if (!player || Math.hypot(player.x - p.x, player.z - p.z) > PICKUP.radius) continue;
+    // La munición de un arma que todavía no se tiene se queda en su cajita.
+    if (p.kind === 'ammo' && !arsenal.owned.includes(p.weapon)) continue;
     if (p.kind === 'weapon' && !arsenal.owned.includes(p.weapon)) giveWeapon(arsenal, p.weapon);
     else giveAmmo(arsenal, p.weapon, p.amount);
     p.respawnIn = PICKUP.respawn;

@@ -40,6 +40,8 @@ const MUZZLE_FORWARD = 0.4;
 const STARTLE_TIME = 1.2;
 /** Empujón del confeti a un auto con física (m/s). */
 const CONFETTI_NUDGE = 4;
+/** Lista vacía compartida de impactos (sin proyectiles en vuelo). */
+const NO_HITS: readonly ProjectileHit[] = [];
 
 /**
  * La ciudad viva (H4): une el tráfico y los peatones (lógica pura) con los vehículos de Rapier,
@@ -63,7 +65,7 @@ export class CityLife {
   /** Proyectiles de las armas de juguete (H6). */
   readonly projectiles = new ProjectilePool();
   /** Impactos del último paso (para los efectos). */
-  projectileHits: ProjectileHit[] = [];
+  projectileHits: readonly ProjectileHit[] = NO_HITS;
   /** Rayo contra el mundo estático para los proyectiles (lo pone el juego, con Rapier). */
   rayBlocked: ProjectileWorld['blocked'] = () => null;
 
@@ -158,6 +160,11 @@ export class CityLife {
 
   /** Avanza los proyectiles y reparte sus impactos entre peatones y autos. */
   private stepProjectiles(dt: number): void {
+    // Sin proyectiles en vuelo no se arma el mundo de choque (evita crear objetos en cada paso).
+    if (this.projectiles.activeCount() === 0) {
+      this.projectileHits = NO_HITS;
+      return;
+    }
     const peds = this.peds.peds.filter((p) => p.reaction !== 'airborne' && p.reaction !== 'poof');
     const vehicles = this.vehicles
       .filter((v) => v.active)

@@ -271,8 +271,6 @@ export class PedestrianSystem {
     if (p.reaction === 'knocked' || p.reaction === 'getup') return this.poof(p, ctx);
     const wasDown = p.reaction === 'bubbled' || p.reaction === 'dizzy';
     const ko = weapon === 'confetti' || wasDown || ctx.time - p.lastHit <= KO.hitMemory;
-    // Si estaba flotando en su burbuja, cae a su suelo de antes.
-    if (p.reaction === 'bubbled') p.y = p.groundY;
     this.strike(p, fromX, fromZ, weapon === 'confetti' ? CONFETTI_PUSH : BUBBLE.push, ctx.time);
     if (ko) {
       this.knockOut(p, ctx, 'player');
@@ -296,6 +294,7 @@ export class PedestrianSystem {
 
   /** Interrumpe lo que hacía y lo empuja lejos de (fromX, fromZ). */
   private strike(p: Pedestrian, fromX: number, fromZ: number, push: number, time: number): void {
+    this.settle(p);
     if (p.activity === 'sit') this.standUp(p);
     if (p.activity === 'chat' || p.activity === 'window' || p.activity === 'wait') p.activity = 'idle';
     p.lastHit = time;
@@ -305,6 +304,11 @@ export class PedestrianSystem {
     p.lookX = fromX;
     p.lookZ = fromZ;
     p.groundY = p.y;
+  }
+
+  /** Si flotaba en su burbuja, vuelve a su suelo de antes (nunca queda K.O. en el aire). */
+  private settle(p: Pedestrian): void {
+    if (p.reaction === 'bubbled') p.y = p.groundY;
   }
 
   /** Mareado con pajaritos; los valientes pueden devolver el empujón al terminar. */
@@ -337,6 +341,7 @@ export class PedestrianSystem {
     const [lo, hi] = RUN_OVER.launchUp;
     p.vy = lo + (hi - lo) * k;
     p.bounced = false;
+    this.settle(p);
     p.groundY = p.y;
     p.reaction = 'airborne';
     p.reactTimer = 0;

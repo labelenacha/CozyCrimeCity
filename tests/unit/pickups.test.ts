@@ -58,4 +58,13 @@ describe('cajitas', () => {
     const ps = createPickups(SPOTS, toWorld);
     expect(stepPickups(ps, { x: 6 + PICKUP.radius + 0.1, z: 0 }, createArsenal(), DT)).toEqual([]);
   });
+
+  it('la munición de un arma que no se tiene se queda en su cajita', () => {
+    const spots: PickupSpot[] = [{ col: 1, row: 0, kind: 'ammo', weapon: 'confetti', amount: 3 }];
+    const ps = createPickups(spots, toWorld);
+    const a = createArsenal();
+    expect(stepPickups(ps, { x: 6, z: 0 }, a, DT)).toEqual([]);
+    expect(ps[0]!.respawnIn).toBe(0);
+    expect(a.ammo.confetti.reserve).toBe(0);
+  });
 });

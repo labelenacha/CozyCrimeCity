@@ -23,16 +23,27 @@ async function aimAtPedestrian(page: Page): Promise<string> {
   });
 }
 
-const shotAt = (page: Page, id: string) =>
-  page.evaluate((id) => window.__ccc!.incidents().find((i) => i.type === 'npc_shot' && i.target === id) ?? null, id);
+/** El último disparo que alcanzó a `id` después del instante de juego `since`, o `null`. */
+const shotAt = (page: Page, id: string, since = -Infinity) =>
+  page.evaluate(
+    ({ id, since }) =>
+      window.__ccc!
+        .incidents()
+        .filter((i) => i.type === 'npc_shot' && i.target === id && i.time > since)
+        .at(-1) ?? null,
+    { id, since },
+  );
+const lastTime = (page: Page) => page.evaluate(() => window.__ccc!.incidents().at(-1)?.time ?? -Infinity);
 
 test('disparar burbujas a un peatón lo envuelve', async ({ page }) => {
   await ready(page);
   await expect(async () => {
     const id = await aimAtPedestrian(page);
+    // Solo cuenta un disparo de este intento (no uno de un intento anterior al mismo peatón).
+    const since = await lastTime(page);
     await page.keyboard.press('KeyK');
-    await expect.poll(() => shotAt(page, id), { timeout: 1500 }).not.toBeNull();
-    expect((await shotAt(page, id))!.detail).toBe('bubble');
+    await expect.poll(() => shotAt(page, id, since), { timeout: 1500 }).not.toBeNull();
+    expect((await shotAt(page, id, since))!.detail).toBe('bubble');
     const reaction = await page.evaluate((id) => window.__ccc!.pedestrians().find((p) => p.id === id)?.reaction, id);
     expect(['bubbled', 'dizzy', 'knocked', 'shove']).toContain(reaction);
   }).toPass({ timeout: 15_000 });

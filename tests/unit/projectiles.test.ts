@@ -108,4 +108,15 @@ describe('ProjectilePool', () => {
     expect(pool.items.filter((p) => p.active).some((p) => p.z === 0)).toBe(false);
     expect(pool.items.filter((p) => p.active).some((p) => p.z === 39)).toBe(true);
   });
+
+  it('sin proyectiles activos no crea objetos ni consulta el mundo', () => {
+    const pool = new ProjectilePool();
+    let rays = 0;
+    const w = world({ blocked: () => (rays++, null) });
+    const a = pool.step(DT, w);
+    const b = pool.step(DT, w);
+    expect(a).toHaveLength(0);
+    expect(b).toBe(a);
+    expect(rays).toBe(0);
+  });
 });
