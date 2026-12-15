@@ -75,3 +75,24 @@ export interface CityLayout {
   spawn: { x: number; y: number; z: number };
   landmarks: Record<string, { x: number; y: number; z: number }>;
 }
+
+/** Nodo del grafo de navegación (posición en el mundo). */
+export interface NavNode {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Arista entre dos nodos por id; `crosswalk` marca un cruce peatonal. */
+export interface NavEdge {
+  from: string;
+  to: string;
+  crosswalk?: boolean;
+}
+
+/** Grafo de navegación: carriles (aristas dirigidas) y senderos (no dirigidas, una por par). */
+export interface NavGraph {
+  lanes: { nodes: NavNode[]; edges: NavEdge[] };
+  walkways: { nodes: NavNode[]; edges: NavEdge[] };
+}
