@@ -27,6 +27,8 @@ test('rendimiento simulado: móvil horizontal, CPU 4× más lenta', async ({ pag
   const cy = vp.height * 0.6;
   await page.mouse.move(cx, cy);
   await page.mouse.down();
+  let prev = await page.evaluate(() => window.__ccc!.playerPosition());
+  let moved = 0; // recorrido total (el círculo del joystick vuelve cerca del punto de partida)
 
   const measure = page.evaluate(
     () =>
@@ -53,19 +55,30 @@ test('rendimiento simulado: móvil horizontal, CPU 4× más lenta', async ({ pag
     const a = ((Date.now() - start) / 6000) * Math.PI * 6;
     await page.mouse.move(cx + Math.cos(a) * 50, cy + Math.sin(a) * 50);
     await page.waitForTimeout(50);
+    const p = await page.evaluate(() => window.__ccc!.playerPosition());
+    moved += Math.hypot(p.x - prev.x, p.z - prev.z);
+    prev = p;
   }
   await page.mouse.up();
-  const { deltas, calls, city } = await measure;
+  const { deltas: all, calls, city } = await measure;
+  // El primer delta incluye el jitter de arranque de la medición.
+  const deltas = all.slice(1);
+  const slow = deltas.filter((d) => d > 20).length;
 
   const sorted = [...deltas].sort((a, b) => a - b);
   const mean = deltas.reduce((s, d) => s + d, 0) / deltas.length;
   const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))]!;
   const max = sorted[sorted.length - 1]!;
-  const summary = `cuadros=${deltas.length} media=${mean.toFixed(2)}ms p95=${p95.toFixed(2)}ms max=${max.toFixed(2)}ms drawCalls(max)=${calls} cityDrawCalls(max)=${city}`;
+  const summary = `cuadros=${deltas.length} media=${mean.toFixed(2)}ms p95=${p95.toFixed(2)}ms max=${max.toFixed(2)}ms >20ms=${slow} movido=${moved.toFixed(1)}m drawCalls(max)=${calls} cityDrawCalls(max)=${city}`;
   console.log(`[perf] ${summary}`);
   test.info().annotations.push({ type: 'perf', description: `${renderer} | ${summary}` });
 
-  expect(mean).toBeLessThanOrEqual(16.7);
+  // Los umbrales vienen del spec y no se aflojan. OJO: con vsync a 60 Hz la media queda en ~16,67 ms
+  // frente al límite de 16,7 ms (margen de ~0,03 ms): el test solo es significativo en una pantalla de
+  // 60 Hz o más, y un solo cuadro perdido (33 ms) basta para fallar la media. Si falla, repetirlo antes de
+  // tratarlo como regresión; `>20ms` indica si fue un tropiezo aislado o lentitud sostenida.
+  expect(moved, 'el gatito debe moverse durante la medición').toBeGreaterThan(2);
+  expect(mean, `cuadros >20 ms: ${slow} de ${deltas.length}`).toBeLessThanOrEqual(16.7);
   expect(p95).toBeLessThanOrEqual(25);
   expect(calls).toBeLessThan(100);
   expect(city).toBeLessThan(40);
