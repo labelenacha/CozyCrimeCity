@@ -1,4 +1,4 @@
-# CrimeCozyCity — Roadmap
+# CozyCrimeCity — Roadmap
 
 > Plan de trabajo por **hitos iterativos**. Cada hito termina en una **demo jugable en el navegador**
 > (escritorio y móvil) que se puede mostrar y probar. Se avanza al siguiente hito solo cuando el

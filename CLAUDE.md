@@ -1,4 +1,4 @@
-# CrimeCozyCity — CLAUDE.md
+# CozyCrimeCity — CLAUDE.md
 
 > Documento vivo. Define la visión, el alcance y las reglas de trabajo del proyecto.
 > Todo lo marcado como **[PENDIENTE]** está por decidir con el equipo.
@@ -7,7 +7,7 @@
 
 ## 1. Visión
 
-**CrimeCozyCity** es un juego de **mundo abierto urbano de acción y crimen** con **estética cozy**,
+**CozyCrimeCity** es un juego de **mundo abierto urbano de acción y crimen** con **estética cozy**,
 en **3D** y jugable **100 % en el navegador** (escritorio y móvil).
 La mecánica es la de un sandbox criminal clásico (robar autos, pelear, disparar, atropellar,
 escapar de la policía), pero todo se presenta con un tono **tierno, colorido y amable**:
