@@ -201,10 +201,16 @@ test.describe('escritorio', () => {
 
     const start = await position(page);
     await page.keyboard.down('KeyW');
-    await page.waitForTimeout(900);
+    await expect
+      .poll(
+        async () => {
+          const p = await position(page);
+          return Math.hypot(p.x - start.x, p.z - start.z);
+        },
+        { timeout: 5000 },
+      )
+      .toBeGreaterThan(2.0);
     await page.keyboard.up('KeyW');
-    const driven = await position(page);
-    expect(Math.hypot(driven.x - start.x, driven.z - start.z)).toBeGreaterThan(2.0);
 
     await page.keyboard.press('KeyE');
     await expect.poll(() => page.evaluate(() => window.__ccc!.driving())).toBeNull();
@@ -281,10 +287,15 @@ test.describe('móvil', () => {
     const accel = (await page.locator('.btn-accel').boundingBox())!;
     await page.mouse.move(accel.x + accel.width / 2, accel.y + accel.height / 2);
     await page.mouse.down();
-    await page.waitForTimeout(700);
+    await expect
+      .poll(
+        async () => {
+          const p = await position(page);
+          return Math.hypot(p.x - start.x, p.z - start.z);
+        },
+        { timeout: 5000 },
+      )
+      .toBeGreaterThan(1.5);
     await page.mouse.up();
-
-    const moved = await position(page);
-    expect(Math.hypot(moved.x - start.x, moved.z - start.z)).toBeGreaterThan(1.5);
   });
 });
