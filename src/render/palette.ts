@@ -21,4 +21,11 @@ export const PALETTE = {
   lampPost: '#9fd4bd',
   lampLight: '#ffe29a',
   benchWood: '#c99a6b',
+  // Solo para el atlas de los modelos (art/blender/city/make_palette.py)
+  white: '#ffffff',
+  trim: '#fbf0dc',
+  windowGlass: '#a9d0e2',
+  foliageLight: '#f2c766',
+  foliageCoral: '#ec9a72',
+  flower: '#f6c84c',
 } as const;
