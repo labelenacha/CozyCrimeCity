@@ -11,7 +11,18 @@ from pathlib import Path
 
 import bpy
 
-REPO = Path('/home/labelenacha/CrimeCozyCity')
+
+def _repo() -> Path:
+    """Raíz del repo: desde `__file__`; en exec() por MCP sin `__file__`, desde el .blend abierto."""
+    f = globals().get('__file__')
+    if f:
+        return Path(f).resolve().parents[3]
+    if bpy.data.filepath:
+        return Path(bpy.data.filepath).resolve().parents[3]
+    raise RuntimeError("Sin __file__ ni .blend abierto: usar exec(código, {'__file__': ruta})")
+
+
+REPO = _repo()
 OUT = REPO / 'public/models/city'
 PIECES = ['road_straight', 'road_corner', 'road_tee', 'road_cross', 'road_end',
           'house_small', 'tree_autumn', 'street_lamp']

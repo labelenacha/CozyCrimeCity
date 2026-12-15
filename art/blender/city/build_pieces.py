@@ -2,7 +2,7 @@
 
 Uso (headless):
   flatpak run org.blender.Blender -b --factory-startup --python <repo>/art/blender/city/build_pieces.py
-o por MCP: exec(open(ruta).read(), ns).
+o por MCP: exec(open(ruta).read(), {'__file__': ruta}) (sin `__file__` se usa la ruta del .blend abierto).
 
 Todo se modela en coordenadas del JUEGO (x, y arriba, z; N = -Z, E = +X, frente de la casa = +Z) y se
 convierte a Blender (x, -z, y) al crear los vértices: el exportador glTF (+Y arriba) lo devuelve tal cual.
@@ -18,7 +18,18 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
-REPO = Path('/home/labelenacha/CrimeCozyCity')
+
+def _repo() -> Path:
+    """Raíz del repo: desde `__file__`; en exec() por MCP sin `__file__`, desde el .blend abierto."""
+    f = globals().get('__file__')
+    if f:
+        return Path(f).resolve().parents[3]
+    if bpy.data.filepath:
+        return Path(bpy.data.filepath).resolve().parents[3]
+    raise RuntimeError("Sin __file__ ni .blend abierto: usar exec(código, {'__file__': ruta})")
+
+
+REPO = _repo()
 HERE = REPO / 'art/blender/city'
 PALETTE_PNG = REPO / 'public/textures/palette.png'
 UV = {k: tuple(v['uv']) for k, v in json.loads((HERE / 'palette.json').read_text()).items()}
