@@ -33,6 +33,8 @@ declare global {
       teleport(x: number, y: number, z: number): void;
       /** Draw calls del último cuadro (sombras incluidas). */
       drawCalls(): number;
+      /** `InstancedMesh` de la ciudad visibles en el frustum en el último cuadro. */
+      cityDrawCalls(): number;
       cityStats(): { instances: number; meshes: number };
       /** Punto de interés del barrio; lanza si no existe. */
       landmark(name: string): { x: number; y: number; z: number };
@@ -118,6 +120,7 @@ async function boot(): Promise<void> {
   // en el cuadro (sombras incluidas), sin depender del reinicio automático de Three.
   renderer.info.autoReset = false;
   let drawCalls = 0;
+  let cityDrawCalls = 0;
   let steps = 0;
   const loop = new GameLoop({
     update(dt) {
@@ -146,6 +149,7 @@ async function boot(): Promise<void> {
       stage.followShadow(focus);
       renderer.render(stage.scene, rig.camera);
       drawCalls = renderer.info.render.calls;
+      cityDrawCalls = city.visibleMeshCount(rig.camera);
 
       debug.update(frameSeconds, () => ({
         state: player.loco.anim,
@@ -169,6 +173,7 @@ async function boot(): Promise<void> {
     clips: () => cat.clipNames,
     teleport: (x, y, z) => player.teleport({ x, y, z }),
     drawCalls: () => drawCalls,
+    cityDrawCalls: () => cityDrawCalls,
     cityStats: () => ({ instances: city.instanceCount, meshes: city.meshCount }),
     landmark: (name) => {
       const l = layout.landmarks[name];

@@ -25,6 +25,21 @@ export class CityRenderer {
     return this.root.children.length;
   }
 
+  private readonly frustum = new THREE.Frustum();
+  private readonly projView = new THREE.Matrix4();
+
+  /** `InstancedMesh` de la ciudad visibles dentro del frustum de la cámara (pasada principal). */
+  visibleMeshCount(camera: THREE.Camera): number {
+    camera.updateMatrixWorld();
+    this.projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.projView);
+    let n = 0;
+    for (const mesh of this.root.children) {
+      if (mesh.visible && this.frustum.intersectsObject(mesh)) n++;
+    }
+    return n;
+  }
+
   static async build(layout: CityLayout, lib: ModelLibrary): Promise<CityRenderer> {
     const byPiece = new Map<PieceId, PieceInstance[]>();
     for (const inst of layout.instances) {

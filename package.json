@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:perf": "PERF=1 playwright test --project=perf"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
