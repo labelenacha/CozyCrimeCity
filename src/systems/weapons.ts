@@ -1,0 +1,109 @@
+import { wrapAngle } from '../core/math';
+import { WEAPONS, WEAPON_ORDER, type WeaponId } from '../data/weapons';
+
+/**
+ * Arsenal del gatito (H6): armas que tiene, munición, cadencia y recarga, y el auto-apuntado.
+ * Lógica pura, sin Three.js ni Rapier.
+ */
+
+export interface Arsenal {
+  owned: WeaponId[];
+  current: WeaponId;
+  ammo: Record<WeaponId, { mag: number; reserve: number }>;
+  /** Tiempo hasta poder volver a disparar (s). */
+  cooldown: number;
+  /** Tiempo restante de recarga (s); 0 = no recarga. */
+  reloading: number;
+}
+
+export interface ArsenalInput {
+  shoot: boolean;
+  reload: boolean;
+  switchWeapon: boolean;
+}
+
+export function createArsenal(): Arsenal {
+  const ammo = {} as Arsenal['ammo'];
+  for (const id of WEAPON_ORDER) ammo[id] = { mag: 0, reserve: 0 };
+  ammo.bubble = { mag: WEAPONS.bubble.magazine, reserve: WEAPONS.bubble.startReserve };
+  return { owned: ['bubble'], current: 'bubble', ammo, cooldown: 0, reloading: 0 };
+}
+
+/** Da un arma (sin duplicar). Si es nueva llega con el cargador lleno y su reserva inicial. */
+export function giveWeapon(a: Arsenal, id: WeaponId): void {
+  if (a.owned.includes(id)) return;
+  a.owned.push(id);
+  a.owned.sort((x, y) => WEAPON_ORDER.indexOf(x) - WEAPON_ORDER.indexOf(y));
+  const w = WEAPONS[id];
+  a.ammo[id] = { mag: w.magazine, reserve: w.startReserve };
+}
+
+/** Suma munición a la reserva, con tope. */
+export function giveAmmo(a: Arsenal, id: WeaponId, amount: number): void {
+  const s = a.ammo[id];
+  s.reserve = Math.min(WEAPONS[id].maxReserve, s.reserve + amount);
+}
+
+function startReload(a: Arsenal): void {
+  const s = a.ammo[a.current];
+  if (a.reloading > 0 || s.reserve <= 0 || s.mag >= WEAPONS[a.current].magazine) return;
+  a.reloading = WEAPONS[a.current].reloadTime;
+}
+
+/** Avanza el arsenal; devuelve `fired` si sale un disparo, `click` si no queda munición. */
+export function stepArsenal(a: Arsenal, input: ArsenalInput, dt: number): 'fired' | 'click' | null {
+  a.cooldown = Math.max(0, a.cooldown - dt);
+
+  if (input.switchWeapon && a.owned.length > 1) {
+    const i = a.owned.indexOf(a.current);
+    a.current = a.owned[(i + 1) % a.owned.length]!;
+    a.reloading = 0;
+    a.cooldown = 0;
+  }
+
+  if (a.reloading > 0) {
+    a.reloading -= dt;
+    if (a.reloading <= 0) {
+      a.reloading = 0;
+      const s = a.ammo[a.current];
+      const n = Math.min(WEAPONS[a.current].magazine - s.mag, s.reserve);
+      s.mag += n;
+      s.reserve -= n;
+    }
+  }
+  if (input.reload) startReload(a);
+
+  const s = a.ammo[a.current];
+  if (s.mag === 0 && s.reserve > 0) startReload(a);
+  if (!input.shoot || a.cooldown > 0 || a.reloading > 0) return null;
+  if (s.mag === 0) {
+    a.cooldown = WEAPONS[a.current].fireInterval;
+    return 'click';
+  }
+  s.mag--;
+  a.cooldown = WEAPONS[a.current].fireInterval;
+  if (s.mag === 0) startReload(a);
+  return 'fired';
+}
+
+/** El objetivo más cercano dentro del alcance y del cono al frente (`facing` = atan2(dx, dz)). */
+export function pickAimTarget(
+  o: { x: number; z: number; facing: number },
+  targets: readonly { id: string; x: number; z: number }[],
+  range: number,
+  coneDeg: number,
+): string | null {
+  const half = (coneDeg * Math.PI) / 360;
+  let best: string | null = null;
+  let bestD = Infinity;
+  for (const t of targets) {
+    const dx = t.x - o.x;
+    const dz = t.z - o.z;
+    const d = Math.hypot(dx, dz);
+    if (d > range || d >= bestD) continue;
+    if (Math.abs(wrapAngle(Math.atan2(dx, dz) - o.facing)) > half) continue;
+    best = t.id;
+    bestD = d;
+  }
+  return best;
+}
