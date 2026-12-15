@@ -1,0 +1,66 @@
+/**
+ * Bus de "incidentes": todo lo que pasa en la calle y que otros sistemas pueden querer saber
+ * (testigos, policía, búsqueda en H5–H7). Lógica pura, sin Three.js.
+ */
+
+export type IncidentType =
+  /** El jugador sacó a un conductor de su vehículo. */
+  | 'vehicle_stolen'
+  /** Un vehículo pasó demasiado cerca de un peatón y este tuvo que saltar a un lado. */
+  | 'near_miss'
+  /** Un peatón se asustó (por un incidente cercano o un vehículo encima). */
+  | 'npc_scared';
+
+export interface Incident {
+  type: IncidentType;
+  /** Lugar del incidente (m). */
+  x: number;
+  z: number;
+  /** Segundos de juego en que ocurrió. */
+  time: number;
+  /** Quién lo provocó (p. ej. `player`, id de vehículo). */
+  actor?: string;
+  /** A quién afectó (id de NPC o de vehículo). */
+  target?: string;
+}
+
+export type IncidentListener = (incident: Incident) => void;
+
+/** Cantidad de incidentes recientes que se guardan para depuración. */
+const HISTORY = 32;
+
+export class IncidentBus {
+  private readonly listeners = new Map<IncidentType | '*', Set<IncidentListener>>();
+  private readonly history: Incident[] = [];
+  private readonly counts = new Map<IncidentType, number>();
+
+  /** Suscribe a un tipo (o a todos con `*`); devuelve la función para desuscribir. */
+  on(type: IncidentType | '*', listener: IncidentListener): () => void {
+    let set = this.listeners.get(type);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(type, set);
+    }
+    set.add(listener);
+    return () => set.delete(listener);
+  }
+
+  emit(incident: Incident): void {
+    this.history.push(incident);
+    if (this.history.length > HISTORY) this.history.shift();
+    this.counts.set(incident.type, (this.counts.get(incident.type) ?? 0) + 1);
+    // Copia: un listener puede desuscribirse (o suscribir a otro) mientras se notifica.
+    for (const l of [...(this.listeners.get(incident.type) ?? [])]) l(incident);
+    for (const l of [...(this.listeners.get('*') ?? [])]) l(incident);
+  }
+
+  /** Incidentes recientes, del más viejo al más nuevo. */
+  recent(): readonly Incident[] {
+    return this.history;
+  }
+
+  /** Total emitido por tipo desde el inicio. */
+  count(type: IncidentType): number {
+    return this.counts.get(type) ?? 0;
+  }
+}

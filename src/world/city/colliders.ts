@@ -1,5 +1,7 @@
 import {
   CURB,
+  HOUSE_FOOTPRINT,
+  HOUSE_ROOF,
   PIECE_BOXES,
   PLAYGROUND_CRATES,
   PLAYGROUND_RAMP,
@@ -113,6 +115,44 @@ export function slabColliders(grid: CityGrid): ColliderBox[] {
   return boxes;
 }
 
+/**
+ * Colisiones de `house_small`: paredes hasta el alero, núcleo del frontón (para no atravesar
+ * el triángulo frontal/trasero) y dos losas inclinadas tipo rampa alineadas a la cara superior
+ * de cada faldón del tejado (35°, caminable por el jugador).
+ */
+function houseColliders(): ColliderBox[] {
+  const wall = HOUSE_FOOTPRINT / 2;
+  const { eave, peak, overhang, thickness, depth } = HOUSE_ROOF;
+  const slope = Math.atan2(peak - eave, wall);
+  const cos = Math.cos(slope);
+  const sin = Math.sin(slope);
+  const runX = wall + overhang * cos;
+  const dropY = (runX * (peak - eave)) / wall;
+  const hyp = Math.hypot(runX, dropY);
+  const yPeakTop = peak + thickness / cos;
+  const yEaveTop = yPeakTop - dropY;
+  const slabHalf = 0.1; // losa de 0,20 m (como `RAMP_THICKNESS`), apoyada bajo la cara superior
+  const s = Math.sin(slope / 2);
+  const c = Math.cos(slope / 2);
+
+  // Cara superior: del alero (±runX, yEaveTop) hasta la cumbrera (0, yPeakTop), sin hueco en x = 0.
+  const yMid = (yEaveTop + yPeakTop) / 2 - cos * slabHalf;
+  const xOff = runX / 2 - sin * slabHalf;
+  const halfExtents: Vec3 = { x: hyp / 2, y: slabHalf, z: depth / 2 };
+
+  return [
+    // Paredes base (0 → eave)
+    { center: { x: 0, y: eave / 2, z: 0 }, halfExtents: { x: wall, y: eave / 2, z: wall }, rotation: IDENTITY },
+    // Núcleo del frontón (100 % dentro del triángulo bajo el tejado)
+    { center: { x: 0, y: 1.75, z: 0 }, halfExtents: { x: 1.0, y: 0.35, z: wall }, rotation: IDENTITY },
+    { center: { x: 0, y: 2.31, z: 0 }, halfExtents: { x: 0.4, y: 0.21, z: wall }, rotation: IDENTITY },
+    // Faldón izquierdo (-X, sube hacia +X)
+    { center: { x: -xOff, y: yMid, z: 0 }, halfExtents, rotation: { x: 0, y: 0, z: s, w: c } },
+    // Faldón derecho (+X, sube hacia -X)
+    { center: { x: xOff, y: yMid, z: 0 }, halfExtents, rotation: { x: 0, y: 0, z: -s, w: c } },
+  ];
+}
+
 /** Cajas locales (marco de la pieza, y = 0 en su base) de una pieza. */
 function localColliders(piece: PieceId): ColliderBox[] {
   const fromBox = (b: LocalBox): ColliderBox => ({
@@ -123,6 +163,7 @@ function localColliders(piece: PieceId): ColliderBox[] {
   const fromSolid = (t: { x: number; z: number; width: number; depth: number; height: number }): ColliderBox =>
     fromBox({ x: t.x, y: t.height / 2, z: t.z, hx: t.width / 2, hy: t.height / 2, hz: t.depth / 2 });
 
+  if (piece === 'house_small') return houseColliders();
   if (piece === 'playground') {
     const ramps = [
       rampTransform({ ...PLAYGROUND_RAMP, color: '' }),

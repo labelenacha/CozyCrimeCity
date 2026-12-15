@@ -128,23 +128,27 @@ export interface VehicleSpawnDef {
 /**
  * Vehículos estacionados y ocupados en `barrio-1` (celdas de 6 m, calles en col 1/6 y fila 1/4/7).
  * El spawn del gatito está en (-9, -3); los primeros autos quedan a pocos metros en las calles vecinas.
+ * Estacionan sobre el carril, así que (H4) van a mitad de cuadra: dejan lugar para un auto entero a
+ * la salida de cada cruce y no se enfrentan con otro estacionado en el carril contrario, para que el
+ * tráfico los pueda adelantar.
  */
 export const BARRIO_1_VEHICLES: readonly VehicleSpawnDef[] = [
   // Auto compacto vacío en la calle sur de la plaza (fila 4, z = +4.1), mirando al este (+X).
   {
     id: 'compact-plaza-s',
     kind: 'compact',
-    x: -9,
+    x: -6,
     z: 4.1,
     yaw: Math.PI / 2,
     color: '#f2a699',
     hasDriver: false,
   },
-  // Auto compacto ocupado en la misma avenida (fila 4, z = +1.9), mirando al oeste (-X).
+  // Auto compacto ocupado en la misma avenida (fila 4, z = +1.9), mirando al oeste (-X). Lejos del
+  // de arriba para que el tráfico pueda adelantar a cada uno por el otro carril.
   {
     id: 'compact-plaza-occ',
     kind: 'compact',
-    x: -3,
+    x: 6,
     z: 1.9,
     yaw: -Math.PI / 2,
     color: '#9fd4bd',
@@ -156,7 +160,7 @@ export const BARRIO_1_VEHICLES: readonly VehicleSpawnDef[] = [
     id: 'scooter-plaza-w',
     kind: 'scooter',
     x: -13.9,
-    z: -3,
+    z: -6,
     yaw: Math.PI,
     color: '#ffe08a',
     hasDriver: false,
@@ -177,7 +181,7 @@ export const BARRIO_1_VEHICLES: readonly VehicleSpawnDef[] = [
     id: 'compact-east',
     kind: 'compact',
     x: 16.1,
-    z: -3,
+    z: -6,
     yaw: 0,
     color: '#a9d6e5',
     hasDriver: false,

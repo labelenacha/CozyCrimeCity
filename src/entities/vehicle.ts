@@ -44,6 +44,11 @@ export class Vehicle {
   speed = 0;
   isDrifting = false;
   readonly spawn: VehicleSpawnDef;
+  /** Lo maneja el tráfico (cuerpo cinemático que sigue los carriles). */
+  ai = false;
+  /** Está en el mundo (false = guardado en el pool, sin colisiones ni dibujo). */
+  active = true;
+  private rapier: Rapier;
 
   constructor(rapier: Rapier, world: RAPIER.World, spawn: VehicleSpawnDef) {
     this.id = spawn.id;
@@ -53,6 +58,7 @@ export class Vehicle {
     this.driverColor = spawn.driverColor ?? '#d9b5e8';
     this.occupiedBy = spawn.hasDriver ? 'npc' : 'none';
     this.spawn = spawn;
+    this.rapier = rapier;
 
     const s = this.spec;
     // Altura inicial del centro del chasis sobre el suelo.
@@ -157,6 +163,74 @@ export class Vehicle {
     // Avanza giro visual de las ruedas según velocidad.
     this.speed = this.controller.currentVehicleSpeed();
     this.wheelSpin += (this.speed * dt) / Math.max(this.spec.wheelRadius, 0.1);
+  }
+
+  /** Altura del centro del chasis con las ruedas apoyadas (manejado por el tráfico). */
+  get restHeight(): number {
+    return this.spec.groundClearance + this.spec.height * 0.5;
+  }
+
+  /**
+   * Pasa a manejarlo el tráfico (cuerpo cinemático) o lo devuelve a la física normal. Al soltarlo
+   * conserva la velocidad que traía en el sentido de marcha.
+   */
+  setAi(on: boolean): void {
+    if (on === this.ai) return;
+    this.ai = on;
+    const R = this.rapier.RigidBodyType;
+    if (on) {
+      this.body.setBodyType(R.KinematicPositionBased, true);
+      this.occupiedBy = 'npc';
+    } else {
+      this.body.setBodyType(R.Dynamic, true);
+      const yaw = this.yaw;
+      this.body.setLinvel({ x: Math.sin(yaw) * this.speed, y: 0, z: Math.cos(yaw) * this.speed }, true);
+      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
+  }
+
+  /** Coloca el vehículo (teletransporte, sin interpolar) y lo activa. */
+  placeAt(x: number, z: number, yaw: number): void {
+    const half = yaw * 0.5;
+    const rot = { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) };
+    const pos = { x, y: this.ai ? this.restHeight : this.restHeight + 0.08, z };
+    this.body.setEnabled(true);
+    this.active = true;
+    this.body.setTranslation(pos, true);
+    this.body.setRotation(rot, true);
+    if (!this.ai) {
+      this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
+    this.speed = 0;
+    this.steerAngle = 0;
+    this.syncFromPhysics();
+    Object.assign(this.previousPos, this.currentPos);
+    Object.assign(this.previousQuat, this.currentQuat);
+  }
+
+  /** Guarda el vehículo en el pool: sin colisiones ni dibujo hasta el próximo `placeAt`. */
+  deactivate(): void {
+    this.active = false;
+    this.body.setEnabled(false);
+    this.speed = 0;
+  }
+
+  /** Paso del tráfico: mueve el cuerpo cinemático a la pose que calculó `TrafficSystem`. */
+  driveKinematic(x: number, z: number, yaw: number, speed: number, dt: number): void {
+    const prevYaw = this.yaw;
+    const half = yaw * 0.5;
+    this.body.setNextKinematicTranslation({ x, y: this.restHeight, z });
+    this.body.setNextKinematicRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) });
+    // Ángulo de volante aproximado a partir del giro (bicicleta: δ = atan(L·ω / v)).
+    let dyaw = yaw - prevYaw;
+    dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    const wheelbase = this.spec.frontAxleZ - this.spec.rearAxleZ;
+    const steer = speed > 0.3 ? Math.atan((wheelbase * dyaw) / dt / speed) : this.steerAngle;
+    this.steerAngle += (Math.max(-this.spec.maxSteerRad, Math.min(this.spec.maxSteerRad, steer)) - this.steerAngle) * 0.3;
+    this.speed = speed;
+    this.isDrifting = false;
+    this.wheelSpin += (speed * dt) / Math.max(this.spec.wheelRadius, 0.1);
   }
 
   /** Copia transformaciones tras `world.step()` para interpolar el render. */

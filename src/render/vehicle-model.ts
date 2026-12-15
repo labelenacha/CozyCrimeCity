@@ -59,6 +59,9 @@ export class VehicleModel {
   /** Actualiza posición interpolada, giro de ruedas, manubrio y visibilidad del conductor NPC. */
   sync(alpha: number): void {
     const v = this.vehicle;
+    this.root.visible = v.active;
+    this.shadow.mesh.visible = v.active;
+    if (!v.active) return;
     const a = v.previousPos;
     const b = v.currentPos;
     this.root.position.set(

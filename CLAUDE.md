@@ -218,6 +218,16 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
 - Ganchos `window.__ccc` de H2: `drawCalls`, `cityDrawCalls`, `cityStats`, `landmark`, `spawn`.
 - Ganchos `window.__ccc` de H3: `driving`, `vehicles`, `ejectedDrivers`, `cameraViewHeight`.
 - Vehículos (H3): datos en `src/data/vehicles.ts` (`compact`, `scooter`), lógica pura de conducción y robo en `src/systems/driving.ts`, física con `DynamicRayCastVehicleController` en `src/entities/vehicle.ts`. Controles: `E`/`F` subir/bajar, `W`/`S` acelerar/frenar/reversa, `A`/`D` girar, `Espacio` freno de mano (derrape leve); en táctil aparecen botones `Acelerar`, `Frenar` y `Bajar`.
+- Ciudad viva (H4): datos en `src/data/npcs.ts` (especies, personalidades `shy`/`brave`/`gossip`, población y
+  parámetros del tráfico). Lógica pura: carriles en `src/world/city/lanes.ts` (maniobras por celda con Bézier),
+  senderos en `src/world/city/walk.ts`, tráfico en `src/systems/traffic.ts` (reserva de cruces, distancia de
+  seguimiento, adelantamiento de vehículos quietos, evita calles tapadas), peatones en `src/systems/pedestrians.ts`
+  y bus de incidentes en `src/systems/incidents.ts` (`vehicle_stolen`, `near_miss`, `npc_scared`).
+  `src/world/city-life.ts` los une con Rapier: el tráfico usa los mismos `Vehicle` en modo **cinemático** (al robarlo
+  vuelve a la física normal) y el spawner mantiene la población en un anillo alrededor del jugador con pools.
+  Los peatones se dibujan con instancing (`src/render/pedestrian-renderer.ts`, ~10 draw calls para todos).
+  Los vehículos estacionados de un mapa van a mitad de cuadra (lugar para un auto entero a la salida de cada cruce).
+- Ganchos `window.__ccc` de H4: `pedestrians`, `traffic`, `incidents`.
 - Panel de depuración: **F3** o la tecla `` ` `` (o `?debug` en la URL).
 - Escaleras: se ven con peldaños pero colisionan como **rampa invisible** (el autostep de Rapier
   falla al acercarse despacio). El autostep (≤ 0,35 m) queda para cordones y bordes bajos.

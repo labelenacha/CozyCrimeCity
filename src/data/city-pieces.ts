@@ -11,6 +11,19 @@ export const LANE = 2.2;
 export const CURB = 0.15;
 /** Lado de la huella cuadrada de una casa, en metros. */
 export const HOUSE_FOOTPRINT = 4;
+/** Tejado a dos aguas de `house_small` (mismas medidas que `art/blender/city/build_pieces.py`). */
+export const HOUSE_ROOF = {
+  /** Altura de las paredes hasta el alero (m). */
+  eave: 1.4,
+  /** Altura de la cumbrera bajo la tabla del techo (m). */
+  peak: 2.8,
+  /** Saliente del alero a lo largo de la pendiente (m). */
+  overhang: 0.35,
+  /** Grosor visual de cada faldón del tejado (m). */
+  thickness: 0.16,
+  /** Profundidad total del tejado a lo largo de Z (m). */
+  depth: 4.5,
+} as const;
 /** Cantidad de variantes de color de la casa. */
 export const HOUSE_VARIANTS = 3;
 
@@ -115,11 +128,12 @@ export interface LocalBox {
 
 /**
  * Colisiones locales de las piezas simples. Las de `playground` (terrazas, cajas, rampa y
- * escalera) se derivan de sus datos en `world/city/colliders.ts`. Calles, `lot_ground` y
- * `plaza_floor` no tienen: su suelo sale de las losas.
+ * escalera) y `house_small` (paredes, frontones y faldones inclinados del tejado) se derivan
+ * de sus datos en `world/city/colliders.ts`. Calles, `lot_ground` y `plaza_floor` no tienen:
+ * su suelo sale de las losas.
  */
 export const PIECE_BOXES: Partial<Record<PieceId, readonly LocalBox[]>> = {
-  house_small: [{ x: 0, y: 1.5, z: 0, hx: HOUSE_FOOTPRINT / 2, hy: 1.5, hz: HOUSE_FOOTPRINT / 2 }],
+  house_small: [{ x: 0, y: HOUSE_ROOF.eave / 2, z: 0, hx: HOUSE_FOOTPRINT / 2, hy: HOUSE_ROOF.eave / 2, hz: HOUSE_FOOTPRINT / 2 }],
   tree_autumn: [{ x: 0, y: 1, z: 0, hx: 0.2, hy: 1, hz: 0.2 }],
   street_lamp: [{ x: 0, y: 1.5, z: 0, hx: 0.1, hy: 1.5, hz: 0.1 }],
   bench: [{ x: 0, y: 0.225, z: 0, hx: 0.8, hy: 0.225, hz: 0.25 }],
