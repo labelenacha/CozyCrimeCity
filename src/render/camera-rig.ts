@@ -11,6 +11,9 @@ export class IsoCameraRig {
   private readonly pitch = ISO_PITCH;
   private readonly focus = new THREE.Vector3();
   private readonly offset: THREE.Vector3;
+  private targetViewHeight: number;
+  private lastWidth = 1;
+  private lastHeight = 1;
 
   constructor(
     /** Metros de mundo visibles en vertical. */
@@ -19,14 +22,31 @@ export class IsoCameraRig {
     private readonly followRate = 6,
     distance = 60,
   ) {
+    this.targetViewHeight = viewHeight;
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
     const d = cameraDirection(this.yaw, this.pitch);
     this.offset = new THREE.Vector3(d.x, d.y, d.z).multiplyScalar(distance);
     this.resize(1, 1);
   }
 
+  /** Altura vertical visible actual en metros (para depuración/tests). */
+  get currentViewHeight(): number {
+    return this.viewHeight;
+  }
+
+  /** Ajusta el zoom objetivo (p. ej. más alejado al conducir un vehículo). */
+  setTargetViewHeight(vh: number): void {
+    this.targetViewHeight = vh;
+  }
+
   resize(width: number, height: number): void {
-    const aspect = width / Math.max(height, 1);
+    this.lastWidth = width;
+    this.lastHeight = height;
+    this.updateProjection();
+  }
+
+  private updateProjection(): void {
+    const aspect = this.lastWidth / Math.max(this.lastHeight, 1);
     // En pantallas verticales angostas, alejar un poco para no perder contexto a los lados.
     const vh = aspect < 1 ? this.viewHeight / aspect ** 0.5 : this.viewHeight;
     this.camera.top = vh / 2;
@@ -45,6 +65,11 @@ export class IsoCameraRig {
   follow(target: THREE.Vector3, dt: number): void {
     const k = 1 - Math.exp(-this.followRate * dt);
     this.focus.lerp(target, k);
+    if (Math.abs(this.viewHeight - this.targetViewHeight) > 0.005) {
+      const zk = 1 - Math.exp(-4.5 * dt);
+      this.viewHeight += (this.targetViewHeight - this.viewHeight) * zk;
+      this.updateProjection();
+    }
     this.apply();
   }
 

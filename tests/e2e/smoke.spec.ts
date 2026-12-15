@@ -185,6 +185,52 @@ test.describe('escritorio', () => {
     expect(end.x).toBeGreaterThan(c.x + 2.2);
     expect(end.z).toBeLessThan(c.z - 2.2);
   });
+
+  test('sube a un auto estacionado, acelera, aleja la cámara y baja', async ({ page }) => {
+    await ready(page);
+    const car = await page.evaluate(() => window.__ccc!.vehicles().find((v) => v.id === 'compact-plaza-s')!);
+    expect(car).toBeTruthy();
+
+    await page.evaluate(([x, z]) => window.__ccc!.teleport(x, 0.05, z - 1.4), [car.x, car.z] as const);
+    await page.waitForTimeout(150);
+    await page.keyboard.press('KeyE');
+
+    await expect.poll(() => page.evaluate(() => window.__ccc!.driving()?.vehicleId ?? null)).toBe('compact-plaza-s');
+    // La cámara se aleja al conducir.
+    await expect.poll(() => page.evaluate(() => window.__ccc!.cameraViewHeight()), { timeout: 2000 }).toBeGreaterThan(10.5);
+
+    const start = await position(page);
+    await page.keyboard.down('KeyW');
+    await expect
+      .poll(
+        async () => {
+          const p = await position(page);
+          return Math.hypot(p.x - start.x, p.z - start.z);
+        },
+        { timeout: 5000 },
+      )
+      .toBeGreaterThan(2.0);
+    await page.keyboard.up('KeyW');
+
+    await page.keyboard.press('KeyE');
+    await expect.poll(() => page.evaluate(() => window.__ccc!.driving())).toBeNull();
+    await expect.poll(() => page.evaluate(() => window.__ccc!.cameraViewHeight()), { timeout: 2500 }).toBeLessThan(10.0);
+  });
+
+  test('roba un auto ocupado y saca al conductor animalito', async ({ page }) => {
+    await ready(page);
+    const occ = await page.evaluate(() => window.__ccc!.vehicles().find((v) => v.occupiedBy === 'npc')!);
+    expect(occ).toBeTruthy();
+
+    await page.evaluate(([x, z]) => window.__ccc!.teleport(x, 0.05, z + 1.4), [occ.x, occ.z] as const);
+    await page.waitForTimeout(150);
+    await page.keyboard.press('KeyE');
+
+    await expect.poll(() => page.evaluate(() => window.__ccc!.driving()?.vehicleId ?? null)).toBe(occ.id);
+    await expect.poll(() => page.evaluate(() => window.__ccc!.ejectedDrivers().length)).toBeGreaterThan(0);
+    const phase = await page.evaluate(() => window.__ccc!.ejectedDrivers()[0]?.phase);
+    expect(['ejected', 'tantrum']).toContain(phase);
+  });
 });
 
 test.describe('móvil', () => {
@@ -220,6 +266,36 @@ test.describe('móvil', () => {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await expect.poll(() => position(page).then((p) => p.y), { timeout: 2000 }).toBeGreaterThan(0.6);
+    await page.mouse.up();
+  });
+
+  test('muestra controles táctiles de conducción al subir a un vehículo', async ({ page }) => {
+    await ready(page);
+    const scooter = await page.evaluate(() => window.__ccc!.vehicles().find((v) => v.id === 'scooter-plaza-w')!);
+    await page.evaluate(([x, z]) => window.__ccc!.teleport(x + 1.2, 0.05, z), [scooter.x, scooter.z] as const);
+    await page.waitForTimeout(150);
+
+    const actionBtn = page.locator('.touch-buttons:not(.driving-buttons) .btn-action');
+    const box = (await actionBtn.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+    await expect.poll(() => page.evaluate(() => window.__ccc!.driving()?.vehicleId ?? null)).toBe('scooter-plaza-w');
+    await expect(page.locator('.btn-accel')).toBeVisible();
+    await expect(page.locator('.btn-brake')).toBeVisible();
+
+    const start = await position(page);
+    const accel = (await page.locator('.btn-accel').boundingBox())!;
+    await page.mouse.move(accel.x + accel.width / 2, accel.y + accel.height / 2);
+    await page.mouse.down();
+    await expect
+      .poll(
+        async () => {
+          const p = await position(page);
+          return Math.hypot(p.x - start.x, p.z - start.z);
+        },
+        { timeout: 5000 },
+      )
+      .toBeGreaterThan(1.5);
     await page.mouse.up();
   });
 });

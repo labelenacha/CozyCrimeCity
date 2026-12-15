@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest';
+import { BARRIO_1_VEHICLES, VEHICLES } from '../../src/data/vehicles';
+import {
+  buildDriveInput,
+  computeDriveCommand,
+  computeExitCandidates,
+  createEjectedDriver,
+  findNearestVehicle,
+  stepEjectedDriver,
+} from '../../src/systems/driving';
+
+describe('catálogo de vehículos (datos)', () => {
+  it('define auto compacto y scooter con parámetros físicos válidos', () => {
+    for (const kind of ['compact', 'scooter'] as const) {
+      const spec = VEHICLES[kind];
+      expect(spec.mass).toBeGreaterThan(0);
+      expect(spec.maxSpeed).toBeGreaterThan(spec.maxReverseSpeed);
+      expect(spec.engineForce).toBeGreaterThan(0);
+      expect(spec.brakeForce).toBeGreaterThan(0);
+      expect(spec.grip).toBeGreaterThan(spec.driftGrip);
+      expect(spec.seats).toBeGreaterThanOrEqual(1);
+      expect(spec.colors.length).toBeGreaterThan(0);
+    }
+    expect(VEHICLES.compact.mass).toBeGreaterThan(VEHICLES.scooter.mass);
+    expect(VEHICLES.compact.seats).toBe(2);
+    expect(VEHICLES.scooter.seats).toBe(1);
+  });
+
+  it('barrio-1 tiene autos estacionados vacíos y ocupados listos para probar', () => {
+    expect(BARRIO_1_VEHICLES.length).toBeGreaterThanOrEqual(4);
+    expect(BARRIO_1_VEHICLES.some((v) => v.kind === 'compact' && !v.hasDriver)).toBe(true);
+    expect(BARRIO_1_VEHICLES.some((v) => v.kind === 'compact' && v.hasDriver)).toBe(true);
+    expect(BARRIO_1_VEHICLES.some((v) => v.kind === 'scooter')).toBe(true);
+  });
+});
+
+describe('lógica pura de conducción', () => {
+  const dt = 1 / 60;
+  const compact = VEHICLES.compact;
+
+  it('mapea teclado (WASD) y botones táctiles de acelerador/freno', () => {
+    // Teclado: W (+y) acelera, A (-x) gira izquierda (+steer).
+    expect(buildDriveInput({ x: -1, y: 1 }, false, false, false)).toEqual({
+      throttle: 1,
+      steer: 1,
+      handbrake: false,
+    });
+    // Táctil: botón acelerar domina sobre move.y y joystick X gira a la derecha (-steer).
+    expect(buildDriveInput({ x: 0.8, y: 0 }, true, false, false)).toEqual({
+      throttle: 1,
+      steer: -0.8,
+      handbrake: false,
+    });
+    // Botón freno + freno de mano.
+    expect(buildDriveInput({ x: 0, y: 0 }, false, true, true)).toEqual({
+      throttle: -1,
+      steer: 0,
+      handbrake: true,
+    });
+  });
+
+  it('acelera hacia adelante y limita el empuje al llegar a maxSpeed', () => {
+    const accel = computeDriveCommand({ throttle: 1, steer: 0, handbrake: false }, 0, compact, dt, 0);
+    expect(accel.engineForce).toBeGreaterThan(0);
+    expect(accel.brakeForce).toBe(0);
+
+    const capped = computeDriveCommand(
+      { throttle: 1, steer: 0, handbrake: false },
+      compact.maxSpeed + 0.5,
+      compact,
+      dt,
+      0,
+    );
+    expect(capped.engineForce).toBe(0);
+  });
+
+  it('frena antes de pasar a marcha atrás cuando avanza rápido', () => {
+    const braking = computeDriveCommand({ throttle: -1, steer: 0, handbrake: false }, 5, compact, dt, 0);
+    expect(braking.brakeForce).toBe(compact.brakeForce);
+    expect(braking.engineForce).toBe(0);
+
+    const reversing = computeDriveCommand({ throttle: -1, steer: 0, handbrake: false }, 0, compact, dt, 0);
+    expect(reversing.engineForce).toBeLessThan(0);
+    expect(reversing.brakeForce).toBe(0);
+  });
+
+  it('reduce el agarre lateral al usar freno de mano (derrape leve)', () => {
+    const normal = computeDriveCommand({ throttle: 1, steer: 0.2, handbrake: false }, 4, compact, dt, 0);
+    const drift = computeDriveCommand({ throttle: 0, steer: 1, handbrake: true }, 7, compact, dt, 0);
+    expect(normal.sideFriction).toBe(compact.grip);
+    expect(normal.isDrifting).toBe(false);
+    expect(drift.sideFriction).toBe(compact.driftGrip);
+    expect(drift.isDrifting).toBe(true);
+  });
+
+  it('atenúa ligeramente el giro máximo a alta velocidad', () => {
+    let lowSpeedSteer = 0;
+    let highSpeedSteer = 0;
+    for (let i = 0; i < 60; i++) {
+      lowSpeedSteer = computeDriveCommand({ throttle: 1, steer: 1, handbrake: false }, 1, compact, dt, lowSpeedSteer).steerAngle;
+      highSpeedSteer = computeDriveCommand({ throttle: 1, steer: 1, handbrake: false }, compact.maxSpeed, compact, dt, highSpeedSteer).steerAngle;
+    }
+    expect(lowSpeedSteer).toBeGreaterThan(highSpeedSteer);
+    expect(highSpeedSteer).toBeGreaterThan(0.2);
+  });
+});
+
+describe('interacción y robo de vehículos', () => {
+  it('encuentra el vehículo más cercano dentro del radio de interacción', () => {
+    const vehicles = [
+      { id: 'far', x: 10, y: 0, z: 0 },
+      { id: 'near', x: 1.5, y: 0.4, z: 0.5 },
+      { id: 'closer', x: 0.9, y: 0.4, z: 0 },
+    ];
+    expect(findNearestVehicle({ x: 0, y: 0.15, z: 0 }, vehicles)?.id).toBe('closer');
+    expect(findNearestVehicle({ x: 50, y: 0.15, z: 50 }, vehicles)).toBeNull();
+  });
+
+  it('calcula 4 puntos candidatos de salida alrededor del vehículo según yaw', () => {
+    const candidates = computeExitCandidates({ x: 0, y: 0, z: 0 }, 0, VEHICLES.compact);
+    expect(candidates).toHaveLength(4);
+    // Con yaw = 0 (+Z frente), los dos primeros son izquierda (+X) y derecha (-X).
+    expect(candidates[0]!.x).toBeGreaterThan(1);
+    expect(candidates[1]!.x).toBeLessThan(-1);
+    expect(candidates[2]!.z).toBeLessThan(-1);
+    expect(candidates[3]!.z).toBeGreaterThan(1);
+  });
+
+  it('el conductor sacado pasa por ejected → tantrum → fleeing → done y se aleja', () => {
+    const driver = createEjectedDriver({ x: 0, y: 0, z: 0 }, 1, 0, '#c9a6e8');
+    expect(driver.phase).toBe('ejected');
+
+    // Avanza 0.5 s: termina el salto y entra en pataleo (tantrum).
+    for (let i = 0; i < 30; i++) stepEjectedDriver(driver, 1 / 60);
+    expect(driver.phase).toBe('tantrum');
+    const tantrumX = driver.x;
+    expect(tantrumX).toBeGreaterThan(1.0);
+
+    // Avanza 1.7 s: termina el pataleo y empieza a huir.
+    for (let i = 0; i < 102; i++) stepEjectedDriver(driver, 1 / 60);
+    expect(driver.phase).toBe('fleeing');
+
+    // Avanza 3.6 s: se aleja mucho más y finaliza.
+    for (let i = 0; i < 216; i++) stepEjectedDriver(driver, 1 / 60);
+    expect(driver.phase).toBe('done');
+    expect(driver.x).toBeGreaterThan(tantrumX + 8);
+  });
+});

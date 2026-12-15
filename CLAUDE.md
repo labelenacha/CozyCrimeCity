@@ -192,14 +192,14 @@ tests/
 ### Comandos
 | Comando | Qué hace |
 |---|---|
-| `npm install` | Instala dependencias (Node ≥ 22). |
-| `npm run dev` | Servidor de desarrollo con hot reload en `http://localhost:5173` (también accesible desde el teléfono en la red local). |
-| `npm run typecheck` | Verifica tipos con `tsc`. |
-| `npm test` | Tests de lógica con Vitest (`tests/unit/`). |
-| `npm run test:e2e` | Smoke tests con Playwright en escritorio y móvil horizontal (`tests/e2e/`; la primera vez: `npx playwright install chromium`). |
-| `npm run test:perf` | Prueba de rendimiento simulada (opt-in; necesita GPU real, CPU 4× más lenta; no corre en CI). |
-| `npm run build` | Typecheck + build estático en `dist/`. |
-| `npm run preview` | Sirve el build de `dist/`. |
+| `pnpm install` | Instala dependencias (Node ≥ 22, pnpm 12). |
+| `pnpm run dev` | Servidor de desarrollo con hot reload en `http://localhost:5173` (también accesible desde el teléfono en la red local). |
+| `pnpm run typecheck` | Verifica tipos con `tsc`. |
+| `pnpm test` | Tests de lógica con Vitest (`tests/unit/`). |
+| `pnpm run test:e2e` | Smoke tests con Playwright en escritorio y móvil horizontal (`tests/e2e/`; la primera vez: `pnpm exec playwright install chromium`). |
+| `pnpm run test:perf` | Prueba de rendimiento simulada (opt-in; necesita GPU real, CPU 4× más lenta; no corre en CI). |
+| `pnpm run build` | Typecheck + build estático en `dist/`. |
+| `pnpm run preview` | Sirve el build de `dist/`. |
 
 CI (`.github/workflows/ci.yml`): en cada push y PR corre tipos, Vitest, build y Playwright; en `main` publica `dist/` en GitHub Pages.
 
@@ -216,6 +216,8 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
 - Grafo de navegación: carriles por la derecha, senderos de peatones; cruces peatonales solo en T y cruces.
   Con el panel F3 visible, la tecla **N** muestra el grafo.
 - Ganchos `window.__ccc` de H2: `drawCalls`, `cityDrawCalls`, `cityStats`, `landmark`, `spawn`.
+- Ganchos `window.__ccc` de H3: `driving`, `vehicles`, `ejectedDrivers`, `cameraViewHeight`.
+- Vehículos (H3): datos en `src/data/vehicles.ts` (`compact`, `scooter`), lógica pura de conducción y robo en `src/systems/driving.ts`, física con `DynamicRayCastVehicleController` en `src/entities/vehicle.ts`. Controles: `E`/`F` subir/bajar, `W`/`S` acelerar/frenar/reversa, `A`/`D` girar, `Espacio` freno de mano (derrape leve); en táctil aparecen botones `Acelerar`, `Frenar` y `Bajar`.
 - Panel de depuración: **F3** o la tecla `` ` `` (o `?debug` en la URL).
 - Escaleras: se ven con peldaños pero colisionan como **rampa invisible** (el autostep de Rapier
   falla al acercarse despacio). El autostep (≤ 0,35 m) queda para cordones y bordes bajos.
