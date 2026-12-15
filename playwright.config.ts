@@ -15,8 +15,23 @@ export default defineConfig({
     timeout: 120_000,
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
+    { name: 'desktop', testIgnore: /perf\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
     // Móvil en horizontal: es la orientación objetivo del juego.
-    { name: 'mobile-landscape', use: { ...devices['Pixel 7 landscape'] } },
+    { name: 'mobile-landscape', testIgnore: /perf\.spec\.ts/, use: { ...devices['Pixel 7 landscape'] } },
+    // Prueba de rendimiento con GPU real: opt-in (`npm run test:perf`); CI no define PERF.
+    ...(process.env.PERF === '1'
+      ? [
+          {
+            name: 'perf',
+            testMatch: /perf\.spec\.ts/,
+            use: {
+              ...devices['Pixel 7 landscape'],
+              launchOptions: {
+                args: ['--enable-gpu', '--ignore-gpu-blocklist', `--use-angle=${process.env.PERF_ANGLE ?? 'default'}`],
+              },
+            },
+          },
+        ]
+      : []),
   ],
 });

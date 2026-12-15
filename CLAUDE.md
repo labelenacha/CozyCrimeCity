@@ -87,8 +87,17 @@ Reglas para los modelos:
 - **Low-poly y presupuesto** (orientativo): personaje ≤ 3k triángulos, vehículo ≤ 5k, edificio ≤ 5k, prop ≤ 500.
 - **Materiales:** pocos y simples; preferir color por vértice o una **textura de paleta compartida**
   (atlas de colores) para que muchos objetos usen el mismo material.
-- **Ciudad modular:** calles, veredas, esquinas, casas y árboles como piezas en grilla
-  (**[PENDIENTE: tamaño de celda, ej. 4 m]**) para armar barrios y reutilizar con instancing.
+- **Ciudad modular** (H2): celda de **6 m**; piezas en grilla para armar barrios con instancing.
+  - Perfil de calle: vereda 0,8 | carril 2,2 | carril 2,2 | vereda 0,8 (suman 6 m). Vereda y lotes a **0,15 m** sobre la calzada (0).
+  - Orientación base de las piezas de calle: recta N–S, esquina N+E, T N+E+S, fin de calle N (N = −Z, E = +X).
+    La casa tiene la puerta hacia +Z.
+  - Formato del mapa: grilla de caracteres en `src/data/maps/` (`# H P T J .` = calle, casa, plaza, parque, juegos, baldío);
+    fila 0 = norte, columna 0 = oeste. Un mapa mal escrito falla con fila/columna.
+  - Pipeline de piezas de ciudad: referencias generadas en la **web de Gemini** en `art/references/city/` (prompts en `PROMPTS.md`) →
+    scripts en `art/blender/city/` corridos **headless** con `flatpak run org.blender.Blender -b --factory-startup --python <script>`
+    mediante `run_pipeline.sh` (no toca la sesión interactiva del MCP) → `.glb` en `public/models/city/`, validados por `validate_glb.py`.
+  - Paleta compartida: atlas `public/textures/palette.png`, generado desde `src/render/palette.ts`. Las mallas `walls_tint`
+    (paredes de la casa) se tiñen por instancia. Si falta un `.glb`, el juego usa el greybox de la pieza y solo avisa con `console.warn`.
 - **Animaciones:** esqueleto compartido entre personajes humanoides; clips con nombres
   consistentes (`idle`, `walk`, `run`, `jump`, `fall`, `punch`, `shoot`, `knocked`, `getup`, `drive`).
 - **Nombres:** `snake_case`, en inglés (`car_compact.glb`, `tree_autumn_01.glb`).
@@ -188,6 +197,7 @@ tests/
 | `npm run typecheck` | Verifica tipos con `tsc`. |
 | `npm test` | Tests de lógica con Vitest (`tests/unit/`). |
 | `npm run test:e2e` | Smoke tests con Playwright en escritorio y móvil horizontal (`tests/e2e/`; la primera vez: `npx playwright install chromium`). |
+| `npm run test:perf` | Prueba de rendimiento simulada (opt-in; necesita GPU real, CPU 4× más lenta; no corre en CI). |
 | `npm run build` | Typecheck + build estático en `dist/`. |
 | `npm run preview` | Sirve el build de `dist/`. |
 
@@ -202,6 +212,10 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
 - Simulación a 60 Hz fijos (`FixedStepper`); el render interpola con `alpha`.
 - El input se lee como **acciones** (`move`, `run`, `jump`, `interact`, `attack`), nunca teclas sueltas.
 - `window.__ccc` expone ganchos de depuración que usan los tests de Playwright.
+- Lógica de la ciudad en `src/world/city/` (mapa → auto-tiling → instancias → colisiones → grafo): pura, sin `three`; solo `physics.ts` toca Rapier.
+- Grafo de navegación: carriles por la derecha, senderos de peatones; cruces peatonales solo en T y cruces.
+  Con el panel F3 visible, la tecla **N** muestra el grafo.
+- Ganchos `window.__ccc` de H2: `drawCalls`, `cityDrawCalls`, `cityStats`, `landmark`, `spawn`.
 - Panel de depuración: **F3** o la tecla `` ` `` (o `?debug` en la URL).
 - Escaleras: se ven con peldaños pero colisionan como **rampa invisible** (el autostep de Rapier
   falla al acercarse despacio). El autostep (≤ 0,35 m) queda para cordones y bordes bajos.
@@ -228,9 +242,9 @@ Plan de trabajo por hitos: ver [ROADMAP.md](ROADMAP.md) (indica en qué hito se 
 - [x] Stack: TypeScript + Three.js + Rapier + Vite, 100 % web.
 - [ ] Cámara fija o rotable.
 - [ ] Post-proceso pixelado: sí/no.
-- [ ] Tamaño de celda de la ciudad modular.
+- [x] Tamaño de celda de la ciudad modular: 6 m.
 - [x] Personajes: animalitos. Protagonista: gato atigrado naranja.
 - [ ] Tipo de armas y proyectiles (juguete, agua, confeti…).
 - [ ] Diseño y comportamiento de la policía.
-- [ ] Tamaño y barrios del mapa inicial.
+- [x] Mapa inicial (H2): un primer barrio de 8×8 celdas (48 m); más barrios más adelante.
 - [ ] Nombre definitivo del juego y de la ciudad.

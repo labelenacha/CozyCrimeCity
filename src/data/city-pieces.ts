@@ -1,0 +1,171 @@
+/**
+ * Catálogo de piezas de la ciudad: medidas, geometría local, modelo `.glb` y sombras (solo datos,
+ * sin Three.js).
+ */
+import type { PieceId } from '../world/city/types';
+
+/** Perfil de calle: vereda | carril | carril | vereda (suman 6 m). */
+export const SIDEWALK = 0.8;
+export const LANE = 2.2;
+/** Altura de veredas y lotes sobre la calzada. */
+export const CURB = 0.15;
+/** Lado de la huella cuadrada de una casa, en metros. */
+export const HOUSE_FOOTPRINT = 4;
+/** Cantidad de variantes de color de la casa. */
+export const HOUSE_VARIANTS = 3;
+
+/**
+ * Juegos del lote `J`, en el marco local del lote: celda de 6×6 m, origen en el centro de la
+ * celda, +Z local = frente. Las alturas son sobre el piso del lote (y = CURB en el mundo).
+ */
+export interface LotStairs {
+  /** Centro del borde inferior (primer peldaño). */
+  x: number;
+  z: number;
+  width: number;
+  steps: number;
+  stepHeight: number;
+  stepDepth: number;
+  /** Hacia dónde sube; por ahora solo -z local. */
+  ascend: '-z';
+}
+
+export interface LotRamp {
+  /** Centro de la planta de la rampa. */
+  x: number;
+  z: number;
+  width: number;
+  length: number;
+  height: number;
+  ascend: '-z';
+}
+
+/** Plataforma (caja) con la base en el piso del lote. */
+export interface LotTerrace {
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  height: number;
+}
+
+export interface LotCrate {
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  height: number;
+}
+
+/** Escalera: 4 peldaños de 0,3 × 0,6 m hasta la terraza de 1,2 m. */
+export const PLAYGROUND_STAIRS: LotStairs = {
+  x: -1.5,
+  z: 2.8,
+  width: 1.2,
+  steps: 4,
+  stepHeight: 0.3,
+  stepDepth: 0.6,
+  ascend: '-z',
+};
+
+/** Terraza a la que llega la escalera (de z = 0,4 hasta z = -2,9). */
+export const PLAYGROUND_STAIRS_TERRACE: LotTerrace = {
+  x: -1.5,
+  z: -1.25,
+  width: 2.4,
+  depth: 3.3,
+  height: 1.2,
+};
+
+/** Rampa de 2,4 m de largo que sube 1,5 m (pendiente ≈ 32°). */
+export const PLAYGROUND_RAMP: LotRamp = {
+  x: 1.2,
+  z: 1.7,
+  width: 1.8,
+  length: 2.4,
+  height: 1.5,
+  ascend: '-z',
+};
+
+/** Terraza de la rampa (de z = 0,5 hasta z = -2,9). */
+export const PLAYGROUND_RAMP_TERRACE: LotTerrace = {
+  x: 1.2,
+  z: -1.2,
+  width: 1.8,
+  depth: 3.4,
+  height: 1.5,
+};
+
+/** Tres cajas de alturas crecientes, pegadas al borde este del lote. */
+export const PLAYGROUND_CRATES: readonly LotCrate[] = [
+  { x: 2.5, z: 2.4, width: 0.8, depth: 0.8, height: 0.6 },
+  { x: 2.5, z: 1.4, width: 0.8, depth: 0.8, height: 1.1 },
+  { x: 2.5, z: 0.4, width: 0.8, depth: 0.8, height: 1.6 },
+];
+
+/** Caja de colisión local de una pieza: centro y mitades, en el marco local de la pieza (y = 0 en su base). */
+export interface LocalBox {
+  x: number;
+  y: number;
+  z: number;
+  hx: number;
+  hy: number;
+  hz: number;
+}
+
+/**
+ * Colisiones locales de las piezas simples. Las de `playground` (terrazas, cajas, rampa y
+ * escalera) se derivan de sus datos en `world/city/colliders.ts`. Calles, `lot_ground` y
+ * `plaza_floor` no tienen: su suelo sale de las losas.
+ */
+export const PIECE_BOXES: Partial<Record<PieceId, readonly LocalBox[]>> = {
+  house_small: [{ x: 0, y: 1.5, z: 0, hx: HOUSE_FOOTPRINT / 2, hy: 1.5, hz: HOUSE_FOOTPRINT / 2 }],
+  tree_autumn: [{ x: 0, y: 1, z: 0, hx: 0.2, hy: 1, hz: 0.2 }],
+  street_lamp: [{ x: 0, y: 1.5, z: 0, hx: 0.1, hy: 1.5, hz: 0.1 }],
+  bench: [{ x: 0, y: 0.225, z: 0, hx: 0.8, hy: 0.225, hz: 0.25 }],
+};
+
+/** Datos de una pieza: modelo, colisiones locales, sombras y variantes de color por instancia. */
+export interface PieceDef {
+  /**
+   * Ruta del `.glb` relativa a la base del sitio. Sin `model` la pieza es greybox a propósito
+   * (`ModelLibrary` no pide nada ni avisa).
+   */
+  model?: string;
+  /** Cajas de colisión locales (las del playground se derivan de sus datos en `colliders.ts`). */
+  colliders: readonly LocalBox[];
+  castShadow: boolean;
+  /** Colores hex (pared) entre los que se reparte `variant`; solo las piezas con parte `*_tint`. */
+  tintPalette?: readonly string[];
+}
+
+/** Pieza con modelo de Blender en `models/city/<id>.glb`. */
+const def = (id: PieceId, castShadow: boolean, tintPalette?: readonly string[]): PieceDef => ({
+  model: `models/city/${id}.glb`,
+  ...greybox(id, castShadow),
+  ...(tintPalette ? { tintPalette } : {}),
+});
+
+/** Pieza que se dibuja con su greybox a propósito (sin `.glb`). */
+const greybox = (id: PieceId, castShadow: boolean): PieceDef => ({
+  colliders: PIECE_BOXES[id] ?? [],
+  castShadow,
+});
+
+/** Paredes pastel de la casa, una por variante (`HOUSE_VARIANTS`). */
+export const HOUSE_WALL_COLORS: readonly string[] = ['#f7d6c9', '#cfe8ef', '#f6e7a8'];
+
+export const CITY_PIECES: Record<PieceId, PieceDef> = {
+  road_straight: def('road_straight', false),
+  road_corner: def('road_corner', false),
+  road_tee: def('road_tee', false),
+  road_cross: def('road_cross', false),
+  road_end: def('road_end', false),
+  lot_ground: greybox('lot_ground', false),
+  plaza_floor: greybox('plaza_floor', false),
+  house_small: def('house_small', true, HOUSE_WALL_COLORS),
+  tree_autumn: def('tree_autumn', true),
+  street_lamp: def('street_lamp', true),
+  bench: greybox('bench', true),
+  playground: greybox('playground', true),
+};
