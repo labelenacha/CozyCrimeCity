@@ -3,7 +3,8 @@ import { GameLoop } from './core/game-loop';
 import { Input } from './core/input';
 import { wrapAngle } from './core/math';
 import { BARRIO_1 } from './data/maps/barrio-1';
-import { BARRIO_1_VEHICLES } from './data/vehicles';
+import { POPULATION } from './data/npcs';
+import { BARRIO_1_VEHICLES, type VehicleSpawnDef } from './data/vehicles';
 import { PLAYER_LOCOMOTION, PLAYER_MODEL_HEIGHT, PLAYER_MODEL_URL } from './data/player';
 import { PLAYER_CENTER_HEIGHT, Player } from './entities/player';
 import { Vehicle } from './entities/vehicle';
@@ -13,16 +14,20 @@ import { CatModel } from './render/cat-model';
 import { CityRenderer } from './render/city-renderer';
 import { EjectedDriverVisual } from './render/ejected-driver';
 import { ModelLibrary } from './render/model-library';
+import { PedestrianRenderer } from './render/pedestrian-renderer';
 import { buildNavDebug } from './render/nav-debug';
 import { createRenderer, createStage } from './render/stage';
 import { VehicleModel } from './render/vehicle-model';
 import { buildDriveInput, createEjectedDriver, findNearestVehicle, stepEjectedDriver } from './systems/driving';
+import type { Incident } from './systems/incidents';
 import { DebugPanel } from './ui/debug-panel';
 import { TouchControls } from './ui/touch-controls';
 import { pieceColliders, slabColliders } from './world/city/colliders';
 import { layoutCity } from './world/city/layout';
 import { mapBounds, parseMap } from './world/city/map';
 import { buildNavGraph } from './world/city/nav';
+import { mulberry32 } from './world/city/rng';
+import { CityLife } from './world/city-life';
 import { buildCityColliders } from './world/city/physics';
 import { createPhysicsWorld } from './world/physics';
 
@@ -57,6 +62,19 @@ declare global {
       }>;
       ejectedDrivers(): Array<{ phase: string; x: number; z: number }>;
       cameraViewHeight(): number;
+      /** Ciudad viva (H4). */
+      pedestrians(): Array<{ id: string; species: string; personality: string; x: number; z: number; anim: string }>;
+      traffic(): Array<{
+        id: string;
+        x: number;
+        z: number;
+        speed: number;
+        waitingFor: string;
+        blocked: number;
+        lateral: number;
+        route: string[];
+      }>;
+      incidents(): Incident[];
     };
   }
 }
@@ -65,6 +83,8 @@ declare global {
 const FALL_LIMIT = -10;
 const FOOT_VIEW_HEIGHT = 9;
 const DRIVE_VIEW_HEIGHT = 12.5;
+/** Los peatones más lejos que esto del gatito no se dibujan (quedan fuera de cámara). */
+const PED_VIEW_RADIUS = 30;
 
 function hasWebGL2(): boolean {
   try {
@@ -102,18 +122,35 @@ async function boot(): Promise<void> {
     CatModel.load(import.meta.env.BASE_URL + PLAYER_MODEL_URL, PLAYER_MODEL_HEIGHT),
     CityRenderer.build(layout, new ModelLibrary(import.meta.env.BASE_URL)),
   ]);
-  const navDebug = buildNavDebug(buildNavGraph(grid));
+  const nav = buildNavGraph(grid);
+  const navDebug = buildNavDebug(nav);
   stage.scene.add(city.root, navDebug);
   const shadow = new BlobShadow(cat.size.x * 0.6, cat.size.z * 0.45);
   stage.scene.add(cat.root, shadow.mesh);
 
   // Vehículos estacionados y ocupados en el barrio (H3).
-  const vehicles = BARRIO_1_VEHICLES.map((def) => new Vehicle(rapier, world, def));
-  const vehicleModels = vehicles.map((v) => {
+  const vehicles: Vehicle[] = [];
+  const vehicleModels: VehicleModel[] = [];
+  const createVehicle = (def: VehicleSpawnDef): Vehicle => {
+    const v = new Vehicle(rapier, world, def);
     const model = new VehicleModel(v);
     stage.scene.add(model.root, model.shadow.mesh);
-    return model;
-  });
+    vehicles.push(v);
+    vehicleModels.push(model);
+    return v;
+  };
+  for (const def of BARRIO_1_VEHICLES) createVehicle(def);
+  /** Avanza la física de los vehículos sueltos (el tráfico se mueve solo, cinemático). */
+  const updateVehicles = (dt: number, driving: Vehicle | null, input: Parameters<Vehicle['update']>[0]): void => {
+    for (const v of vehicles) {
+      if (v.active && !v.ai) v.update(v === driving ? input : null, dt, player.collider.handle);
+    }
+  };
+
+  // Ciudad viva (H4): tráfico, peatones, spawner y bus de incidentes.
+  const life = new CityLife(layout, nav, mulberry32(grid.seed * 7919 + 17), vehicles, createVehicle);
+  const pedRenderer = new PedestrianRenderer(POPULATION.pedestrians + 8);
+  stage.scene.add(pedRenderer.root);
   let activeVehicle: Vehicle | null = null;
   const ejectedDrivers: EjectedDriverVisual[] = [];
 
@@ -173,7 +210,9 @@ async function boot(): Promise<void> {
   const nearbyVehicle = (): Vehicle | null => {
     const match = findNearestVehicle(
       player.current,
-      vehicles.map((v) => ({ id: v.id, x: v.currentPos.x, y: v.currentPos.y, z: v.currentPos.z, v })),
+      vehicles
+        .filter((v) => v.active)
+        .map((v) => ({ id: v.id, x: v.currentPos.x, y: v.currentPos.y, z: v.currentPos.z, v })),
     );
     return match ? match.v : null;
   };
@@ -198,6 +237,20 @@ async function boot(): Promise<void> {
       world.timestep = dt;
       const interactPressed = input.consumePressed('interact');
 
+      // Tráfico y peatones antes de la física (el tráfico fija sus poses cinemáticas).
+      const pv = player.loco.velocity;
+      life.step(
+        dt,
+        {
+          x: player.current.x,
+          z: player.current.z,
+          onFoot: !activeVehicle,
+          speed: activeVehicle ? Math.abs(activeVehicle.speed) : Math.hypot(pv.x, pv.z),
+          vehicle: activeVehicle,
+        },
+        ejectedDrivers.map((d) => ({ x: d.state.x, z: d.state.z })),
+      );
+
       if (!activeVehicle) {
         const near = nearbyVehicle();
         if (interactPressed && near) {
@@ -216,6 +269,8 @@ async function boot(): Promise<void> {
             );
             stage.scene.add(ejected.root);
             ejectedDrivers.push(ejected);
+            // Si era del tráfico vuelve a la física normal; los testigos se enteran.
+            life.steal(near);
           }
           near.occupiedBy = 'player';
           activeVehicle = near;
@@ -225,7 +280,7 @@ async function boot(): Promise<void> {
         } else {
           player.update(input, rig.yaw, dt);
         }
-        for (const v of vehicles) v.update(null, dt, player.collider.handle);
+        updateVehicles(dt, null, null);
       } else {
         if (interactPressed) {
           const exit = pickExitPoint(activeVehicle);
@@ -235,7 +290,7 @@ async function boot(): Promise<void> {
           player.teleport(exit);
           rig.setTargetViewHeight(FOOT_VIEW_HEIGHT);
           touch.setMode('foot');
-          for (const v of vehicles) v.update(null, dt, player.collider.handle);
+          updateVehicles(dt, null, null);
         } else {
           const frame = input.read();
           const driveInput = buildDriveInput(
@@ -244,17 +299,16 @@ async function boot(): Promise<void> {
             input.isHeld('brake'),
             input.isHeld('jump'),
           );
-          for (const v of vehicles) {
-            v.update(v === activeVehicle ? driveInput : null, dt, player.collider.handle);
-          }
+          updateVehicles(dt, activeVehicle, driveInput);
         }
       }
 
       world.step();
 
       for (const v of vehicles) {
+        if (!v.active) continue;
         v.syncFromPhysics();
-        if (v.currentPos.y < FALL_LIMIT) v.respawn();
+        if (v.currentPos.y < FALL_LIMIT && !v.ai) v.respawn();
       }
 
       if (activeVehicle) {
@@ -286,6 +340,7 @@ async function boot(): Promise<void> {
       renderer.info.reset();
       for (const vm of vehicleModels) vm.sync(alpha);
       for (const d of ejectedDrivers) d.sync();
+      pedRenderer.sync(life.peds, renderPos, PED_VIEW_RADIUS);
 
       const { previous: a, current: b } = player;
       renderPos.set(a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, a.z + (b.z - a.z) * alpha);
@@ -336,6 +391,8 @@ async function boot(): Promise<void> {
         calls: drawCalls,
         inst: city.instanceCount,
         meshes: city.meshCount,
+        peds: `${life.peds.peds.length} (${pedRenderer.meshCount} calls)`,
+        cars: `${life.traffic.cars.size} · cruces ${life.traffic.reservations.size}`,
       }));
     },
   });
@@ -374,6 +431,30 @@ async function boot(): Promise<void> {
     ejectedDrivers: () =>
       ejectedDrivers.map((d) => ({ phase: d.state.phase, x: d.state.x, z: d.state.z })),
     cameraViewHeight: () => rig.currentViewHeight,
+    pedestrians: () =>
+      life.peds.peds.map((p) => ({
+        id: p.id,
+        species: p.species.id,
+        personality: p.personality.id,
+        x: p.x,
+        z: p.z,
+        anim: life.peds.anim(p),
+      })),
+    traffic: () =>
+      [...life.traffic.cars.values()].map((c) => {
+        const pose = life.traffic.pose(c);
+        return {
+          id: c.id,
+          x: pose.x,
+          z: pose.z,
+          speed: c.speed,
+          waitingFor: c.waitingFor,
+          blocked: c.blocked,
+          lateral: c.lateral,
+          route: c.route.slice(0, 4).map((m) => m.key),
+        };
+      }),
+    incidents: () => [...life.incidents.recent()],
   };
 
   document.body.dataset.ready = 'true';

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /** Textura radial compartida para sombras falsas ("blob shadows"): baratas en móvil. */
 let texture: THREE.CanvasTexture | null = null;
 
-function blobTexture(): THREE.CanvasTexture {
+export function blobTexture(): THREE.CanvasTexture {
   if (texture) return texture;
   const size = 64;
   const canvas = document.createElement('canvas');

@@ -130,14 +130,23 @@ primer modelo low-poly del protagonista con esqueleto compartido.
 
 **Objetivo:** la ciudad se siente habitada.
 
-- [ ] Peatones animalitos que caminan por senderos, se sientan en bancas, miran vitrinas.
-- [ ] Tráfico que sigue carriles, frena ante obstáculos y respeta cruces (semáforos simples o prioridad).
-- [ ] *Spawner* alrededor del jugador + **pools** de objetos; NPCs fuera de cámara se desactivan.
-- [ ] Reacciones básicas al jugador: esquivar, saludar, asustarse si corre un auto hacia ellos.
-- [ ] Datos de NPCs en `src/data/npcs` (especie, velocidad, personalidad: tímido / valiente / chismoso).
-- [ ] Bus de eventos de "incidentes" (base para H5–H7).
+- [x] Peatones animalitos que caminan por senderos, se sientan en bancas, miran vitrinas.
+- [x] Tráfico que sigue carriles, frena ante obstáculos y respeta cruces (semáforos simples o prioridad).
+- [x] *Spawner* alrededor del jugador + **pools** de objetos; NPCs fuera de cámara se desactivan.
+- [x] Reacciones básicas al jugador: esquivar, saludar, asustarse si corre un auto hacia ellos.
+- [x] Datos de NPCs en `src/data/npcs` (especie, velocidad, personalidad: tímido / valiente / chismoso).
+- [x] Bus de eventos de "incidentes" (base para H5–H7).
 
 **Definición de hecho:** al recorrer el barrio hay ≥ 30 peatones y ≥ 10 autos circulando sin trabarse, a 60 FPS en móvil.
+
+**Resultado:** 32 peatones (5 especies, 3 personalidades) y 10 autos de tráfico. Los cruces funcionan por
+**reserva** (pasa un auto a la vez; los peatones cruzan solo si no viene nadie) en lugar de semáforos.
+El tráfico adelanta a los vehículos quietos y evita las calles tapadas. Los autos del tráfico se pueden
+robar (vuelven a la física normal y los testigos reaccionan). 60 FPS con CPU 4× más lenta en la prueba
+simulada (media 16,67 ms, p95 16,80 ms; 74 draw calls como máximo; los peatones suman ~10 gracias al instancing).
+Por ahora los peatones no tienen colisión física: los atropellos y golpes llegan en H5.
+
+**Decisiones:** cruces → **prioridad por reserva** (sin semáforos) · especies iniciales: conejita, osito, ratoncito, zorrito, perrito.
 
 ---
 
