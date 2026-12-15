@@ -1,5 +1,9 @@
-/** Tipos de vehículos iniciales (H3). */
-export type VehicleKind = 'compact' | 'scooter';
+/** Tipos de vehículos (H3 + 3 diseños de motos). */
+export type VehicleKind = 'compact' | 'scooter' | 'moto_sport' | 'moto_cruiser';
+
+/** Los 3 diseños de moto disponibles en el juego. */
+export const MOTORCYCLE_KINDS = ['scooter', 'moto_sport', 'moto_cruiser'] as const;
+export type MotorcycleKind = (typeof MOTORCYCLE_KINDS)[number];
 
 export interface Vec3Like {
   x: number;
@@ -44,6 +48,8 @@ export interface VehicleSpec {
   readonly exitOffset: Vec3Like;
   /** Paleta pastel posible para las instancias del vehículo. */
   readonly colors: readonly string[];
+  /** Ruta relativa en `public/` del modelo `.glb` (si existe; si no, usa greybox). */
+  readonly model?: string;
 }
 
 export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
@@ -79,14 +85,14 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
   },
   scooter: {
     kind: 'scooter',
-    name: 'Scooter',
+    name: 'Scooter Cozy',
     width: 0.76,
     height: 0.52,
     length: 1.65,
     groundClearance: 0.18,
     wheelRadius: 0.22,
-    wheelWidth: 0.14,
-    // Trocha física estabilizada para que el raycast de Rapier no vuelque la scooter.
+    wheelWidth: 0.15,
+    // Trocha física estabilizada para que el raycast de Rapier no vuelque la moto.
     trackHalfWidth: 0.38,
     frontAxleZ: 0.54,
     rearAxleZ: -0.52,
@@ -104,9 +110,72 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     suspensionCompression: 4.0,
     suspensionRelaxation: 4.5,
     seats: 1,
-    seatOffset: { x: 0, y: 0.48, z: -0.18 },
+    seatOffset: { x: 0, y: 0.44, z: -0.20 },
     exitOffset: { x: 1.05, y: 0.15, z: 0 },
     colors: ['#ffe08a', '#f4b0c7', '#9bd3c8', '#b8d8f0'],
+    model: 'models/vehicles/scooter.glb',
+  },
+  moto_sport: {
+    kind: 'moto_sport',
+    name: 'Moto Deportiva',
+    width: 0.78,
+    height: 0.54,
+    length: 1.78,
+    groundClearance: 0.18,
+    wheelRadius: 0.25,
+    wheelWidth: 0.17,
+    trackHalfWidth: 0.39,
+    frontAxleZ: 0.58,
+    rearAxleZ: -0.58,
+    mass: 175,
+    maxSpeed: 16.5,
+    maxReverseSpeed: 4.5,
+    engineForce: 2750,
+    brakeForce: 42,
+    maxSteerRad: 0.62,
+    grip: 5.4,
+    driftGrip: 1.9,
+    restitution: 0.3,
+    suspensionRestLength: 0.2,
+    suspensionStiffness: 42,
+    suspensionCompression: 4.2,
+    suspensionRelaxation: 4.8,
+    seats: 1,
+    seatOffset: { x: 0, y: 0.42, z: -0.20 },
+    exitOffset: { x: 1.08, y: 0.15, z: 0 },
+    colors: ['#f29482', '#8fd6b8', '#c6b0e8', '#8ecae6'],
+    model: 'models/vehicles/moto_sport.glb',
+  },
+  moto_cruiser: {
+    kind: 'moto_cruiser',
+    name: 'Moto Chopper',
+    width: 0.86,
+    height: 0.52,
+    length: 1.94,
+    groundClearance: 0.17,
+    wheelRadius: 0.25,
+    wheelWidth: 0.18,
+    trackHalfWidth: 0.42,
+    frontAxleZ: 0.66,
+    rearAxleZ: -0.60,
+    mass: 210,
+    maxSpeed: 14.0,
+    maxReverseSpeed: 4.0,
+    engineForce: 2450,
+    brakeForce: 40,
+    maxSteerRad: 0.58,
+    grip: 4.8,
+    driftGrip: 1.4,
+    restitution: 0.32,
+    suspensionRestLength: 0.2,
+    suspensionStiffness: 40,
+    suspensionCompression: 4.0,
+    suspensionRelaxation: 4.6,
+    seats: 1,
+    seatOffset: { x: 0, y: 0.38, z: -0.22 },
+    exitOffset: { x: 1.15, y: 0.15, z: 0 },
+    colors: ['#9bc7d8', '#e5987e', '#a7cfa8', '#f5dca0'],
+    model: 'models/vehicles/moto_cruiser.glb',
   },
 };
 
@@ -155,7 +224,7 @@ export const BARRIO_1_VEHICLES: readonly VehicleSpawnDef[] = [
     hasDriver: true,
     driverColor: '#c9a6e8',
   },
-  // Scooter vacío en la calle oeste de la plaza (col 1, x = -13.9), mirando al norte (-Z).
+  // Scooter Cozy vacía en la calle oeste de la plaza (col 1, x = -13.9), mirando al norte (-Z).
   {
     id: 'scooter-plaza-w',
     kind: 'scooter',
@@ -165,25 +234,24 @@ export const BARRIO_1_VEHICLES: readonly VehicleSpawnDef[] = [
     color: '#ffe08a',
     hasDriver: false,
   },
-  // Scooter ocupado en la avenida norte (fila 1, z = -13.9), mirando al este (+X).
+  // Moto Deportiva (Cafe Racer) vacía en la avenida norte (fila 1, z = -13.9), mirando al este (+X).
   {
-    id: 'scooter-north-occ',
-    kind: 'scooter',
+    id: 'moto-sport-north',
+    kind: 'moto_sport',
     x: -3,
     z: -13.9,
     yaw: Math.PI / 2,
-    color: '#f4b0c7',
-    hasDriver: true,
-    driverColor: '#a6d4f2',
+    color: '#f29482',
+    hasDriver: false,
   },
-  // Auto compacto estacionado en la avenida este (col 6, x = +16.1), mirando al sur (+Z).
+  // Moto Chopper (Cruiser) vacía en la avenida este (col 6, x = +16.1), mirando al sur (+Z).
   {
-    id: 'compact-east',
-    kind: 'compact',
+    id: 'moto-cruiser-east',
+    kind: 'moto_cruiser',
     x: 16.1,
     z: -6,
     yaw: 0,
-    color: '#a9d6e5',
+    color: '#9bc7d8',
     hasDriver: false,
   },
 ];
