@@ -41,7 +41,8 @@ Son **solo inspiración de estilo**: todo el arte, personajes y ciudad deben ser
 - **Paleta:** pastel cálida — verdes menta, rosados/terracota, celestes de agua, cremas, amarillos otoñales.
 - **Personajes:** **animalitos** muy tiernos, pequeños, redondeados y expresivos ("chibi"). Jugador, peatones y policía son animalitos.
   Protagonista: **gato atigrado naranja** (referencia: `art/references/characters/cat_sheet.webp`).
-  Postura: **cuadrúpedo**, fiel a la hoja de referencia.
+  Postura: **bípedo** (de pie en dos patas, para caminar, disparar y manejar), con la cara, colores y
+  patrón de la hoja de referencia (decisión 15 dic 2026; reemplaza la postura cuadrúpeda).
 - **Violencia visual cozy:**
   - Golpes → estrellitas, nubecitas de polvo, onomatopeyas ("¡poc!", "¡bonk!").
   - Disparos → proyectiles caricaturescos / confeti / burbujas. **[PENDIENTE: tipo exacto]**
@@ -69,7 +70,10 @@ Proceso completo, inputs requeridos y checkpoints: [art/GUIA_PERSONAJE_BLENDER.m
 - Revisión con el equipo en cada checkpoint: silueta → color → animación.
 - El `.glb` va a `public/models/characters/<especie>.glb`; el juego lo normaliza al alto de `src/data/player.ts`.
 - Lo de Blockbench (`art/blockbench/`) queda solo como histórico.
-- **Gato (dic 2026):** pipeline reproducible en `art/blender/characters/cat_hq/`, en este orden:
+- **Gato bípedo (15 dic 2026, el actual):** `art/blender/characters/cat_biped/`, desde
+  `art/references/characters/cat/model_sheet_biped.jpg`; mismos scripts y orden que abajo, con esqueleto bípedo
+  (brazos y manos para sostener objetos). `cat_hq/` (cuadrúpedo) queda como histórico.
+- **Gato cuadrúpedo (dic 2026, histórico):** pipeline reproducible en `art/blender/characters/cat_hq/`, en este orden:
   `make_refs.py` (recorta vistas, sistema) → `build_blockout.py` (malla, Blender) → `uv_dump.py` (Blender) →
   `paint_texture.py` (textura de paleta proyectando las vistas, sistema) → `apply_texture.py` (Blender) →
   `rig_anim.py` (esqueleto + clips, Blender) → `export_glb.py` (Blender) → `validate_glb.py` (sistema).
