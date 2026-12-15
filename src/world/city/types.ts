@@ -1,0 +1,37 @@
+/** Tipos compartidos de la ciudad modular (lógica pura, sin Three.js). */
+
+/** Tipo de celda del mapa. */
+export type CellKind = 'road' | 'house' | 'plaza' | 'park' | 'playground' | 'empty';
+
+/** Lado de una celda. Norte = −Z, este = +X, sur = +Z, oeste = −X. */
+export type Side = 'N' | 'E' | 'S' | 'W';
+
+/** Celda de la grilla (columna, fila). Fila 0 = norte, columna 0 = oeste. */
+export interface CellRef {
+  col: number;
+  row: number;
+}
+
+/** Definición del mapa tal como se escribe en `src/data/maps/`. */
+export interface CityMapDef {
+  name: string;
+  /** Lado de una celda, en metros. */
+  cell: number;
+  /** Una cadena por fila, un carácter por celda (ver `CELL_CHARS`). */
+  rows: readonly string[];
+  /** Semilla de la variación determinista (casas, colores, rotaciones). */
+  seed: number;
+  /** Celda donde aparece el gatito; debe ser plaza, parque o baldío. */
+  spawn: CellRef;
+}
+
+/** Mapa ya validado. */
+export interface CityGrid {
+  cols: number;
+  rows: number;
+  cell: number;
+  seed: number;
+  /** Tipos de celda, en orden de filas (índice = row * cols + col). */
+  kinds: CellKind[];
+  spawn: CellRef;
+}
