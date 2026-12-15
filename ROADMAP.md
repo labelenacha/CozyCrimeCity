@@ -154,14 +154,21 @@ Por ahora los peatones no tienen colisión física: los atropellos y golpes lleg
 
 **Objetivo:** golpear y atropellar, todo en clave de dibujo animado.
 
-- [ ] Ataque cuerpo a cuerpo: combo simple (1–2 golpes), área de impacto, retroceso.
-- [ ] Efectos cozy: estrellitas, nubecitas de polvo, onomatopeyas ("¡poc!", "¡bonk!").
-- [ ] Estados del NPC: `dizzy` (pajaritos girando) → `knocked` → `getup` o desaparecer en un *puff*.
-- [ ] Atropello: el peatón sale en arco (ragdoll suave / trayectoria parabólica), rebota y queda mareado.
-- [ ] NPCs reaccionan al crimen: huyen, se esconden, algunos devuelven el golpe, otros "llaman a la policía" (evento para H7).
-- [ ] Los NPCs también pueden golpear al jugador (preparación de la vida en H8).
+- [x] Ataque cuerpo a cuerpo: combo simple (1–2 golpes), área de impacto, retroceso.
+- [x] Efectos cozy: estrellitas, nubecitas de polvo, onomatopeyas ("¡poc!", "¡bonk!").
+- [x] Estados del NPC: `dizzy` (pajaritos girando) → `knocked` → `getup` o desaparecer en un *puff*.
+- [x] Atropello: el peatón sale en arco (ragdoll suave / trayectoria parabólica), rebota y queda mareado.
+- [x] NPCs reaccionan al crimen: huyen, se esconden, algunos devuelven el golpe, otros "llaman a la policía" (evento para H7).
+- [x] Los NPCs también pueden golpear al jugador (preparación de la vida en H8).
 
 **Definición de hecho:** golpear y atropellar se ve gracioso, nunca violento; tests de la lógica de estados K.O.
+
+**Resultado:** combo "¡poc!" → "¡bonk!" con `J` (botón "¡Poc!" en táctil) que pega al peatón más cercano en un arco al frente.
+Un golpe lo marea (pajaritos); el bonk o dos golpes seguidos lo dejan K.O.; pegarle en el suelo lo hace desaparecer en un *puff*.
+Atropellar a más de 3 m/s lo lanza en arco con un rebote. Esquivar depende de la personalidad (si no, se congela del susto) y el
+tráfico, que ya frena solo, no atropella. Los valientes a veces devuelven un empujón: el gatito queda 1 s mareado (sin vida hasta H8).
+Testigos: los tímidos huyen y los chismosos emiten `police_called`. Efectos con un pool de sprites; 64 draw calls en la prueba.
+Diseño y plan en `docs/superpowers/`.
 
 ---
 
