@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+import { BARRIO_1 } from '../../src/data/maps/barrio-1';
+import { POLICE } from '../../src/data/wanted';
+import type { Incident } from '../../src/systems/incidents';
+import { PedestrianSystem, type PedContext } from '../../src/systems/pedestrians';
+import { PoliceSystem, type PoliceContext } from '../../src/systems/police';
+import { TrafficSystem } from '../../src/systems/traffic';
+import { LaneNetwork } from '../../src/world/city/lanes';
+import { layoutCity } from '../../src/world/city/layout';
+import { parseMap } from '../../src/world/city/map';
+import { buildNavGraph } from '../../src/world/city/nav';
+import { mulberry32 } from '../../src/world/city/rng';
+import { WalkGraph, benchesFromLayout } from '../../src/world/city/walk';
+
+const grid = parseMap(BARRIO_1);
+const layout = layoutCity(grid);
+const nav = buildNavGraph(grid);
+const walk = new WalkGraph(grid, nav);
+const net = new LaneNetwork(grid, nav);
+const DT = 1 / 60;
+
+function world(seed = 1) {
+  const peds = new PedestrianSystem(walk, benchesFromLayout(layout, walk), mulberry32(seed));
+  const traffic = new TrafficSystem(net, mulberry32(seed));
+  const police = new PoliceSystem(peds, traffic);
+  return { peds, traffic, police };
+}
+
+/** Un punto de vereda para el gatito. */
+const SPOT = walk.nearest(-9, -3);
+
+function pctx(over: Partial<PoliceContext> = {}): PoliceContext {
+  return {
+    time: 0,
+    level: 1,
+    seen: true,
+    player: { x: SPOT.x, z: SPOT.z, onFoot: true, speed: 0 },
+    spawnCar: () => null,
+    ...over,
+  };
+}
+
+function pedCtx(player: { x: number; z: number }, time: number, events: Incident[] = []): PedContext {
+  return {
+    time,
+    player: { x: player.x, z: player.z, onFoot: true, speed: 0 },
+    vehicles: [],
+    canCross: () => true,
+    emit: (i) => events.push(i),
+  };
+}
+
+describe('PoliceSystem', () => {
+  it('a nivel 1 llega un perrito policía que persigue al gatito y se acerca', () => {
+    const { peds, police } = world();
+    police.step(DT, pctx());
+    const cops = police.officers();
+    expect(cops).toHaveLength(1);
+    const cop = cops[0]!;
+    expect(cop.role).toBe('police');
+    expect(cop.plan).toBe('chase');
+    const d0 = Math.hypot(cop.x - SPOT.x, cop.z - SPOT.z);
+    expect(d0).toBeGreaterThanOrEqual(13);
+    // El gatito se va lejos para que no lo atrape durante la prueba.
+    const far = { x: SPOT.x, z: SPOT.z };
+    for (let i = 0; i < 360; i++) {
+      police.step(DT, pctx({ time: i * DT, player: { ...far, onFoot: true, speed: 0 }, seen: true }));
+      peds.step(DT, pedCtx(far, i * DT));
+    }
+    expect(Math.hypot(cop.x - SPOT.x, cop.z - SPOT.z)).toBeLessThan(d0 - 5);
+  });
+
+  it('si deja de verlo, va a la última posición vista', () => {
+    const { peds, police } = world();
+    police.step(DT, pctx());
+    const cop = police.officers()[0]!;
+    police.step(DT, pctx({ seen: false, player: { x: 100, z: 100, onFoot: true, speed: 0 } }));
+    expect(cop.chase).toEqual({ x: SPOT.x, z: SPOT.z });
+    expect(police.lastSeen).toEqual({ x: SPOT.x, z: SPOT.z });
+    void peds;
+  });
+
+  it('un policía a menos de 0,9 m durante 0,5 s lo atrapa', () => {
+    const { peds, police } = world();
+    const cop = peds.spawnOfficer(SPOT.x, SPOT.z);
+    cop.x = SPOT.x + 0.5;
+    cop.z = SPOT.z;
+    let caught = 0;
+    for (let i = 0; i < 40; i++) {
+      for (const e of police.step(DT, pctx({ time: i * DT }))) if (e.type === 'caught') caught++;
+      cop.x = SPOT.x + 0.5;
+      cop.z = SPOT.z;
+    }
+    expect(caught).toBe(1);
+  });
+
+  it('un policía mareado no atrapa', () => {
+    const { peds, police } = world();
+    const cop = peds.spawnOfficer(SPOT.x, SPOT.z);
+    peds.hit(cop.id, SPOT.x - 1, SPOT.z, 1, { time: 0, emit: () => {} });
+    expect(cop.reaction).toBe('dizzy');
+    let caught = 0;
+    for (let i = 0; i < 60; i++) {
+      cop.x = SPOT.x + 0.5;
+      cop.z = SPOT.z;
+      for (const e of police.step(DT, pctx({ time: i * DT }))) if (e.type === 'caught') caught++;
+    }
+    expect(caught).toBe(0);
+  });
+
+  it('a nivel 0 dejan de perseguir y los lejanos se van', () => {
+    const { peds, police } = world();
+    police.step(DT, pctx({ level: 2 }));
+    expect(police.officers()).toHaveLength(2);
+    police.step(DT, pctx({ level: 0, time: 1 }));
+    expect(police.officers().every((c) => c.plan !== 'chase')).toBe(true);
+    peds.step(DT, pedCtx(SPOT, 1));
+    // Llegaron lejos (≥ 14 m): se fueron.
+    expect(police.officers()).toHaveLength(0);
+  });
+
+  it('un policía que hizo puff se repone recién a los 4 s', () => {
+    const { peds, police } = world();
+    police.step(DT, pctx());
+    const cop = police.officers()[0]!;
+    cop.reaction = 'poof';
+    cop.reactTimer = 0.1;
+    let t = 0;
+    for (; t < 1; t += DT) {
+      police.step(DT, pctx({ time: t }));
+      peds.step(DT, pedCtx({ x: 100, z: 100 }, t));
+    }
+    expect(police.officers()).toHaveLength(0);
+    for (; t < 4.6; t += DT) {
+      police.step(DT, pctx({ time: t }));
+      peds.step(DT, pedCtx({ x: 100, z: 100 }, t));
+    }
+    expect(police.officers()).toHaveLength(1);
+  });
+
+  it('los policías no son testigos civiles', () => {
+    const { peds } = world();
+    const cop = peds.spawnOfficer(SPOT.x, SPOT.z);
+    const events: Incident[] = [];
+    peds.onIncident({ type: 'npc_hit', x: cop.x + 1, z: cop.z, time: 0, target: 'otro' }, (e) => events.push(e));
+    expect(cop.reaction).toBe('none');
+    expect(events).toHaveLength(0);
+  });
+
+  it('clear() se lleva a todos aunque alguno esté volando', () => {
+    const { peds, police } = world();
+    police.step(DT, pctx({ level: 3 }));
+    police.officers()[0]!.reaction = 'airborne';
+    police.clear();
+    peds.step(DT, pedCtx(SPOT, 0));
+    expect(police.officers()).toHaveLength(0);
+    expect(() => police.step(DT, pctx({ level: 0 }))).not.toThrow();
+  });
+
+  it('a nivel 3 pide una patrulla y le marca el objetivo', () => {
+    const { traffic, police } = world();
+    const m = net.all().find((o) => !o.junction)!;
+    const spawnCar = () => {
+      traffic.spawn('police-0', m, m.length / 2, { halfLength: 1.4, halfWidth: 0.8 });
+      return 'police-0';
+    };
+    police.step(DT, pctx({ level: 3, spawnCar }));
+    expect([...police.cars]).toEqual(['police-0']);
+    expect(traffic.cars.get('police-0')!.chase).toEqual({ x: SPOT.x, z: SPOT.z });
+    expect(traffic.cars.get('police-0')!.cruise).toBe(7);
+  });
+
+  it('la patrulla baja un perrito si el gatito anda a pie cerca', () => {
+    const { traffic, police } = world();
+    const m = net.all().find((o) => !o.junction)!;
+    const pose = traffic.pose(traffic.spawn('police-0', m, m.length / 2, { halfLength: 1.4, halfWidth: 0.8 }));
+    police.cars.add('police-0');
+    police.step(DT, pctx({ level: 3, player: { x: pose.x + 3, z: pose.z, onFoot: true, speed: 0 } }));
+    // Dos de la dotación + el que bajó de la patrulla.
+    expect(police.officers().length).toBe(3);
+    expect(traffic.cars.get('police-0')!.startled).toBe(POLICE.deployStop);
+  });
+});

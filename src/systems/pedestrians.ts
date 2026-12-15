@@ -1,6 +1,7 @@
 import { wrapAngle } from '../core/math';
 import { BUBBLE, CONFETTI_PUSH, KO, PLAYER_ATTACK, RETALIATE, RUN_OVER, WITNESS } from '../data/combat';
 import { PERSONALITIES, POPULATION, SPECIES, type PersonalityDef, type SpeciesDef } from '../data/npcs';
+import { POLICE } from '../data/wanted';
 import { walkHeight, type Bench, type WalkGraph } from '../world/city/walk';
 import type { WeaponId } from '../data/weapons';
 import type { Incident } from './incidents';
@@ -46,12 +47,20 @@ type Reaction =
 
 /** Reacciones de travesura: mientras dura una, el peatón no hace caso a nada más. */
 const DOWN: ReadonlySet<Reaction> = new Set(['dizzy', 'knocked', 'airborne', 'getup', 'shove', 'poof', 'bubbled']);
+/** ¿Está mareado, K.O., volando o en una burbuja (no puede hacer nada más)? */
+export function isDown(p: Pick<Pedestrian, 'reaction'>): boolean {
+  return DOWN.has(p.reaction);
+}
 /** En estas no se lo puede volver a atropellar. */
 const GROUNDED_KO: ReadonlySet<Reaction> = new Set(['knocked', 'airborne', 'getup', 'poof']);
-type Plan = 'stroll' | 'bench' | 'window' | 'flee';
+type Plan = 'stroll' | 'bench' | 'window' | 'flee' | 'chase';
+/** Civil o perrito policía (H7). */
+export type PedRole = 'civilian' | 'police';
 
 export interface Pedestrian {
   readonly id: string;
+  /** Civil o perrito policía (H7). */
+  readonly role: PedRole;
   readonly species: SpeciesDef;
   readonly personality: PersonalityDef;
   readonly color: string;
@@ -105,6 +114,10 @@ export interface Pedestrian {
   lastPoliceCall: number;
   /** Terminó su *puff*: se quita en este paso. */
   gone: boolean;
+  /** Policía (H7): hacia dónde persigue (`null` = no persigue), a qué velocidad y cuándo replanifica. */
+  chase: { x: number; z: number } | null;
+  chaseSpeed: number;
+  chaseReplan: number;
 }
 
 export interface PedVehicle {
@@ -178,6 +191,67 @@ export class PedestrianSystem {
     return made;
   }
 
+  /** Civiles (los policías no cuentan para la población). */
+  civilianCount(): number {
+    let n = 0;
+    for (const p of this.peds) if (p.role === 'civilian') n++;
+    return n;
+  }
+
+  /** Crea un perrito policía en el nodo caminable más cercano a (x, z). */
+  spawnOfficer(x: number, z: number): Pedestrian {
+    const p = this.create(this.walk.nearest(x, z).id, 'police');
+    this.peds.push(p);
+    return p;
+  }
+
+  /** Crea un perrito policía en un nodo a distancia [minR, maxR] del punto, o `null` si no hay lugar. */
+  spawnOfficerAround(px: number, pz: number, minR: number, maxR: number): Pedestrian | null {
+    const candidates = this.walkIds.filter((id) => {
+      const n = this.walk.nodes.get(id)!;
+      const d = Math.hypot(n.x - px, n.z - pz);
+      return d >= minR && d <= maxR;
+    });
+    for (let tries = 0; tries < 8 && candidates.length > 0; tries++) {
+      const id = candidates[Math.floor(this.rng() * candidates.length)]!;
+      const n = this.walk.nodes.get(id)!;
+      if (this.peds.some((p) => Math.hypot(p.x - n.x, p.z - n.z) < 1)) continue;
+      const p = this.create(id, 'police');
+      this.peds.push(p);
+      return p;
+    }
+    return null;
+  }
+
+  /**
+   * Policía (H7): persigue a `target` a `speed` m/s, o deja de perseguir con `null` y vuelve a pasear.
+   * Se puede llamar seguido: solo cambia el objetivo.
+   */
+  setChase(p: Pedestrian, target: { x: number; z: number } | null, speed = p.walkSpeed): void {
+    if (target) {
+      p.chase = { x: target.x, z: target.z };
+      p.chaseSpeed = speed;
+      if (p.plan !== 'chase') {
+        if (p.activity === 'sit') this.standUp(p);
+        this.freeBench(p);
+        p.plan = 'chase';
+        p.path = [];
+        p.finalTarget = null;
+        p.chaseReplan = 0;
+        if (p.activity !== 'walk' && p.activity !== 'wait') p.activity = 'walk';
+      }
+      return;
+    }
+    if (p.plan !== 'chase') return;
+    p.chase = null;
+    p.plan = 'stroll';
+    p.node = this.walk.nearest(p.x, p.z).id;
+    p.path = [];
+    p.finalTarget = null;
+    p.crossing = false;
+    if (!DOWN.has(p.reaction)) this.newPlan(p);
+  }
+
   /** Devuelve al pool a los que están lejos del jugador. Devuelve cuántos se fueron. */
   despawnFar(px: number, pz: number, radius: number): number {
     let removed = 0;
@@ -200,7 +274,7 @@ export class PedestrianSystem {
     const mischief = inc.type === 'npc_hit' || inc.type === 'npc_run_over' || inc.type === 'npc_shot';
     if (inc.type !== 'vehicle_stolen' && !mischief) return;
     for (const p of this.peds) {
-      if (p.id === inc.target || DOWN.has(p.reaction)) continue;
+      if (p.id === inc.target || p.role === 'police' || DOWN.has(p.reaction)) continue;
       if (Math.hypot(p.x - inc.x, p.z - inc.z) > WITNESS.radius) continue;
       const mode = p.personality.onCrime;
       if (mode === 'ignore') continue;
@@ -278,7 +352,7 @@ export class PedestrianSystem {
     }
     p.reaction = 'bubbled';
     p.reactTimer = BUBBLE.floatTime;
-    p.retaliate = p.personality.id === 'brave' && this.rng() < RETALIATE.chance;
+    p.retaliate = p.role === 'civilian' && p.personality.id === 'brave' && this.rng() < RETALIATE.chance;
     return 'bubbled';
   }
 
@@ -315,7 +389,7 @@ export class PedestrianSystem {
   private daze(p: Pedestrian): void {
     p.reaction = 'dizzy';
     p.reactTimer = KO.dizzyTime;
-    p.retaliate = p.personality.id === 'brave' && this.rng() < RETALIATE.chance;
+    p.retaliate = p.role === 'civilian' && p.personality.id === 'brave' && this.rng() < RETALIATE.chance;
   }
 
   private knockOut(p: Pedestrian, ctx: Pick<PedContext, 'time' | 'emit'>, actor: string): void {
@@ -443,6 +517,8 @@ export class PedestrianSystem {
       }
     }
     if (p.reaction === 'hop' || p.reaction === 'scared' || DOWN.has(p.reaction)) return;
+    // Los perritos policía no se asustan, ni saludan, ni conversan: están de servicio.
+    if (p.role === 'police') return;
 
     // Un vehículo rápido que se le viene encima (los del tráfico ya frenan solos).
     for (const v of ctx.vehicles) {
@@ -580,6 +656,11 @@ export class PedestrianSystem {
       return;
     }
 
+    if (p.plan === 'chase' && p.chase && p.activity !== 'wait') {
+      this.chaseStep(p, dt, ctx, far);
+      return;
+    }
+
     switch (p.activity) {
       case 'sit':
       case 'window':
@@ -707,6 +788,15 @@ export class PedestrianSystem {
   private recover(p: Pedestrian): void {
     p.reaction = 'none';
     p.pushX = p.pushZ = 0;
+    if (p.plan === 'chase') {
+      // El policía se levanta y sigue persiguiendo desde donde quedó.
+      p.path = [];
+      p.finalTarget = null;
+      p.crossing = false;
+      p.activity = 'walk';
+      p.chaseReplan = 0;
+      return;
+    }
     if (p.personality.onCrime === 'flee') this.planFlee(p, p.lookX, p.lookZ);
     else this.resumePath(p);
   }
@@ -743,7 +833,7 @@ export class PedestrianSystem {
     const dx = tx - p.x;
     const dz = tz - p.z;
     const dist = Math.hypot(dx, dz);
-    const speed = p.walkSpeed * (p.plan === 'flee' ? RUN_FACTOR : 1);
+    const speed = p.plan === 'chase' ? p.chaseSpeed : p.walkSpeed * (p.plan === 'flee' ? RUN_FACTOR : 1);
     if (dist < ARRIVE) {
       if (nextId) {
         p.path.shift();
@@ -764,7 +854,7 @@ export class PedestrianSystem {
       const pdz = p.z - player.z;
       const pd = Math.hypot(pdx, pdz);
       const avoid = p.personality.avoidRadius;
-      if (player.onFoot && pd < avoid && pd > 1e-3) {
+      if (player.onFoot && p.role === 'civilian' && pd < avoid && pd > 1e-3) {
         const k = ((avoid - pd) / avoid) * speed * 1.5;
         vx += (pdx / pd) * k;
         vz += (pdz / pd) * k;
@@ -794,6 +884,43 @@ export class PedestrianSystem {
     } else {
       p.y = walkHeight(false, 0);
     }
+  }
+
+  /**
+   * Policía persiguiendo: por el grafo de senderos hasta el nodo más cercano al objetivo
+   * (replanificado cada `POLICE.replan` s) y en línea recta los últimos metros.
+   */
+  private chaseStep(p: Pedestrian, dt: number, ctx: PedContext, far: boolean): void {
+    const t = p.chase!;
+    p.activity = 'walk';
+    const dx = t.x - p.x;
+    const dz = t.z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d <= POLICE.directRadius && !p.crossing) {
+      p.path = [];
+      p.finalTarget = null;
+      p.chaseReplan = 0;
+      if (d < 0.05) return;
+      const step = Math.min(p.chaseSpeed, d / dt);
+      this.move(p, (dx / d) * step, (dz / d) * step, dt, true);
+      p.y = walkHeight(false, 0);
+      return;
+    }
+    p.chaseReplan -= dt;
+    if (p.chaseReplan <= 0 && !p.crossing) {
+      p.chaseReplan = POLICE.replan;
+      const start = this.walk.nearest(p.x, p.z);
+      const goal = this.walk.nearest(t.x, t.z);
+      const path = this.walk.path(start.id, goal.id) ?? [];
+      p.node = start.id;
+      // Sin volver atrás: si ya va pasado el nodo más cercano rumbo al siguiente, lo saltea.
+      const next = path[0] ? this.walk.nodes.get(path[0])! : null;
+      const past = next !== null && Math.hypot(p.x - next.x, p.z - next.z) < Math.hypot(start.x - next.x, start.z - next.z);
+      p.path = past || Math.hypot(p.x - start.x, p.z - start.z) <= 0.5 ? path : [start.id, ...path];
+    }
+    // Después de los nodos, recto hacia el objetivo.
+    p.finalTarget = { x: t.x, z: t.z };
+    this.walkStep(p, dt, ctx, far);
   }
 
   private move(p: Pedestrian, vx: number, vz: number, dt: number, face: boolean): void {
@@ -941,17 +1068,19 @@ export class PedestrianSystem {
     p.timer = 1;
   }
 
-  private create(nodeId: string): Pedestrian {
+  private create(nodeId: string, role: PedRole = 'civilian'): Pedestrian {
     const rng = this.rng;
-    const species = SPECIES[Math.floor(rng() * SPECIES.length)]!;
-    const personality = pickWeighted(Object.values(PERSONALITIES), rng);
+    const police = role === 'police';
+    const species = police ? SPECIES.find((sp) => sp.id === 'puppy')! : SPECIES[Math.floor(rng() * SPECIES.length)]!;
+    const personality = police ? PERSONALITIES.brave : pickWeighted(Object.values(PERSONALITIES), rng);
     const n = this.walk.nodes.get(nodeId)!;
     const [lo, hi] = species.walkSpeed;
     const p: Pedestrian = {
-      id: `ped-${this.nextId++}`,
+      id: `${police ? 'cop' : 'ped'}-${this.nextId++}`,
+      role,
       species,
       personality,
-      color: species.colors[Math.floor(rng() * species.colors.length)]!,
+      color: police ? POLICE.color : species.colors[Math.floor(rng() * species.colors.length)]!,
       walkSpeed: lo + (hi - lo) * rng(),
       x: n.x,
       y: n.y,
@@ -988,6 +1117,9 @@ export class PedestrianSystem {
       retaliate: false,
       lastPoliceCall: -Infinity,
       gone: false,
+      chase: null,
+      chaseSpeed: 0,
+      chaseReplan: 0,
     };
     return p;
   }
