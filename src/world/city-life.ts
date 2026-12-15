@@ -1,10 +1,13 @@
 import { PLAYER_ATTACK } from '../data/combat';
+import { AIM, type WeaponDef } from '../data/weapons';
 import { POPULATION, TRAFFIC, TRAFFIC_DRIVER_COLORS } from '../data/npcs';
 import { VEHICLES, type VehicleKind, type VehicleSpawnDef } from '../data/vehicles';
 import type { Vehicle } from '../entities/vehicle';
 import { pickTarget } from '../systems/combat';
 import { IncidentBus } from '../systems/incidents';
 import { PedestrianSystem, type PedVehicle } from '../systems/pedestrians';
+import { ProjectilePool, type ProjectileHit, type ProjectileWorld } from '../systems/projectiles';
+import { pickAimTarget } from '../systems/weapons';
 import { TrafficSystem, type Obstacle } from '../systems/traffic';
 import { LaneNetwork, sampleMovement, type Movement } from './city/lanes';
 import type { CityLayout, NavGraph } from './city/types';
@@ -30,6 +33,13 @@ export interface LooseObstacle {
 const VELOCITY_SMOOTHING = 0.07;
 /** Cada cuánto corre el spawner (s). */
 const SPAWN_PERIOD = 0.5;
+/** Altura de los proyectiles sobre los pies del gatito y distancia a la que salen del cuerpo (m). */
+const MUZZLE_HEIGHT = 0.8;
+const MUZZLE_FORWARD = 0.4;
+/** Un auto del tráfico frena del susto este tiempo ante el confeti (s). */
+const STARTLE_TIME = 1.2;
+/** Empujón del confeti a un auto con física (m/s). */
+const CONFETTI_NUDGE = 2.5;
 
 /**
  * La ciudad viva (H4): une el tráfico y los peatones (lógica pura) con los vehículos de Rapier,
@@ -50,6 +60,12 @@ export class CityLife {
   private readonly owned = new Set<Vehicle>();
   private readonly lastPos = new Map<Vehicle, { x: number; z: number }>();
   private readonly velocities = new Map<Vehicle, { vx: number; vz: number }>();
+  /** Proyectiles de las armas de juguete (H6). */
+  readonly projectiles = new ProjectilePool();
+  /** Impactos del último paso (para los efectos). */
+  projectileHits: ProjectileHit[] = [];
+  /** Rayo contra el mundo estático para los proyectiles (lo pone el juego, con Rapier). */
+  rayBlocked: ProjectileWorld['blocked'] = () => null;
 
   constructor(
     layout: CityLayout,
@@ -70,6 +86,7 @@ export class CityLife {
     this.incidents.on('vehicle_stolen', witness);
     this.incidents.on('npc_hit', witness);
     this.incidents.on('npc_run_over', witness);
+    this.incidents.on('npc_shot', witness);
   }
 
   get now(): number {
@@ -105,6 +122,75 @@ export class CityLife {
     const id = pickTarget(o, targets, PLAYER_ATTACK.reach, PLAYER_ATTACK.arcDeg);
     if (!id) return null;
     return this.peds.hit(id, o.x, o.z, combo, { time: this.time, emit: (inc) => this.incidents.emit(inc) }) ? id : null;
+  }
+
+  /**
+   * El gatito dispara el arma `weapon` desde `o`. Si `aim` es `null`, auto-apunta al peatón más
+   * cercano en el cono al frente (o recto al frente). Devuelve la dirección del disparo.
+   */
+  shoot(o: { x: number; y: number; z: number; facing: number }, weapon: WeaponDef, aim: { x: number; z: number } | null): { dirX: number; dirZ: number } {
+    let tx: number;
+    let tz: number;
+    if (aim) {
+      tx = aim.x;
+      tz = aim.z;
+    } else {
+      const targets = this.peds.peds.filter((p) => p.reaction !== 'airborne' && p.reaction !== 'poof');
+      const id = pickAimTarget(o, targets, weapon.range, AIM.coneDeg);
+      const t = id ? targets.find((p) => p.id === id)! : null;
+      tx = t ? t.x : o.x + Math.sin(o.facing);
+      tz = t ? t.z : o.z + Math.cos(o.facing);
+    }
+    let dirX = tx - o.x;
+    let dirZ = tz - o.z;
+    const len = Math.hypot(dirX, dirZ);
+    if (len < 1e-3) {
+      dirX = Math.sin(o.facing);
+      dirZ = Math.cos(o.facing);
+    } else {
+      dirX /= len;
+      dirZ /= len;
+    }
+    this.projectiles.fire(weapon, o.x + dirX * MUZZLE_FORWARD, o.y + MUZZLE_HEIGHT, o.z + dirZ * MUZZLE_FORWARD, dirX, dirZ);
+    this.incidents.emit({ type: 'shot_fired', x: o.x, z: o.z, time: this.time, actor: 'player', detail: weapon.id, dirX, dirZ });
+    return { dirX, dirZ };
+  }
+
+  /** Avanza los proyectiles y reparte sus impactos entre peatones y autos. */
+  private stepProjectiles(dt: number): void {
+    const peds = this.peds.peds.filter((p) => p.reaction !== 'airborne' && p.reaction !== 'poof');
+    const vehicles = this.vehicles
+      .filter((v) => v.active)
+      .map((v) => ({
+        id: v.id,
+        x: v.currentPos.x,
+        z: v.currentPos.z,
+        halfLength: v.spec.length / 2,
+        halfWidth: v.spec.width / 2,
+        yaw: v.yaw,
+      }));
+    this.projectileHits = this.projectiles.step(dt, { peds, vehicles, blocked: this.rayBlocked });
+    const ctx = { time: this.time, emit: (inc: Parameters<IncidentBus['emit']>[0]) => this.incidents.emit(inc) };
+    for (const hit of this.projectileHits) {
+      // Desde un poco atrás del impacto: el empujón sale hacia afuera del estallido.
+      const fromX = hit.x - hit.dirX * 0.3;
+      const fromZ = hit.z - hit.dirZ * 0.3;
+      for (const id of hit.targets) this.peds.shoot(id, fromX, fromZ, hit.weapon, ctx);
+      for (const id of hit.vehicles) {
+        const v = this.vehicles.find((o) => o.id === id);
+        if (!v) continue;
+        this.incidents.emit({ type: 'vehicle_shot', x: v.currentPos.x, z: v.currentPos.z, time: this.time, actor: 'player', target: id, detail: hit.weapon });
+        if (hit.weapon !== 'confetti') continue;
+        if (this.isTraffic(v)) {
+          this.traffic.startle(id, STARTLE_TIME);
+        } else {
+          const dx = v.currentPos.x - fromX;
+          const dz = v.currentPos.z - fromZ;
+          const len = Math.hypot(dx, dz) || 1;
+          v.nudge(dx / len, dz / len, CONFETTI_NUDGE);
+        }
+      }
+    }
   }
 
   /** Antes de `world.step()`: mueve tráfico y peatones y repuebla. */
@@ -167,6 +253,9 @@ export class CityLife {
       canCross: (cell, ax, az, bx, bz) => this.canCross(cell, (ax + bx) / 2, (az + bz) / 2, pedVehicles),
       emit: (inc) => this.incidents.emit(inc),
     });
+
+    // Proyectiles (H6).
+    this.stepProjectiles(dt);
 
     // Spawner.
     this.spawnTimer -= dt;

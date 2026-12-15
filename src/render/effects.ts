@@ -8,6 +8,9 @@ const WORDS = {
   bump: { text: '¡bump!', fill: '#a9d6e5' },
   puff: { text: '¡puff!', fill: '#fff6ea' },
   ay: { text: '¡ay!', fill: '#d9c8f0' },
+  plop: { text: '¡plop!', fill: '#cdeaf3' },
+  paf: { text: '¡paf!', fill: '#f9d3e0' },
+  click: { text: '¡clic!', fill: '#ece0cc' },
 } as const;
 export type EffectWord = keyof typeof WORDS;
 

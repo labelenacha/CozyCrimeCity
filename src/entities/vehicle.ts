@@ -190,6 +190,13 @@ export class Vehicle {
   }
 
   /** Coloca el vehículo (teletransporte, sin interpolar) y lo activa. */
+  /** Empujoncito horizontal (cambio de velocidad en m/s); solo si el cuerpo tiene física. */
+  nudge(dirX: number, dirZ: number, strength: number): void {
+    if (!this.active || !this.body.isDynamic()) return;
+    const m = this.body.mass() * strength;
+    this.body.applyImpulse({ x: dirX * m, y: 0, z: dirZ * m }, true);
+  }
+
   placeAt(x: number, z: number, yaw: number): void {
     const half = yaw * 0.5;
     const rot = { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) };
