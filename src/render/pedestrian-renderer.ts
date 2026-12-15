@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { KO } from '../data/combat';
 import type { EarShape } from '../data/npcs';
 import { WEAPONS } from '../data/weapons';
+import { POLICE } from '../data/wanted';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { HOP_TIME, type PedAnim, type Pedestrian, type PedestrianSystem } from '../systems/pedestrians';
 import { blobTexture } from './blob-shadow';
 import { toonGradient, toonMaterial } from './materials';
@@ -42,6 +44,12 @@ export class PedestrianRenderer {
     this.add('ear_pointy', new THREE.ConeGeometry(0.075, 0.17, 8).translate(0, 0.07, 0), white, 2);
     this.add('arms', limb, white, 2);
     this.add('legs', limb, white, 2);
+    // Gorrita de los perritos policía (H7): copa achatada + visera al frente.
+    const cap = mergeGeometries([
+      new THREE.CylinderGeometry(0.17, 0.2, 0.12, 14).translate(0, 0.06, 0),
+      new THREE.CylinderGeometry(0.2, 0.2, 0.02, 14, 1, false, -Math.PI / 2, Math.PI).scale(1, 1, 0.9).translate(0, 0.0, 0.04),
+    ]);
+    if (cap) this.add('cap', cap, toonMaterial(POLICE.capColor), 1);
     this.add('birds', new THREE.SphereGeometry(0.05, 8, 6).scale(1, 0.8, 1.3), toonMaterial(BIRD_COLOR), BIRDS);
     // Burbuja del lanzaburbujas (H6): esfera celeste translúcida alrededor del peatón.
     const bubble = this.add(
@@ -242,6 +250,8 @@ export class PedestrianRenderer {
       else if (ear === 'long') this.put('ear_long', side * 0.08, 0.93, -0.02, -0.1, 0, -side * 0.18, es, es, es, true);
       else this.put('ear_pointy', side * 0.13, 0.94, 0, 0, 0, -side * 0.3, es, es, es * 0.6, true);
     }
+
+    if (p.role === 'police' && this.parts.cap) this.put('cap', 0, 0.94, 0.01, -0.12 + headTilt, 0, 0, 1, 1, 1, false);
 
     this.put('arms', -0.24, 0.55, 0, armL, 0, armSideL, 1, 1, 1, true);
     this.put('arms', 0.24, 0.55, 0, armR, 0, armSideR, 1, 1, 1, true);

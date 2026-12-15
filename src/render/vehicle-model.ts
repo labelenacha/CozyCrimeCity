@@ -80,6 +80,8 @@ export class VehicleModel {
   private readonly frontPivots: THREE.Object3D[] = [];
   private readonly wheelMeshes: THREE.Object3D[] = [];
   private readonly npcDriver: THREE.Mesh;
+  /** Barrita de luces de la patrulla (H7), que gira como una sirena de juguete. */
+  private siren: THREE.Mesh | null = null;
 
   private readonly qPrev = new THREE.Quaternion();
   private readonly qCurr = new THREE.Quaternion();
@@ -134,6 +136,7 @@ export class VehicleModel {
     }
 
     this.npcDriver.visible = v.occupiedBy === 'npc';
+    if (this.siren) this.siren.rotation.y += 0.18;
 
     const groundY = Math.max(0, this.root.position.y - v.spec.height * 0.5 - v.spec.groundClearance);
     this.shadow.update(this.root.position.x, groundY + 0.02, this.root.position.z, groundY, v.yaw);
@@ -157,20 +160,25 @@ export class VehicleModel {
     const steerNode = template.getObjectByName('steer');
     const frontWheelNode = template.getObjectByName('wheel_front');
     const rearWheelNode = template.getObjectByName('wheel_rear');
+    const wheelNodes4 = (['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'] as const)
+      .map((name) => ({ name, node: template.getObjectByName(name), isFront: name.startsWith('wheel_f') }))
+      .filter((w): w is { name: 'wheel_fl' | 'wheel_fr' | 'wheel_rl' | 'wheel_rr'; node: THREE.Object3D; isFront: boolean } => !!w.node);
+    const sirenNode = template.getObjectByName('siren');
 
-    // 1. Carrocería fija (todo lo que no está dentro de `steer` ni `wheel_rear`).
-    const bodyGeos = collectColoredGeos(
-      template,
-      this.vehicle.color,
-      new Set([steerNode, rearWheelNode].filter((n): n is THREE.Object3D => !!n)),
-    );
+    const excluded = new Set<THREE.Object3D>();
+    for (const n of [steerNode, rearWheelNode, sirenNode, ...wheelNodes4.map((w) => w.node)]) {
+      if (n) excluded.add(n);
+    }
+
+    // 1. Carrocería fija (todo lo que no está dentro de dirección, ruedas ni sirena).
+    const bodyGeos = collectColoredGeos(template, this.vehicle.color, excluded);
     if (bodyGeos.length > 0) {
       const bodyMesh = mergedMesh(bodyGeos);
       bodyMesh.add(makeOutlineMesh(bodyMesh.geometry, outline));
       modelRoot.add(bodyMesh);
     }
 
-    // 2. Conjunto de dirección (`steer`: escudo/carenado/horquilla/manubrio/faro) + rueda delantera.
+    // 2. Motos (2 ruedas): conjunto de dirección (`steer`) + rueda delantera + rueda trasera.
     if (steerNode) {
       const steerGroup = new THREE.Group();
       steerGroup.position.copy(steerNode.position);
@@ -205,7 +213,6 @@ export class VehicleModel {
       this.frontPivots.push(steerGroup);
     }
 
-    // 3. Rueda trasera.
     if (rearWheelNode) {
       const wrGeos = collectColoredGeos(rearWheelNode, this.vehicle.color, new Set(), true);
       if (wrGeos.length > 0) {
@@ -215,6 +222,40 @@ export class VehicleModel {
         wrMesh.add(makeOutlineMesh(wrMesh.geometry, outline));
         modelRoot.add(wrMesh);
         this.wheelMeshes.push(wrMesh);
+      }
+    }
+
+    // 3. Autos (4 ruedas): las 2 delanteras giran en su pivote y las 4 ruedan con `wheelSpin`.
+    for (const { node, isFront } of wheelNodes4) {
+      const wGeos = collectColoredGeos(node, this.vehicle.color, new Set(), true);
+      if (wGeos.length === 0) continue;
+      const wMesh = mergedMesh(wGeos);
+      wMesh.castShadow = false;
+      if (isFront) {
+        const pivot = new THREE.Group();
+        pivot.position.copy(node.position);
+        pivot.add(wMesh);
+        modelRoot.add(pivot);
+        this.frontPivots.push(pivot);
+      } else {
+        wMesh.position.copy(node.position);
+        modelRoot.add(wMesh);
+      }
+      this.wheelMeshes.push(wMesh);
+    }
+
+    // 4. Sirena giratoria de la patrulla (material brillante sin sombreado).
+    if (sirenNode) {
+      const sGeos = collectColoredGeos(sirenNode, this.vehicle.color, new Set(), true);
+      if (sGeos.length > 0) {
+        const merged = mergeGeometries(sGeos, false);
+        for (const g of sGeos) g.dispose();
+        if (merged) {
+          this.siren = new THREE.Mesh(merged, sirenMaterial());
+          this.siren.position.copy(sirenNode.position);
+          this.siren.add(makeOutlineMesh(merged, outline));
+          modelRoot.add(this.siren);
+        }
       }
     }
 
@@ -247,6 +288,21 @@ export class VehicleModel {
         PALETTE.trim,
       ),
     );
+
+    if (this.vehicle.spawn.police) {
+      // Patrulla (H7): franja azul a los costados y barrita de luces rosa/celeste en el techo.
+      parts.push(colored(new THREE.BoxGeometry(s.width + 0.02, 0.16, s.length * 0.7).translate(0, 0.02, 0), POLICE_STRIPE));
+      const bar = mergeGeometries([
+        colored(new THREE.BoxGeometry(0.62, 0.06, 0.2), PALETTE.trim),
+        colored(new THREE.SphereGeometry(0.1, 10, 8).scale(1.4, 0.9, 1).translate(-0.2, 0.08, 0), SIREN_PINK),
+        colored(new THREE.SphereGeometry(0.1, 10, 8).scale(1.4, 0.9, 1).translate(0.2, 0.08, 0), SIREN_BLUE),
+      ], false);
+      if (bar) {
+        this.siren = new THREE.Mesh(bar, sirenMaterial());
+        this.siren.position.set(0, cabinY + cabinH * 0.45 + 0.09, cabinZ);
+        this.root.add(this.siren);
+      }
+    }
 
     // Paragolpes delantero y trasero.
     parts.push(
@@ -402,6 +458,17 @@ function collectColoredGeos(
   walk(root, false);
   return out;
 }
+
+const POLICE_STRIPE = '#6f8fcf';
+const SIREN_PINK = '#ff9ec8';
+const SIREN_BLUE = '#8fd3ff';
+let sirenMat: THREE.MeshBasicMaterial | null = null;
+/** Material sin sombreado (las luces brillan) compartido por todas las sirenas. */
+function sirenMaterial(): THREE.MeshBasicMaterial {
+  sirenMat ??= new THREE.MeshBasicMaterial({ vertexColors: true });
+  return sirenMat;
+}
+
 function buildWheelGeometry(radius: number, width: number): THREE.BufferGeometry {
   const tireGeo = new THREE.CylinderGeometry(radius, radius, width, 14);
   tireGeo.rotateZ(Math.PI / 2);

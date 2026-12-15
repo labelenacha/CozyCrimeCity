@@ -148,3 +148,15 @@ describe('layoutCity', () => {
     expect(other.instances).not.toEqual(layout.instances);
   });
 });
+
+describe('comisaría (H7)', () => {
+  it('la reaparición queda en la vereda frente a la puerta de la casa (5, 0)', () => {
+    const layout = layoutCity(parseMap(BARRIO_1));
+    const house = cellCenter(layout.grid, 5, 0);
+    // La casa da a la calle de la columna 6 (este): vereda a 3,4 m del centro.
+    expect(layout.station.x).toBeCloseTo(house.x + 3.4);
+    expect(layout.station.z).toBeCloseTo(house.z);
+    expect(layout.station.y).toBeCloseTo(0.15);
+    expect(layout.station.yaw).toBeCloseTo(Math.PI / 2);
+  });
+});

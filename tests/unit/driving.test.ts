@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BARRIO_1_VEHICLES, MOTORCYCLE_KINDS, VEHICLES } from '../../src/data/vehicles';
+import { BARRIO_1_VEHICLES, CAR_KINDS, MOTORCYCLE_KINDS, VEHICLES } from '../../src/data/vehicles';
 import {
   buildDriveInput,
   computeDriveCommand,
@@ -10,8 +10,8 @@ import {
 } from '../../src/systems/driving';
 
 describe('catálogo de vehículos (datos)', () => {
-  it('define auto compacto y los 3 diseños de moto con parámetros físicos válidos', () => {
-    for (const kind of ['compact', ...MOTORCYCLE_KINDS] as const) {
+  it('define los 5 autos (incluyendo patrulla) y los 3 diseños de moto con parámetros físicos válidos', () => {
+    for (const kind of [...CAR_KINDS, 'police', ...MOTORCYCLE_KINDS] as const) {
       const spec = VEHICLES[kind];
       expect(spec.mass).toBeGreaterThan(0);
       expect(spec.maxSpeed).toBeGreaterThan(spec.maxReverseSpeed);
@@ -20,13 +20,16 @@ describe('catálogo de vehículos (datos)', () => {
       expect(spec.grip).toBeGreaterThan(spec.driftGrip);
       expect(spec.seats).toBeGreaterThanOrEqual(1);
       expect(spec.colors.length).toBeGreaterThan(0);
+      expect(spec.model).toBeTruthy();
     }
     for (const moto of MOTORCYCLE_KINDS) {
       expect(VEHICLES.compact.mass).toBeGreaterThan(VEHICLES[moto].mass);
       expect(VEHICLES[moto].seats).toBe(1);
-      expect(VEHICLES[moto].model).toBeTruthy();
     }
     expect(VEHICLES.compact.seats).toBe(2);
+    expect(VEHICLES.car_van.seats).toBe(4);
+    expect(VEHICLES.police.maxSpeed).toBeGreaterThan(VEHICLES.compact.maxSpeed);
+    expect(VEHICLES.car_convertible.maxSpeed).toBeGreaterThan(VEHICLES.compact.maxSpeed);
     expect(VEHICLES.moto_sport.maxSpeed).toBeGreaterThan(VEHICLES.scooter.maxSpeed);
     expect(VEHICLES.moto_cruiser.mass).toBeGreaterThan(VEHICLES.scooter.mass);
   });

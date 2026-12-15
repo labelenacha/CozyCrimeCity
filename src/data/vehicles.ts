@@ -1,5 +1,17 @@
-/** Tipos de vehículos (H3 + 3 diseños de motos). */
-export type VehicleKind = 'compact' | 'scooter' | 'moto_sport' | 'moto_cruiser';
+/** Tipos de vehículos (autos + patrulla + 3 motos). */
+export type VehicleKind =
+  | 'compact'
+  | 'car_van'
+  | 'car_pickup'
+  | 'car_convertible'
+  | 'police'
+  | 'scooter'
+  | 'moto_sport'
+  | 'moto_cruiser';
+
+/** Los 4 autos civiles que circulan en el tráfico. */
+export const CAR_KINDS = ['compact', 'car_van', 'car_pickup', 'car_convertible'] as const;
+export type CarKind = (typeof CAR_KINDS)[number];
 
 /** Los 3 diseños de moto disponibles en el juego. */
 export const MOTORCYCLE_KINDS = ['scooter', 'moto_sport', 'moto_cruiser'] as const;
@@ -79,9 +91,134 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     suspensionCompression: 4.2,
     suspensionRelaxation: 4.8,
     seats: 2,
-    seatOffset: { x: 0, y: 0.56, z: -0.05 },
+    seatOffset: { x: 0, y: 0.30, z: -0.05 },
     exitOffset: { x: 1.45, y: 0.15, z: 0 },
     colors: ['#f2a699', '#9fd4bd', '#a9d6e5', '#f7d58b', '#cbb7e8'],
+    model: 'models/vehicles/car_compact.glb',
+  },
+  car_van: {
+    kind: 'car_van',
+    name: 'Camioneta Cozy',
+    width: 1.62,
+    height: 0.92,
+    length: 3.15,
+    groundClearance: 0.24,
+    wheelRadius: 0.29,
+    wheelWidth: 0.22,
+    trackHalfWidth: 0.76,
+    frontAxleZ: 0.96,
+    rearAxleZ: -0.96,
+    mass: 850,
+    maxSpeed: 12.2,
+    maxReverseSpeed: 4.8,
+    engineForce: 6400,
+    brakeForce: 82,
+    maxSteerRad: 0.54,
+    grip: 4.6,
+    driftGrip: 1.8,
+    restitution: 0.32,
+    suspensionRestLength: 0.26,
+    suspensionStiffness: 46,
+    suspensionCompression: 4.5,
+    suspensionRelaxation: 5.0,
+    seats: 4,
+    seatOffset: { x: 0, y: 0.42, z: 0.55 },
+    exitOffset: { x: 1.5, y: 0.15, z: 0 },
+    colors: ['#9fd4bd', '#f7d58b', '#a9d6e5', '#f2a699'],
+    model: 'models/vehicles/car_van.glb',
+  },
+  car_pickup: {
+    kind: 'car_pickup',
+    name: 'Camioneta Pickup',
+    width: 1.6,
+    height: 0.8,
+    length: 3.1,
+    groundClearance: 0.26,
+    wheelRadius: 0.3,
+    wheelWidth: 0.22,
+    trackHalfWidth: 0.76,
+    frontAxleZ: 0.94,
+    rearAxleZ: -0.92,
+    mass: 800,
+    maxSpeed: 13.5,
+    maxReverseSpeed: 5.0,
+    engineForce: 6600,
+    brakeForce: 80,
+    maxSteerRad: 0.56,
+    grip: 4.7,
+    driftGrip: 1.6,
+    restitution: 0.34,
+    suspensionRestLength: 0.28,
+    suspensionStiffness: 44,
+    suspensionCompression: 4.4,
+    suspensionRelaxation: 4.9,
+    seats: 2,
+    seatOffset: { x: 0, y: 0.36, z: 0.15 },
+    exitOffset: { x: 1.5, y: 0.15, z: 0 },
+    colors: ['#e8a088', '#a7cfa8', '#9bc7d8', '#f5d896'],
+    model: 'models/vehicles/car_pickup.glb',
+  },
+  car_convertible: {
+    kind: 'car_convertible',
+    name: 'Descapotable',
+    width: 1.56,
+    height: 0.62,
+    length: 2.9,
+    groundClearance: 0.22,
+    wheelRadius: 0.27,
+    wheelWidth: 0.21,
+    trackHalfWidth: 0.74,
+    frontAxleZ: 0.88,
+    rearAxleZ: -0.88,
+    mass: 600,
+    maxSpeed: 16.5,
+    maxReverseSpeed: 6.0,
+    engineForce: 6200,
+    brakeForce: 82,
+    maxSteerRad: 0.62,
+    grip: 5.0,
+    driftGrip: 1.35,
+    restitution: 0.35,
+    suspensionRestLength: 0.24,
+    suspensionStiffness: 44,
+    suspensionCompression: 4.3,
+    suspensionRelaxation: 4.8,
+    seats: 2,
+    seatOffset: { x: -0.25, y: 0.42, z: -0.15 },
+    exitOffset: { x: 1.45, y: 0.15, z: 0 },
+    colors: ['#f4a8be', '#f29482', '#cbb7e8', '#ffe08a'],
+    model: 'models/vehicles/car_convertible.glb',
+  },
+  police: {
+    kind: 'police',
+    name: 'Patrulla',
+    width: 1.58,
+    height: 0.76,
+    length: 3.0,
+    groundClearance: 0.24,
+    wheelRadius: 0.28,
+    wheelWidth: 0.21,
+    trackHalfWidth: 0.75,
+    frontAxleZ: 0.9,
+    rearAxleZ: -0.9,
+    mass: 720,
+    maxSpeed: 16.0,
+    maxReverseSpeed: 6.0,
+    engineForce: 6800,
+    brakeForce: 85,
+    maxSteerRad: 0.6,
+    grip: 5.0,
+    driftGrip: 1.5,
+    restitution: 0.35,
+    suspensionRestLength: 0.26,
+    suspensionStiffness: 45,
+    suspensionCompression: 4.4,
+    suspensionRelaxation: 4.9,
+    seats: 2,
+    seatOffset: { x: 0, y: 0.32, z: -0.05 },
+    exitOffset: { x: 1.48, y: 0.15, z: 0 },
+    colors: ['#fff6ea'],
+    model: 'models/vehicles/car_police.glb',
   },
   scooter: {
     kind: 'scooter',
@@ -192,6 +329,8 @@ export interface VehicleSpawnDef {
   readonly hasDriver: boolean;
   /** Color pastel del animalito conductor si `hasDriver` es true. */
   readonly driverColor?: string;
+  /** Patrulla de la policía (H7): colores de policía y barrita de luces. */
+  readonly police?: boolean;
 }
 
 /**

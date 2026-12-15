@@ -27,7 +27,11 @@ import { stepAttack, stunPlayer } from './systems/combat';
 import { buildDriveInput, createEjectedDriver, findNearestVehicle, stepEjectedDriver } from './systems/driving';
 import type { Incident } from './systems/incidents';
 import { createPickups, stepPickups } from './systems/pickups';
-import { createArsenal, giveWeapon, stepArsenal } from './systems/weapons';
+import { createArsenal, fineArsenal, giveWeapon, stepArsenal } from './systems/weapons';
+import { searching } from './systems/wanted';
+import { POLICE } from './data/wanted';
+import { buildStationSign } from './render/station-sign';
+import { WantedHud } from './ui/wanted-hud';
 import { DebugPanel } from './ui/debug-panel';
 import { TouchControls } from './ui/touch-controls';
 import { WeaponHud } from './ui/weapon-hud';
@@ -112,6 +116,18 @@ declare global {
       /** Fuerza el punto de mira (en el suelo) hasta `aimAt(null)`. */
       aimAt(x: number | null, z?: number): void;
       giveWeapon(id: WeaponId): void;
+      /** Búsqueda (H7): nivel, puntos, si la policía lo ve, si está escondido y segundos sin ser visto. */
+      wanted(): { level: number; points: number; seen: boolean; hidden: boolean; unseen: number; searching: boolean };
+      police(): {
+        officers: Array<{ id: string; x: number; z: number; reaction: string; chasing: boolean }>;
+        cars: Array<{ id: string; x: number; z: number; speed: number }>;
+        lastSeen: { x: number; z: number } | null;
+      };
+      setWanted(level: number): void;
+      /** Veces que la policía atrapó al gatito. */
+      caught(): number;
+      /** Vereda frente a la comisaría. */
+      station(): { x: number; y: number; z: number; yaw: number };
     };
   }
 }
@@ -186,7 +202,7 @@ async function boot(): Promise<void> {
 
   // Ciudad viva (H4): tráfico, peatones, spawner y bus de incidentes.
   const life = new CityLife(layout, nav, mulberry32(grid.seed * 7919 + 17), vehicles, createVehicle);
-  const pedRenderer = new PedestrianRenderer(POPULATION.pedestrians + 8);
+  const pedRenderer = new PedestrianRenderer(POPULATION.pedestrians + 24);
   stage.scene.add(pedRenderer.root);
   let activeVehicle: Vehicle | null = null;
   let punches = 0;
@@ -208,6 +224,11 @@ async function boot(): Promise<void> {
   stage.scene.add(weaponRenderer.root);
   const weaponModels = { bubble: createWeaponModel('bubble'), confetti: createWeaponModel('confetti') };
   const weaponHud = new WeaponHud();
+  // Búsqueda y policía (H7): donitas, cartel de atrapado y letrero de la comisaría.
+  const wantedHud = new WantedHud();
+  stage.scene.add(buildStationSign(layout.station));
+  /** Segundos que le quedan al gatito atrapado antes de ir a la comisaría (0 = libre). */
+  let caughtTimer = 0;
   /** Altura del suelo bajo cada cajita (fija: se calcula una vez). */
   const boxGround = new Map<string, number>();
   /** Punto del suelo (a la altura `y`) bajo el mouse, o `null`. */
@@ -257,6 +278,36 @@ async function boot(): Promise<void> {
     effects.stars(inc.x, player.current.y + 0.7, inc.z, 6);
   });
   const ejectedDrivers: EjectedDriverVisual[] = [];
+  // Policía (H7): "¡alto!" al bajar de la patrulla y al atrapar.
+  life.incidents.on('police_deployed', (inc) => effects.word('alto', inc.x, 1.5, inc.z));
+  life.incidents.on('player_caught', () => {
+    if (caughtTimer > 0) return;
+    caughtTimer = POLICE.caughtFreeze;
+    const c = player.current;
+    effects.word('alto', c.x, c.y + 1.5, c.z);
+    effects.stars(c.x, c.y + 0.9, c.z, 5);
+    if (!activeVehicle) stunPlayer(player.stun, 0, 0, 0, POLICE.caughtFreeze);
+  });
+  /** Tras el "¡alto!": *puff*, a la comisaría, sin policías y con la multa. */
+  const finishCaught = (): void => {
+    const c = player.current;
+    effects.puff(c.x, c.y, c.z);
+    if (activeVehicle) {
+      activeVehicle.occupiedBy = 'none';
+      activeVehicle = null;
+      player.setDriving(false);
+      rig.setTargetViewHeight(FOOT_VIEW_HEIGHT);
+      touch.setMode('foot');
+    }
+    const st = layout.station;
+    player.teleport({ x: st.x, y: st.y, z: st.z });
+    player.face(st.yaw);
+    effects.puff(st.x, st.y, st.z);
+    life.resetPolice();
+    const lost = fineArsenal(arsenal).map((id) => WEAPONS[id].name);
+    const fine = lost.length > 0 ? `${lost.join(', ')} y la munición extra` : 'la munición extra';
+    wantedHud.banner(`¡Atrapado!\nMulta: ${fine}`, POLICE.bannerTime);
+  };
 
   const touch = new TouchControls(input);
   const coarse = matchMedia('(pointer: coarse)').matches;
@@ -339,9 +390,11 @@ async function boot(): Promise<void> {
   const loop = new GameLoop({
     update(dt) {
       world.timestep = dt;
-      const interactPressed = input.consumePressed('interact');
+      // Atrapado (H7): quieto hasta el *puff* que lo lleva a la comisaría.
+      const frozen = caughtTimer > 0;
+      const interactPressed = input.consumePressed('interact') && !frozen;
       // Manejando no se pega: el toque se consume igual para que no quede guardado.
-      const attackPressed = input.consumePressed('attack') && !activeVehicle && !player.isStunned;
+      const attackPressed = input.consumePressed('attack') && !activeVehicle && !player.isStunned && !frozen;
       const combo = stepAttack(player.attack, attackPressed, dt);
       if (combo) {
         punches++;
@@ -349,7 +402,7 @@ async function boot(): Promise<void> {
       }
 
       // Armas (H6): manejando o mareado no se dispara (el toque se consume igual).
-      const canShoot = !activeVehicle && !player.isStunned;
+      const canShoot = !activeVehicle && !player.isStunned && !frozen;
       const shootPressed = input.consumePressed('shoot');
       const shot = stepArsenal(
         arsenal,
@@ -435,12 +488,9 @@ async function boot(): Promise<void> {
           updateVehicles(dt, null, null);
         } else {
           const frame = input.read();
-          const driveInput = buildDriveInput(
-            frame.move,
-            input.isHeld('accelerate'),
-            input.isHeld('brake'),
-            input.isHeld('jump'),
-          );
+          const driveInput = frozen
+            ? buildDriveInput({ x: 0, y: 0 }, false, true, true)
+            : buildDriveInput(frame.move, input.isHeld('accelerate'), input.isHeld('brake'), input.isHeld('jump'));
           updateVehicles(dt, activeVehicle, driveInput);
         }
       }
@@ -476,6 +526,14 @@ async function boot(): Promise<void> {
         }
       }
 
+      if (frozen) {
+        caughtTimer -= dt;
+        if (caughtTimer <= 0) {
+          caughtTimer = 0;
+          finishCaught();
+        }
+      }
+
       steps++;
     },
     render(alpha, frameSeconds) {
@@ -498,6 +556,8 @@ async function boot(): Promise<void> {
         frameSeconds,
       );
       weaponHud.update(arsenal);
+      wantedHud.update(life.wanted.level, searching(life.wanted));
+      wantedHud.tick(frameSeconds);
       cat.hold(activeVehicle ? null : weaponModels[arsenal.current]);
 
       const { previous: a, current: b } = player;
@@ -653,8 +713,29 @@ async function boot(): Promise<void> {
       forcedAim = x === null ? null : { x, z: z ?? 0 };
     },
     giveWeapon: (id) => giveWeapon(arsenal, id),
+    wanted: () => ({
+      level: life.wanted.level,
+      points: life.wanted.points,
+      seen: life.policeSees,
+      hidden: life.playerHidden,
+      unseen: life.wanted.unseen,
+      searching: searching(life.wanted),
+    }),
+    police: () => ({
+      officers: life.police.officers().map((p) => ({ id: p.id, x: p.x, z: p.z, reaction: p.reaction, chasing: p.plan === 'chase' })),
+      cars: [...life.police.cars].flatMap((id) => {
+        const car = life.traffic.cars.get(id);
+        if (!car) return [];
+        const pose = life.traffic.pose(car);
+        return [{ id, x: pose.x, z: pose.z, speed: car.speed }];
+      }),
+      lastSeen: life.police.lastSeen ? { ...life.police.lastSeen } : null,
+    }),
+    setWanted: (level) => life.setWanted(level),
+    caught: () => life.caughtCount,
+    station: () => ({ ...layout.station }),
     placePedestrian: (x, z) => {
-      const p = life.peds.peds.find((o) => o.reaction === 'none' && o.activity !== 'sit');
+      const p = life.peds.peds.find((o) => o.role === 'civilian' && o.reaction === 'none' && o.activity !== 'sit');
       if (!p) return null;
       Object.assign(p, { x, z, path: [], finalTarget: null, activity: 'idle', timer: 5, crossing: false });
       return p.id;
