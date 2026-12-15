@@ -372,10 +372,11 @@ export class PedestrianSystem {
   /* ---------- Reacciones ---------- */
 
   private react(p: Pedestrian, ctx: PedContext): void {
-    // Atropello: un vehículo rápido cuya carrocería lo toca.
+    // Atropello: un vehículo rápido cuya carrocería lo toca. El tráfico ya frena por su cuenta:
+    // solo atropellan los vehículos que maneja alguien (el gatito).
     if (!GROUNDED_KO.has(p.reaction)) {
       for (const v of ctx.vehicles) {
-        if (v.speed <= RUN_OVER.minSpeed) continue;
+        if (v.ai || v.speed <= RUN_OVER.minSpeed) continue;
         const dx = v.vx / v.speed;
         const dz = v.vz / v.speed;
         const rx = p.x - v.x;
@@ -402,8 +403,18 @@ export class PedestrianSystem {
       const along = rx * dx + rz * dz;
       const lateral = rx * dz - rz * dx;
       if (along > 0 && along < v.speed * 1.4 + 2 && Math.abs(lateral) < 1.6) {
-        this.scare(p, v.x, v.z, { lateral, dx, dz });
-        ctx.emit({ type: 'near_miss', x: p.x, z: p.z, time: ctx.time, actor: v.id, target: p.id });
+        if (this.rng() < p.personality.dodgeChance) {
+          this.scare(p, v.x, v.z, { lateral, dx, dz });
+          ctx.emit({ type: 'near_miss', x: p.x, z: p.z, time: ctx.time, actor: v.id, target: p.id });
+        } else {
+          // Se congela del susto: si el auto no frena, se lo lleva puesto (H5).
+          if (p.activity === 'sit') this.standUp(p);
+          p.scareCooldown = 3;
+          p.reaction = 'scared';
+          p.reactTimer = SCARED_TIME;
+          p.lookX = v.x;
+          p.lookZ = v.z;
+        }
         ctx.emit({ type: 'npc_scared', x: p.x, z: p.z, time: ctx.time, actor: v.id, target: p.id });
         return;
       }

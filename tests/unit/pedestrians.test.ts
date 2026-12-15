@@ -89,6 +89,7 @@ describe('PedestrianSystem', () => {
 
   it('salta a un lado si un auto se le viene encima y avisa con un incidente', () => {
     const { sys, ped } = solo();
+    Object.assign(ped, { personality: { ...ped.personality, dodgeChance: 1 } });
     const events: Incident[] = [];
     const car = { id: 'car', x: ped.x - 5, z: ped.z + 0.3, vx: 8, vz: 0, speed: 8, ai: false };
     const far = { x: ped.x, z: ped.z + 10, onFoot: true, speed: 0 };
@@ -243,6 +244,29 @@ describe('Travesuras (H5)', () => {
     expect(ped.reaction).toBe('knocked');
     expect(ped.y).toBeCloseTo(GROUND, 5);
     expect(ped.z).toBeGreaterThan(car.z + 2);
+  });
+
+  it('si se congela del susto en vez de esquivar, el auto se lo lleva', () => {
+    const { sys, ped } = solo();
+    Object.assign(ped, { personality: { ...ped.personality, dodgeChance: 0 } });
+    const events: Incident[] = [];
+    const player = { x: ped.x, z: ped.z + 20, onFoot: false, speed: 0 };
+    const car = { id: 'car', x: ped.x, z: ped.z - 6, vx: 0, vz: 8, speed: 8, ai: false, halfLength: 1.1, halfWidth: 0.6 };
+    for (let t = 0; t < 60 && ped.reaction !== 'airborne'; t++) {
+      car.z += car.vz * DT;
+      sys.step(DT, ctx({ vehicles: [car], player }, events));
+    }
+    expect(events.map((e) => e.type)).toContain('npc_scared');
+    expect(ped.reaction).toBe('airborne');
+  });
+
+  it('el tráfico (que frena solo) no atropella', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const car = { id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: 8, speed: 8, ai: true, halfLength: 1.1, halfWidth: 0.6 };
+    sys.step(DT, ctx({ vehicles: [car], player: away(ped) }, events));
+    expect(events.filter((e) => e.type === 'npc_run_over')).toHaveLength(0);
+    expect(ped.reaction).not.toBe('airborne');
   });
 
   it('a 2 m/s no hay atropello', () => {
