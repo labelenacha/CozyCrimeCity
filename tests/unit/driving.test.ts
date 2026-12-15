@@ -30,6 +30,12 @@ describe('catálogo de vehículos (datos)', () => {
     expect(VEHICLES.car_van.seats).toBe(4);
     expect(VEHICLES.police.maxSpeed).toBeGreaterThan(VEHICLES.compact.maxSpeed);
     expect(VEHICLES.car_convertible.maxSpeed).toBeGreaterThan(VEHICLES.compact.maxSpeed);
+    expect(VEHICLES.compact.hasRoof).toBe(true);
+    expect(VEHICLES.car_van.hasRoof).toBe(true);
+    expect(VEHICLES.car_pickup.hasRoof).toBe(true);
+    expect(VEHICLES.police.hasRoof).toBe(true);
+    expect(VEHICLES.car_convertible.hasRoof).toBe(false);
+    for (const moto of MOTORCYCLE_KINDS) expect(VEHICLES[moto].hasRoof).toBe(false);
     expect(VEHICLES.moto_sport.maxSpeed).toBeGreaterThan(VEHICLES.scooter.maxSpeed);
     expect(VEHICLES.moto_cruiser.mass).toBeGreaterThan(VEHICLES.scooter.mass);
   });

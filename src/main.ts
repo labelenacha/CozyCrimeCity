@@ -568,13 +568,15 @@ async function boot(): Promise<void> {
       cat.root.scale.setScalar(1);
       cat.root.rotation.z = 0;
       if (activeVehicle) {
-        // El gatito se sienta visiblemente en el asiento del vehículo.
+        // Si el vehículo tiene techo cerrado, ocultamos al gatito dentro de la cabina.
+        cat.root.visible = !activeVehicle.spec.hasRoof;
         cat.root.position.copy(renderPos);
         cat.root.rotation.y = facing;
         cat.animate('idle', 0, frameSeconds, PLAYER_LOCOMOTION.walkSpeed, PLAYER_LOCOMOTION.runSpeed);
         shadow.mesh.visible = false;
         focus.set(renderPos.x, renderPos.y + 0.4, renderPos.z);
       } else {
+        cat.root.visible = true;
         cat.root.position.copy(renderPos);
         cat.root.rotation.y = facing;
         // Golpe (greybox hasta el clip `punch`): estocada corta al frente con un aplastadito.

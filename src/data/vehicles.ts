@@ -56,6 +56,8 @@ export interface VehicleSpec {
   readonly suspensionRelaxation: number;
   /** Asientos y puntos de interacción en coordenadas locales (+Z = frente). */
   readonly seats: number;
+  /** Si tiene techo cerrado: el conductor (jugador o NPC) se oculta dentro de la cabina. */
+  readonly hasRoof: boolean;
   readonly seatOffset: Vec3Like;
   readonly exitOffset: Vec3Like;
   /** Paleta pastel posible para las instancias del vehículo. */
@@ -91,6 +93,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     suspensionCompression: 4.2,
     suspensionRelaxation: 4.8,
     seats: 2,
+    hasRoof: true,
     seatOffset: { x: 0, y: 0.30, z: -0.05 },
     exitOffset: { x: 1.45, y: 0.15, z: 0 },
     colors: ['#f2a699', '#9fd4bd', '#a9d6e5', '#f7d58b', '#cbb7e8'],
@@ -122,6 +125,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     suspensionCompression: 4.5,
     suspensionRelaxation: 5.0,
     seats: 4,
+    hasRoof: true,
     seatOffset: { x: 0, y: 0.42, z: 0.55 },
     exitOffset: { x: 1.5, y: 0.15, z: 0 },
     colors: ['#9fd4bd', '#f7d58b', '#a9d6e5', '#f2a699'],
@@ -153,6 +157,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     suspensionCompression: 4.4,
     suspensionRelaxation: 4.9,
     seats: 2,
+    hasRoof: true,
     seatOffset: { x: 0, y: 0.36, z: 0.15 },
     exitOffset: { x: 1.5, y: 0.15, z: 0 },
     colors: ['#e8a088', '#a7cfa8', '#9bc7d8', '#f5d896'],
@@ -184,6 +189,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     suspensionCompression: 4.3,
     suspensionRelaxation: 4.8,
     seats: 2,
+    hasRoof: false,
     seatOffset: { x: -0.25, y: 0.42, z: -0.15 },
     exitOffset: { x: 1.45, y: 0.15, z: 0 },
     colors: ['#f4a8be', '#f29482', '#cbb7e8', '#ffe08a'],
@@ -215,6 +221,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     suspensionCompression: 4.4,
     suspensionRelaxation: 4.9,
     seats: 2,
+    hasRoof: true,
     seatOffset: { x: 0, y: 0.32, z: -0.05 },
     exitOffset: { x: 1.48, y: 0.15, z: 0 },
     colors: ['#fff6ea'],
@@ -247,6 +254,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     suspensionCompression: 4.0,
     suspensionRelaxation: 4.5,
     seats: 1,
+    hasRoof: false,
     seatOffset: { x: 0, y: 0.44, z: -0.20 },
     exitOffset: { x: 1.05, y: 0.15, z: 0 },
     colors: ['#ffe08a', '#f4b0c7', '#9bd3c8', '#b8d8f0'],
@@ -278,6 +286,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     suspensionCompression: 4.2,
     suspensionRelaxation: 4.8,
     seats: 1,
+    hasRoof: false,
     seatOffset: { x: 0, y: 0.42, z: -0.20 },
     exitOffset: { x: 1.08, y: 0.15, z: 0 },
     colors: ['#f29482', '#8fd6b8', '#c6b0e8', '#8ecae6'],
@@ -309,6 +318,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     suspensionCompression: 4.0,
     suspensionRelaxation: 4.6,
     seats: 1,
+    hasRoof: false,
     seatOffset: { x: 0, y: 0.38, z: -0.22 },
     exitOffset: { x: 1.15, y: 0.15, z: 0 },
     colors: ['#9bc7d8', '#e5987e', '#a7cfa8', '#f5dca0'],
