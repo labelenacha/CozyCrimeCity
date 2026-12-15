@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { KO } from '../data/combat';
 import type { EarShape } from '../data/npcs';
 import { HOP_TIME, type PedAnim, type Pedestrian, type PedestrianSystem } from '../systems/pedestrians';
 import { blobTexture } from './blob-shadow';
@@ -6,6 +7,9 @@ import { toonGradient, toonMaterial } from './materials';
 import { PALETTE } from './palette';
 
 const EYE_COLOR = '#4e4441';
+const BIRD_COLOR = '#ffe29a';
+/** Pajaritos que giran sobre la cabeza de un peatón mareado o K.O. */
+const BIRDS = 3;
 
 /**
  * Dibuja a todos los peatones con una `InstancedMesh` por parte del cuerpo (cuerpo, cabeza,
@@ -37,6 +41,7 @@ export class PedestrianRenderer {
     this.add('ear_pointy', new THREE.ConeGeometry(0.075, 0.17, 8).translate(0, 0.07, 0), white, 2);
     this.add('arms', limb, white, 2);
     this.add('legs', limb, white, 2);
+    this.add('birds', new THREE.SphereGeometry(0.05, 8, 6).scale(1, 0.8, 1.3), toonMaterial(BIRD_COLOR), BIRDS);
 
     const shadowMat = new THREE.MeshBasicMaterial({
       map: blobTexture(),
@@ -97,6 +102,11 @@ export class PedestrianRenderer {
     let legR = 0;
     let headTilt = 0;
     let jitter = 0;
+    /** Giro lateral del cuerpo (Z) y alto extra para no hundirse al estar acostado. */
+    let roll = 0;
+    let lift = 0;
+    let scale = 1;
+    let birds = false;
 
     switch (anim) {
       case 'walk':
@@ -143,13 +153,53 @@ export class PedestrianRenderer {
         armSideL = -0.5;
         armSideR = 0.5;
         break;
+      case 'dizzy':
+        roll = Math.sin(t * 6) * 0.16;
+        headTilt = Math.sin(t * 6 + 1) * 0.2;
+        armSideL = -0.6 + Math.sin(t * 6) * 0.2;
+        armSideR = 0.6 + Math.sin(t * 6) * 0.2;
+        birds = true;
+        break;
+      case 'knocked':
+        // Acostado boca arriba, brazos y piernas abiertos: tierno, nunca inmóvil del todo.
+        lean = -Math.PI / 2;
+        lift = 0.2;
+        armSideL = -1.3;
+        armSideR = 1.3;
+        legL = 0.25 + Math.sin(t * 4) * 0.08;
+        legR = 0.25 - Math.sin(t * 4) * 0.08;
+        birds = true;
+        if (p.reaction === 'poof') scale = Math.max(0.05, p.reactTimer / KO.poofTime);
+        break;
+      case 'airborne':
+        lean = t * 11;
+        armSideL = -2.3;
+        armSideR = 2.3;
+        legL = 0.6;
+        legR = -0.6;
+        break;
+      case 'getup': {
+        const k = 1 - Math.max(0, p.reactTimer) / KO.getupTime;
+        lean = -Math.PI / 2 * (1 - k);
+        lift = 0.2 * (1 - k);
+        armL = armR = -0.8 * (1 - k);
+        break;
+      }
       default:
         bob = Math.sin(t * 2.5) * 0.012 + 0.012;
     }
 
-    this.q.setFromEuler(this.e.set(lean, p.facing, 0, 'YXZ'));
-    this.v.set(p.x + jitter, p.y + bob, p.z);
-    this.s.setScalar(size);
+    if (p.reaction === 'shove') {
+      // Empujón con las dos manitos al frente.
+      armL = armR = -1.45;
+      armSideL = -0.05;
+      armSideR = 0.05;
+      lean = 0.15;
+    }
+
+    this.q.setFromEuler(this.e.set(lean, p.facing, roll, 'YXZ'));
+    this.v.set(p.x + jitter, p.y + bob + lift * size, p.z);
+    this.s.setScalar(size * scale);
     this.tmpRoot.compose(this.v, this.q, this.s);
 
     this.color.set(p.color);
@@ -171,14 +221,37 @@ export class PedestrianRenderer {
     this.put('legs', -0.1, 0.25, 0, legL, 0, 0, 1, 1, 1, true);
     this.put('legs', 0.1, 0.25, 0, legR, 0, 0, 1, 1, 1, true);
 
-    // Sombra en el suelo (no sigue el salto: se achica un poco).
+    if (birds) this.drawBirds(t, size * scale);
+
+    // Sombra en el suelo (no sigue el salto ni el vuelo: se achica un poco).
     const sh = this.parts.shadow!;
-    const k = 1 / (1 + bob * 2);
-    this.v.set(p.x, (p.activity === 'sit' ? p.y - 0.3 : p.y) + 0.02, p.z);
+    const airborne = p.reaction === 'airborne';
+    const height = airborne ? Math.max(0, p.y - p.groundY) : bob;
+    const k = (1 / (1 + height * 2)) * scale;
+    const groundY = airborne ? p.groundY : p.activity === 'sit' ? p.y - 0.3 : p.y;
+    this.v.set(p.x, groundY + 0.02, p.z);
     this.q.identity();
     this.s.set(0.62 * size * k, 1, 0.5 * size * k);
     this.tmpOut.compose(this.v, this.q, this.s);
     sh.setMatrixAt(this.counts.shadow!++, this.tmpOut);
+  }
+
+  /** Pajaritos girando en ronda sobre la cabeza (en el plano horizontal, aunque esté acostado). */
+  private drawBirds(t: number, size: number): void {
+    const mesh = this.parts.birds!;
+    // Cabeza en coordenadas del mundo.
+    this.v.set(0, 0.76, 0).applyMatrix4(this.tmpRoot);
+    const cx = this.v.x;
+    const cy = this.v.y + 0.3 * size;
+    const cz = this.v.z;
+    for (let i = 0; i < BIRDS; i++) {
+      const a = t * 4 + (i * Math.PI * 2) / BIRDS;
+      this.v.set(cx + Math.cos(a) * 0.26 * size, cy + Math.sin(t * 8 + i) * 0.03, cz + Math.sin(a) * 0.26 * size);
+      this.q.setFromEuler(this.e.set(0, -a, 0));
+      this.s.setScalar(size);
+      this.tmpOut.compose(this.v, this.q, this.s);
+      mesh.setMatrixAt(this.counts.birds!++, this.tmpOut);
+    }
   }
 
   /** Agrega una instancia de la parte con transformación local (relativa a la raíz del peatón). */

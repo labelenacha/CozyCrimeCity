@@ -82,6 +82,8 @@ export interface PersonalityDef {
   readonly windowChance: number;
   /** Ante un robo cercano: huye asustado (`flee`), se queda mirando (`look`) o lo ignora. */
   readonly onCrime: 'flee' | 'look' | 'ignore';
+  /** Probabilidad de saltar a un lado cuando un auto se le viene encima; si no, se congela del susto (H5). */
+  readonly dodgeChance: number;
 }
 
 export const PERSONALITIES: Record<PersonalityId, PersonalityDef> = {
@@ -95,6 +97,7 @@ export const PERSONALITIES: Record<PersonalityId, PersonalityDef> = {
     benchChance: 0.3,
     windowChance: 0.2,
     onCrime: 'flee',
+    dodgeChance: 0.7,
   },
   brave: {
     id: 'brave',
@@ -106,6 +109,7 @@ export const PERSONALITIES: Record<PersonalityId, PersonalityDef> = {
     benchChance: 0.2,
     windowChance: 0.2,
     onCrime: 'ignore',
+    dodgeChance: 0.4,
   },
   gossip: {
     id: 'gossip',
@@ -117,6 +121,7 @@ export const PERSONALITIES: Record<PersonalityId, PersonalityDef> = {
     benchChance: 0.25,
     windowChance: 0.35,
     onCrime: 'look',
+    dodgeChance: 0.5,
   },
 };
 

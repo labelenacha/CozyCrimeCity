@@ -3,6 +3,7 @@ import { GameLoop } from './core/game-loop';
 import { Input } from './core/input';
 import { wrapAngle } from './core/math';
 import { BARRIO_1 } from './data/maps/barrio-1';
+import { PLAYER_ATTACK, RETALIATE } from './data/combat';
 import { POPULATION } from './data/npcs';
 import { BARRIO_1_VEHICLES, type VehicleSpawnDef } from './data/vehicles';
 import { PLAYER_LOCOMOTION, PLAYER_MODEL_HEIGHT, PLAYER_MODEL_URL } from './data/player';
@@ -12,12 +13,14 @@ import { BlobShadow } from './render/blob-shadow';
 import { IsoCameraRig } from './render/camera-rig';
 import { CatModel } from './render/cat-model';
 import { CityRenderer } from './render/city-renderer';
+import { CozyEffects } from './render/effects';
 import { EjectedDriverVisual } from './render/ejected-driver';
 import { ModelLibrary } from './render/model-library';
 import { PedestrianRenderer } from './render/pedestrian-renderer';
 import { buildNavDebug } from './render/nav-debug';
 import { createRenderer, createStage } from './render/stage';
 import { VehicleModel } from './render/vehicle-model';
+import { stepAttack, stunPlayer } from './systems/combat';
 import { buildDriveInput, createEjectedDriver, findNearestVehicle, stepEjectedDriver } from './systems/driving';
 import type { Incident } from './systems/incidents';
 import { DebugPanel } from './ui/debug-panel';
@@ -63,7 +66,16 @@ declare global {
       ejectedDrivers(): Array<{ phase: string; x: number; z: number }>;
       cameraViewHeight(): number;
       /** Ciudad viva (H4). */
-      pedestrians(): Array<{ id: string; species: string; personality: string; x: number; z: number; anim: string }>;
+      pedestrians(): Array<{
+        id: string;
+        species: string;
+        personality: string;
+        x: number;
+        y: number;
+        z: number;
+        anim: string;
+        reaction: string;
+      }>;
       traffic(): Array<{
         id: string;
         x: number;
@@ -75,6 +87,13 @@ declare global {
         route: string[];
       }>;
       incidents(): Incident[];
+      /** Travesuras (H5): gira al gatito (atan2(dx, dz)). */
+      face(angle: number): void;
+      playerStunned(): boolean;
+      /** Golpes que dio el gatito (peguen o no). */
+      punches(): number;
+      /** Mueve a un peatón tranquilo a (x, z) (para probar atropellos); devuelve su id. */
+      placePedestrian(x: number, z: number): string | null;
     };
   }
 }
@@ -152,6 +171,31 @@ async function boot(): Promise<void> {
   const pedRenderer = new PedestrianRenderer(POPULATION.pedestrians + 8);
   stage.scene.add(pedRenderer.root);
   let activeVehicle: Vehicle | null = null;
+  let punches = 0;
+  // Efectos cozy de las travesuras (H5): escuchan el bus de incidentes.
+  const effects = new CozyEffects();
+  stage.scene.add(effects.root);
+  const pedHeight = (id: string | undefined): number => life.peds.peds.find((p) => p.id === id)?.y ?? player.current.y;
+  life.incidents.on('npc_hit', (inc) => {
+    const y = pedHeight(inc.target);
+    effects.word(inc.detail === 'bonk' ? 'bonk' : 'poc', inc.x, y + 1.25, inc.z);
+    effects.stars(inc.x, y + 0.8, inc.z, inc.detail === 'bonk' ? 7 : 4);
+  });
+  life.incidents.on('npc_run_over', (inc) => {
+    const y = pedHeight(inc.target);
+    effects.word('bump', inc.x, y + 1.4, inc.z);
+    effects.stars(inc.x, y + 0.6, inc.z, 6);
+  });
+  life.incidents.on('npc_knocked', (inc) => effects.dust(inc.x, pedHeight(inc.target), inc.z));
+  life.incidents.on('npc_poofed', (inc) => effects.puff(inc.x, pedHeight(inc.target), inc.z));
+  let stunStars = 0;
+  // Un peatón valiente devuelve el empujón: el gatito queda mareado (la vida llega en H8).
+  life.incidents.on('player_hit', (inc) => {
+    if (activeVehicle) return;
+    stunPlayer(player.stun, inc.dirX ?? 0, inc.dirZ ?? 0, RETALIATE.push, RETALIATE.stunTime);
+    effects.word('ay', player.current.x, player.current.y + 1.4, player.current.z);
+    effects.stars(player.current.x, player.current.y + 0.9, player.current.z, 5);
+  });
   const ejectedDrivers: EjectedDriverVisual[] = [];
 
   const touch = new TouchControls(input);
@@ -222,7 +266,7 @@ async function boot(): Promise<void> {
     hintEl = document.createElement('div');
     hintEl.className = 'hint';
     hintEl.textContent =
-      'WASD / flechas: mover · Shift: correr · Espacio: saltar · E/F: subir/bajar auto · F3: depuración';
+      'WASD / flechas: mover · Shift: correr · Espacio: saltar · J: ¡poc! · E/F: subir/bajar auto · F3: depuración';
     document.body.appendChild(hintEl);
   }
 
@@ -236,6 +280,13 @@ async function boot(): Promise<void> {
     update(dt) {
       world.timestep = dt;
       const interactPressed = input.consumePressed('interact');
+      // Manejando no se pega: el toque se consume igual para que no quede guardado.
+      const attackPressed = input.consumePressed('attack') && !activeVehicle && !player.isStunned;
+      const combo = stepAttack(player.attack, attackPressed, dt);
+      if (combo) {
+        punches++;
+        life.punch({ x: player.current.x, z: player.current.z, facing: player.loco.facing }, combo);
+      }
 
       // Tráfico y peatones antes de la física (el tráfico fija sus poses cinemáticas).
       const pv = player.loco.velocity;
@@ -346,6 +397,9 @@ async function boot(): Promise<void> {
       renderPos.set(a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, a.z + (b.z - a.z) * alpha);
       const facing = player.previousFacing + wrapAngle(player.currentFacing - player.previousFacing) * alpha;
 
+      effects.update(frameSeconds);
+      cat.root.scale.setScalar(1);
+      cat.root.rotation.z = 0;
       if (activeVehicle) {
         // El gatito se sienta visiblemente en el asiento del vehículo.
         cat.root.position.copy(renderPos);
@@ -356,6 +410,24 @@ async function boot(): Promise<void> {
       } else {
         cat.root.position.copy(renderPos);
         cat.root.rotation.y = facing;
+        // Golpe (greybox hasta el clip `punch`): estocada corta al frente con un aplastadito.
+        const swing = player.attack.swing / PLAYER_ATTACK.swingTime;
+        if (swing > 0) {
+          const bump = Math.sin(swing * Math.PI);
+          cat.root.position.x += Math.sin(facing) * bump * 0.18;
+          cat.root.position.z += Math.cos(facing) * bump * 0.18;
+          cat.root.scale.set(1 + bump * 0.1, 1 - bump * 0.08, 1 + bump * 0.1);
+        }
+        // Mareado: se tambalea y le salen estrellitas.
+        if (player.isStunned) {
+          const k = player.stun.timer / player.stun.total;
+          cat.root.rotation.z = Math.sin(performance.now() / 70) * 0.2 * k;
+          stunStars -= frameSeconds;
+          if (stunStars <= 0) {
+            stunStars = 0.3;
+            effects.stars(renderPos.x, renderPos.y + 1.1, renderPos.z, 2);
+          }
+        }
         const v = player.loco.velocity;
         cat.animate(player.loco.anim, Math.hypot(v.x, v.z), frameSeconds, PLAYER_LOCOMOTION.walkSpeed, PLAYER_LOCOMOTION.runSpeed);
         shadow.mesh.visible = true;
@@ -372,7 +444,7 @@ async function boot(): Promise<void> {
           ? `${activeVehicle.spec.name} · W/S: acelerar/frenar · A/D: girar · Espacio: derrape · E/F: bajar`
           : near
             ? `E / F: ${near.occupiedBy === 'npc' ? 'robar' : 'subir a'} ${near.spec.name}`
-            : 'WASD / flechas: mover · Shift: correr · Espacio: saltar · E/F: subir/bajar auto · F3: depuración';
+            : 'WASD / flechas: mover · Shift: correr · Espacio: saltar · J: ¡poc! · E/F: subir/bajar auto · F3: depuración';
       }
 
       rig.follow(focus, frameSeconds);
@@ -393,6 +465,7 @@ async function boot(): Promise<void> {
         meshes: city.meshCount,
         peds: `${life.peds.peds.length} (${pedRenderer.meshCount} calls)`,
         cars: `${life.traffic.cars.size} · cruces ${life.traffic.reservations.size}`,
+        fx: effects.active,
       }));
     },
   });
@@ -437,8 +510,10 @@ async function boot(): Promise<void> {
         species: p.species.id,
         personality: p.personality.id,
         x: p.x,
+        y: p.y,
         z: p.z,
         anim: life.peds.anim(p),
+        reaction: p.reaction,
       })),
     traffic: () =>
       [...life.traffic.cars.values()].map((c) => {
@@ -455,6 +530,15 @@ async function boot(): Promise<void> {
         };
       }),
     incidents: () => [...life.incidents.recent()],
+    face: (angle) => player.face(angle),
+    playerStunned: () => player.isStunned,
+    punches: () => punches,
+    placePedestrian: (x, z) => {
+      const p = life.peds.peds.find((o) => o.reaction === 'none' && o.activity !== 'sit');
+      if (!p) return null;
+      Object.assign(p, { x, z, path: [], finalTarget: null, activity: 'idle', timer: 5, crossing: false });
+      return p.id;
+    },
   };
 
   document.body.dataset.ready = 'true';

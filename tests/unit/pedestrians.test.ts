@@ -7,7 +7,8 @@ import { layoutCity } from '../../src/world/city/layout';
 import { parseMap } from '../../src/world/city/map';
 import { buildNavGraph } from '../../src/world/city/nav';
 import { mulberry32 } from '../../src/world/city/rng';
-import { WalkGraph, benchesFromLayout } from '../../src/world/city/walk';
+import { WalkGraph, benchesFromLayout, walkHeight } from '../../src/world/city/walk';
+import { KO, RETALIATE, WITNESS } from '../../src/data/combat';
 
 const grid = parseMap(BARRIO_1);
 const layout = layoutCity(grid);
@@ -88,6 +89,7 @@ describe('PedestrianSystem', () => {
 
   it('salta a un lado si un auto se le viene encima y avisa con un incidente', () => {
     const { sys, ped } = solo();
+    Object.assign(ped, { personality: { ...ped.personality, dodgeChance: 1 } });
     const events: Incident[] = [];
     const car = { id: 'car', x: ped.x - 5, z: ped.z + 0.3, vx: 8, vz: 0, speed: 8, ai: false };
     const far = { x: ped.x, z: ped.z + 10, onFoot: true, speed: 0 };
@@ -142,5 +144,207 @@ describe('PedestrianSystem', () => {
     const removed = sys.despawnFar(-20, -20, 20);
     expect(removed + sys.peds.length).toBe(10);
     for (const p of sys.peds) expect(Math.hypot(p.x + 20, p.z + 20)).toBeLessThanOrEqual(20);
+  });
+});
+
+describe('Travesuras (H5)', () => {
+  const GROUND = walkHeight(false, 0);
+  const run = (sys: PedestrianSystem, seconds: number, c: PedContext): void => {
+    for (let t = 0; t < seconds * 60; t++) sys.step(DT, c);
+  };
+  const away = (p: Pedestrian) => ({ x: p.x + 6, z: p.z, onFoot: true, speed: 0 });
+
+  it('un golpe marea, emite npc_hit poc y luego retoma su camino', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const c = ctx({ player: away(ped) }, events);
+    expect(sys.hit(ped.id, ped.x - 0.8, ped.z, 1, c)).toBe('dizzy');
+    expect(events.find((e) => e.type === 'npc_hit')?.detail).toBe('poc');
+    expect(sys.anim(ped)).toBe('dizzy');
+    run(sys, KO.dizzyTime + 0.5, c);
+    expect(ped.reaction).toBe('none');
+  });
+
+  it('el bonk o dos golpes seguidos dejan K.O. y se levanta', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const c = ctx({ player: away(ped) }, events);
+    expect(sys.hit(ped.id, ped.x - 0.8, ped.z, 2, c)).toBe('knocked');
+    expect(events.map((e) => e.type)).toContain('npc_knocked');
+    expect(events.find((e) => e.type === 'npc_hit')?.detail).toBe('bonk');
+    expect(sys.anim(ped)).toBe('knocked');
+    run(sys, KO.knockedTime + KO.getupTime + 0.1, c);
+    expect(['knocked', 'getup']).not.toContain(ped.reaction);
+    expect(ped.y).toBeCloseTo(GROUND, 5);
+
+    const { sys: sys2, ped: ped2 } = solo(2);
+    const c2 = ctx({ player: away(ped2) });
+    expect(sys2.hit(ped2.id, ped2.x - 0.8, ped2.z, 1, c2)).toBe('dizzy');
+    run(sys2, 0.5, c2);
+    expect(sys2.hit(ped2.id, ped2.x - 0.8, ped2.z, 1, c2)).toBe('knocked');
+  });
+
+  it('golpe estando K.O. hace puff y desaparece', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const c = ctx({ player: away(ped) }, events);
+    sys.hit(ped.id, ped.x - 0.8, ped.z, 2, c);
+    expect(sys.hit(ped.id, ped.x - 0.8, ped.z, 1, c)).toBe('poof');
+    expect(events.map((e) => e.type)).toContain('npc_poofed');
+    // Ya no se le puede volver a pegar.
+    expect(sys.hit(ped.id, ped.x - 0.8, ped.z, 1, c)).toBeNull();
+    run(sys, 0.5, c);
+    expect(sys.peds.find((p) => p.id === ped.id)).toBeUndefined();
+  });
+
+  it('golpe en la banca libera el asiento', () => {
+    const sys = new PedestrianSystem(walk, benches, mulberry32(6));
+    sys.spawnAround(0, 0, 32, 0, 60);
+    const c = ctx({ player: { x: 0, z: 40, onFoot: true, speed: 0 } });
+    let sitter: Pedestrian | undefined;
+    for (let t = 0; t < 120 * 60 && !sitter; t++) {
+      sys.step(DT, c);
+      sitter = sys.peds.find((p) => p.activity === 'sit');
+    }
+    expect(sitter).toBeDefined();
+    const bench = sitter!.bench;
+    expect(sys.isBenchFree(bench)).toBe(false);
+    sys.hit(sitter!.id, sitter!.x - 0.8, sitter!.z, 1, c);
+    expect(sys.isBenchFree(bench)).toBe(true);
+    expect(sitter!.y).toBeCloseTo(GROUND, 5);
+  });
+
+  it('el spawner que recicla a un K.O. no deja la banca tomada', () => {
+    const { sys, ped } = solo();
+    sys.hit(ped.id, ped.x - 0.8, ped.z, 2, ctx({ player: away(ped) }));
+    expect(sys.despawnFar(ped.x + 100, ped.z, 10)).toBe(1);
+    for (let i = 0; i < benches.length; i++) expect(sys.isBenchFree(i)).toBe(true);
+  });
+
+  it('atropello a 8 m/s: vuela, rebota y queda K.O.', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const car = { id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: 8, speed: 8, ai: false, halfLength: 1.1, halfWidth: 0.6 };
+    sys.step(DT, ctx({ vehicles: [car], player: away(ped) }, events));
+    expect(ped.reaction).toBe('airborne');
+    expect(events.filter((e) => e.type === 'npc_run_over')).toHaveLength(1);
+    expect(sys.anim(ped)).toBe('airborne');
+    let maxY = 0;
+    let bounces = 0;
+    let prevVy = ped.vy;
+    const c = ctx({ player: away(ped) }, events);
+    for (let t = 0; t < 3 * 60 && ped.reaction === 'airborne'; t++) {
+      sys.step(DT, c);
+      maxY = Math.max(maxY, ped.y - GROUND);
+      if (prevVy < 0 && ped.vy > 0) bounces++;
+      prevVy = ped.vy;
+    }
+    expect(maxY).toBeGreaterThan(0.5);
+    expect(bounces).toBe(1);
+    expect(ped.reaction).toBe('knocked');
+    expect(ped.y).toBeCloseTo(GROUND, 5);
+    expect(ped.z).toBeGreaterThan(car.z + 2);
+  });
+
+  it('si se congela del susto en vez de esquivar, el auto se lo lleva', () => {
+    const { sys, ped } = solo();
+    Object.assign(ped, { personality: { ...ped.personality, dodgeChance: 0 } });
+    const events: Incident[] = [];
+    const player = { x: ped.x, z: ped.z + 20, onFoot: false, speed: 0 };
+    const car = { id: 'car', x: ped.x, z: ped.z - 6, vx: 0, vz: 8, speed: 8, ai: false, halfLength: 1.1, halfWidth: 0.6 };
+    for (let t = 0; t < 60 && ped.reaction !== 'airborne'; t++) {
+      car.z += car.vz * DT;
+      sys.step(DT, ctx({ vehicles: [car], player }, events));
+    }
+    expect(events.map((e) => e.type)).toContain('npc_scared');
+    expect(ped.reaction).toBe('airborne');
+  });
+
+  it('el tráfico (que frena solo) no atropella', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const car = { id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: 8, speed: 8, ai: true, halfLength: 1.1, halfWidth: 0.6 };
+    sys.step(DT, ctx({ vehicles: [car], player: away(ped) }, events));
+    expect(events.filter((e) => e.type === 'npc_run_over')).toHaveLength(0);
+    expect(ped.reaction).not.toBe('airborne');
+  });
+
+  it('a 2 m/s no hay atropello', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const car = { id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: 2, speed: 2, ai: false, halfLength: 1.1, halfWidth: 0.6 };
+    sys.step(DT, ctx({ vehicles: [car], player: away(ped) }, events));
+    expect(events.filter((e) => e.type === 'npc_run_over')).toHaveLength(0);
+    expect(ped.reaction).not.toBe('airborne');
+  });
+
+  it('volando o K.O. no se relanza', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const c = ctx({ player: away(ped) }, events);
+    const carAt = () => ({ id: 'car2', x: ped.x, z: ped.z - 1, vx: 0, vz: 9, speed: 9, ai: false, halfLength: 1.1, halfWidth: 0.6 });
+    sys.step(DT, ctx({ vehicles: [carAt()], player: away(ped) }, events));
+    sys.step(DT, ctx({ vehicles: [carAt()], player: away(ped) }, events));
+    run(sys, 2, c);
+    expect(ped.reaction).toBe('knocked');
+    sys.step(DT, ctx({ vehicles: [carAt()], player: away(ped) }, events));
+    expect(events.filter((e) => e.type === 'npc_run_over')).toHaveLength(1);
+  });
+
+  it('lanzado hacia el borde aterriza dentro del mapa y vuelve a los senderos', () => {
+    const { sys, ped } = solo();
+    ped.x = 23;
+    const player = { x: 18, z: ped.z, onFoot: false, speed: 0 };
+    const car = { id: 'car', x: 22, z: ped.z, vx: 12, vz: 0, speed: 12, ai: false, halfLength: 1.1, halfWidth: 0.6 };
+    sys.step(DT, ctx({ vehicles: [car], player }));
+    expect(ped.reaction).toBe('airborne');
+    for (let t = 0; t < 12 * 60; t++) {
+      sys.step(DT, ctx({ player }));
+      expect(Math.abs(ped.x)).toBeLessThanOrEqual(24);
+    }
+    expect(ped.reaction).toBe('none');
+    const n = walk.nearest(ped.x, ped.z);
+    expect(Math.hypot(n.x - ped.x, n.z - ped.z)).toBeLessThan(3);
+  });
+
+  it('el valiente devuelve el golpe', () => {
+    const { sys, ped } = solo();
+    Object.assign(ped, { personality: PERSONALITIES.brave });
+    const events: Incident[] = [];
+    const player = { x: ped.x - 0.8, z: ped.z, onFoot: true, speed: 0 };
+    const c = ctx({ player }, events);
+    sys.hit(ped.id, player.x, player.z, 1, c);
+    ped.retaliate = true;
+    run(sys, KO.dizzyTime + RETALIATE.windup + 0.2, c);
+    const shove = events.find((e) => e.type === 'player_hit');
+    expect(shove).toBeDefined();
+    expect(shove!.dirX!).toBeLessThan(-0.9);
+  });
+
+  it('un tímido no devuelve el golpe', () => {
+    const { sys, ped } = solo();
+    Object.assign(ped, { personality: PERSONALITIES.shy });
+    const events: Incident[] = [];
+    const player = { x: ped.x - 0.8, z: ped.z, onFoot: true, speed: 0 };
+    sys.hit(ped.id, player.x, player.z, 1, ctx({ player }, events));
+    expect(ped.retaliate).toBe(false);
+  });
+
+  it('testigos: el chismoso llama a la policía una sola vez y el tímido huye', () => {
+    const sys = new PedestrianSystem(walk, benches, mulberry32(8));
+    sys.spawnAround(0, 0, 2, 0, 60);
+    const [g, s] = sys.peds as [Pedestrian, Pedestrian];
+    Object.assign(g, { personality: PERSONALITIES.gossip, x: 4, z: 0 });
+    Object.assign(s, { personality: PERSONALITIES.shy, x: -3, z: 0 });
+    const events: Incident[] = [];
+    const emit = (i: Incident) => events.push(i);
+    sys.onIncident({ type: 'npc_hit', x: 0, z: 0, time: 1, target: 'otro' }, emit);
+    sys.onIncident({ type: 'npc_hit', x: 0, z: 0, time: 2, target: 'otro' }, emit);
+    const calls = events.filter((e) => e.type === 'police_called');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.actor).toBe(g.id);
+    expect(s.reaction).toBe('hop');
+    sys.onIncident({ type: 'npc_run_over', x: 0, z: 0, time: 2 + WITNESS.policeCooldown + 1, target: 'otro' }, emit);
+    expect(events.filter((e) => e.type === 'police_called')).toHaveLength(2);
   });
 });

@@ -1,6 +1,6 @@
 /**
  * Bus de "incidentes": todo lo que pasa en la calle y que otros sistemas pueden querer saber
- * (testigos, policía, búsqueda en H5–H7). Lógica pura, sin Three.js.
+ * (testigos, efectos, policía y búsqueda en H5–H7). Lógica pura, sin Three.js.
  */
 
 export type IncidentType =
@@ -9,7 +9,19 @@ export type IncidentType =
   /** Un vehículo pasó demasiado cerca de un peatón y este tuvo que saltar a un lado. */
   | 'near_miss'
   /** Un peatón se asustó (por un incidente cercano o un vehículo encima). */
-  | 'npc_scared';
+  | 'npc_scared'
+  /** El gatito le pegó a un peatón (`detail`: `poc` o `bonk`). */
+  | 'npc_hit'
+  /** Un peatón quedó K.O. (por un golpe o al aterrizar tras un atropello). */
+  | 'npc_knocked'
+  /** Un vehículo atropelló a un peatón y lo mandó a volar. */
+  | 'npc_run_over'
+  /** Un peatón K.O. recibió otro golpe y desapareció en un *puff*. */
+  | 'npc_poofed'
+  /** Un testigo chismoso llamó a la policía (base de H7). */
+  | 'police_called'
+  /** Un peatón valiente empujó al gatito (`dirX`, `dirZ`: hacia dónde). */
+  | 'player_hit';
 
 export interface Incident {
   type: IncidentType;
@@ -22,6 +34,11 @@ export interface Incident {
   actor?: string;
   /** A quién afectó (id de NPC o de vehículo). */
   target?: string;
+  /** Matiz del incidente (p. ej. la onomatopeya del golpe). */
+  detail?: string;
+  /** Dirección asociada (normalizada), p. ej. del empujón al gatito. */
+  dirX?: number;
+  dirZ?: number;
 }
 
 export type IncidentListener = (incident: Incident) => void;

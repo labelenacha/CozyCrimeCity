@@ -2,6 +2,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Input } from '../core/input';
 import { screenToGround } from '../core/iso';
 import { PLAYER_BODY, PLAYER_LOCOMOTION } from '../data/player';
+import { createAttackState, createStunState, stepStun, type AttackState, type StunState } from '../systems/combat';
 import {
   createLocomotionState,
   planMovement,
@@ -37,6 +38,10 @@ export class Player {
   currentFacing: number;
   /** Punto de aparición (pies), lo decide el mapa del barrio. */
   readonly spawn: Vec3;
+  /** Combo de golpes (H5). */
+  readonly attack: AttackState = createAttackState();
+  /** Mareo tras el empujón de un peatón valiente (H5). */
+  readonly stun: StunState = createStunState();
 
   constructor(rapier: Rapier, world: RAPIER.World, spawn: Vec3) {
     this.spawn = { ...spawn };
@@ -60,15 +65,17 @@ export class Player {
 
   update(input: Input, cameraYaw: number, dt: number): void {
     const frame = input.read();
-    const dir = screenToGround(frame.move, cameraYaw);
-    const locoInput = {
-      dir,
-      run: frame.run,
-      jumpPressed: input.consumePressed('jump'),
-      jumpHeld: input.isHeld('jump'),
-    };
+    const jumpPressed = input.consumePressed('jump');
+    // Mareado: no responde al input y el empujón lo lleva.
+    const stunned = this.isStunned;
+    const locoInput = stunned
+      ? { dir: { x: 0, z: 0 }, run: false, jumpPressed: false, jumpHeld: false }
+      : { dir: screenToGround(frame.move, cameraYaw), run: frame.run, jumpPressed, jumpHeld: input.isHeld('jump') };
 
     const desired = planMovement(this.loco, locoInput, dt, PLAYER_LOCOMOTION);
+    const shove = stepStun(this.stun, dt);
+    desired.x += shove.x;
+    desired.z += shove.z;
     this.controller.computeColliderMovement(this.collider, desired);
     const actual = this.controller.computedMovement();
     const grounded = this.controller.computedGrounded();
@@ -76,6 +83,16 @@ export class Player {
 
     const t = this.body.translation();
     this.body.setNextKinematicTranslation({ x: t.x + actual.x, y: t.y + actual.y, z: t.z + actual.z });
+  }
+
+  get isStunned(): boolean {
+    return this.stun.timer > 0;
+  }
+
+  /** Gira al gatito hacia un ángulo (atan2(dx, dz)) al instante. */
+  face(angle: number): void {
+    this.loco.facing = angle;
+    this.currentFacing = this.previousFacing = angle;
   }
 
   /** Copia la posición tras el paso de simulación (pies del personaje). */

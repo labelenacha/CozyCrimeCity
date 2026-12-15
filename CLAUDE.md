@@ -228,6 +228,12 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   Los peatones se dibujan con instancing (`src/render/pedestrian-renderer.ts`, ~10 draw calls para todos).
   Los vehículos estacionados de un mapa van a mitad de cuadra (lugar para un auto entero a la salida de cada cruce).
 - Ganchos `window.__ccc` de H4: `pedestrians`, `traffic`, `incidents`.
+- Travesuras (H5): datos en `src/data/combat.ts` (combo, K.O., atropello, empujón, testigos); combo y mareo del gatito
+  en `src/systems/combat.ts`; estados `dizzy` → `knocked` → `getup` / `poof`, vuelo parabólico y reacciones en
+  `src/systems/pedestrians.ts` (esquivar según `dodgeChance` de la personalidad; el tráfico IA no atropella).
+  Incidentes nuevos: `npc_hit` (`detail` `poc`/`bonk`), `npc_knocked`, `npc_run_over`, `npc_poofed`, `police_called`, `player_hit`.
+  Efectos en `src/render/effects.ts` (escuchan el bus). Control: `J` / botón táctil "¡Poc!".
+- Ganchos `window.__ccc` de H5: `face`, `playerStunned`, `punches`, `placePedestrian`; `pedestrians()` incluye `y` y `reaction`.
 - Panel de depuración: **F3** o la tecla `` ` `` (o `?debug` en la URL).
 - Escaleras: se ven con peldaños pero colisionan como **rampa invisible** (el autostep de Rapier
   falla al acercarse despacio). El autostep (≤ 0,35 m) queda para cordones y bordes bajos.
