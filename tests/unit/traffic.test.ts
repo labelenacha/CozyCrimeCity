@@ -148,4 +148,17 @@ describe('TrafficSystem', () => {
     expect(sys.canSpawnAt(net.get(movementKey(1, 4, 'W', 'E'))!, 3, [])).toBe(false);
     expect(TRAFFIC.cruiseSpeed).toBeGreaterThan(TRAFFIC.turnSpeed);
   });
+
+  it('startle frena el auto y luego retoma la marcha', () => {
+    const sys = new TrafficSystem(net, mulberry32(1));
+    fill(sys, 1);
+    const car = [...sys.cars.values()][0]!;
+    for (let t = 0; t < 3 * 60; t++) sys.step(DT, []);
+    expect(car.speed).toBeGreaterThan(1);
+    sys.startle(car.id, 1.2);
+    for (let t = 0; t < 1.1 * 60; t++) sys.step(DT, []);
+    expect(car.speed).toBeLessThan(0.05);
+    for (let t = 0; t < 2 * 60; t++) sys.step(DT, []);
+    expect(car.speed).toBeGreaterThan(1);
+  });
 });
