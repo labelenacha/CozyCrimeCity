@@ -31,7 +31,13 @@ export type IncidentType =
   /** Un proyectil alcanzó a un auto (`detail`: id del arma). */
   | 'vehicle_shot'
   /** El gatito tomó una cajita (`detail`: id del arma). */
-  | 'pickup_taken';
+  | 'pickup_taken'
+  /** Cambió el nivel de búsqueda (`detail`: nivel nuevo, 0–5) (H7). */
+  | 'wanted_changed'
+  /** La policía atrapó al gatito (H7). */
+  | 'player_caught'
+  /** Una patrulla frenó y bajó un perrito policía (`actor`: patrulla, `target`: policía) (H7). */
+  | 'police_deployed';
 
 export interface Incident {
   type: IncidentType;

@@ -23,4 +23,6 @@ export const BARRIO_1: CityMapDef = {
   seed: 1,
   // Plaza 2×2 (filas 2-3, columnas 2-3).
   spawn: { col: 2, row: 3 },
+  // Comisaría (H7): la casa de la esquina noreste del primer cruce; su puerta da a la calle de la columna 6.
+  station: { col: 5, row: 0 },
 };

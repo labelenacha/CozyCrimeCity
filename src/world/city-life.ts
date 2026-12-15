@@ -9,8 +9,22 @@ import { PedestrianSystem, type PedVehicle } from '../systems/pedestrians';
 import { ProjectilePool, type ProjectileHit, type ProjectileWorld } from '../systems/projectiles';
 import { pickAimTarget } from '../systems/weapons';
 import { TrafficSystem, type Obstacle } from '../systems/traffic';
+import { CRIME_POINTS, POLICE, POLICE_LEVELS, POLICE_VICTIM_BONUS, WANTED } from '../data/wanted';
+import { WITNESS } from '../data/combat';
+import { isDown } from '../systems/pedestrians';
+import { PoliceSystem } from '../systems/police';
+import {
+  createWanted,
+  reportCrime,
+  reportPoliceCall,
+  setWantedLevel,
+  stepWanted,
+  type WantedState,
+} from '../systems/wanted';
+import type { Incident } from '../systems/incidents';
+import { cellCenter, kindAt } from './city/map';
 import { LaneNetwork, sampleMovement, type Movement } from './city/lanes';
-import type { CityLayout, NavGraph } from './city/types';
+import type { CityGrid, CityLayout, NavGraph } from './city/types';
 import { WalkGraph, benchesFromLayout } from './city/walk';
 
 /** Lo que `CityLife` necesita saber del jugador cada paso. */
@@ -68,6 +82,18 @@ export class CityLife {
   projectileHits: readonly ProjectileHit[] = NO_HITS;
   /** Rayo contra el mundo estático para los proyectiles (lo pone el juego, con Rapier). */
   rayBlocked: ProjectileWorld['blocked'] = () => null;
+  /** Búsqueda y policía (H7). */
+  readonly wanted: WantedState = createWanted();
+  readonly police: PoliceSystem;
+  /** ¿La policía vio al gatito en el último paso? ¿Está escondido? */
+  policeSees = false;
+  playerHidden = false;
+  /** Veces que lo atraparon. */
+  caughtCount = 0;
+  private readonly grid: CityGrid;
+  private nextPoliceId = 0;
+  private readonly policeVehicles = new Set<Vehicle>();
+  private lastPlayer: PlayerSnapshot | null = null;
 
   constructor(
     layout: CityLayout,
@@ -83,12 +109,168 @@ export class CityLife {
     this.traffic = new TrafficSystem(this.lanes, rng);
     this.peds = new PedestrianSystem(this.walk, benchesFromLayout(layout, this.walk), rng);
     this.straightMovements = this.lanes.all().filter((m) => !m.junction);
+    this.grid = layout.grid;
+    this.police = new PoliceSystem(this.peds, this.traffic);
     const witness = (inc: Parameters<PedestrianSystem['onIncident']>[0]) =>
       this.peds.onIncident(inc, (follow) => this.incidents.emit(follow));
     this.incidents.on('vehicle_stolen', witness);
     this.incidents.on('npc_hit', witness);
     this.incidents.on('npc_run_over', witness);
     this.incidents.on('npc_shot', witness);
+    // Búsqueda (H7): los delitos vistos suman puntos; un chismoso que llama sube a 1.
+    this.incidents.on('*', (inc) => this.onCrime(inc));
+    this.incidents.on('police_called', () => this.applyWanted(reportPoliceCall(this.wanted)));
+  }
+
+  /** ¿Es un policía (a pie) o una patrulla? */
+  isPolice(id: string | undefined): boolean {
+    if (!id) return false;
+    if (id.startsWith('police-')) return true;
+    return this.peds.peds.some((p) => p.id === id && p.role === 'police');
+  }
+
+  private onCrime(inc: Incident): void {
+    const base = CRIME_POINTS[inc.type];
+    if (base === undefined) return;
+    const victimCop = this.isPolice(inc.target);
+    if (!victimCop && !this.witnessed(inc.x, inc.z, inc.target)) return;
+    this.applyWanted(reportCrime(this.wanted, base + (victimCop ? POLICE_VICTIM_BONUS : 0)));
+  }
+
+  private applyWanted(level: number | null): void {
+    if (level === null) return;
+    this.incidents.emit({ type: 'wanted_changed', x: 0, z: 0, time: this.time, detail: String(level) });
+  }
+
+  /** Fija el nivel de búsqueda (depuración). */
+  setWanted(level: number): void {
+    this.applyWanted(setWantedLevel(this.wanted, level));
+  }
+
+  /**
+   * ¿Alguien vio lo que pasó en (x, z)? Un civil en pie cerca (que no sea la víctima) o un
+   * policía/patrulla con línea de vista.
+   */
+  witnessed(x: number, z: number, victim?: string): boolean {
+    for (const p of this.peds.peds) {
+      if (p.id === victim || p.gone || isDown(p)) continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (p.role === 'civilian' && d <= WITNESS.radius) return true;
+      if (p.role === 'police' && this.canSee(p.x, p.z, x, z, WANTED.sight)) return true;
+    }
+    for (const id of this.police.cars) {
+      const car = this.traffic.cars.get(id);
+      if (!car) continue;
+      const pose = this.traffic.pose(car);
+      if (this.canSee(pose.x, pose.z, x, z, WANTED.sight)) return true;
+    }
+    return false;
+  }
+
+  /** Línea de vista de (ax, az) a (bx, bz) dentro de `range` metros, sin paredes en medio. */
+  private canSee(ax: number, az: number, bx: number, bz: number, range: number): boolean {
+    if (Math.hypot(bx - ax, bz - az) > range) return false;
+    return this.rayBlocked(ax, az, bx, bz, 0.8) === null;
+  }
+
+  /** ¿Algún policía en pie o patrulla ve al gatito? */
+  private policeSeesPlayer(x: number, z: number, hidden: boolean): boolean {
+    const range = hidden ? WANTED.hiddenSight : WANTED.sight;
+    for (const p of this.peds.peds) {
+      if (p.role !== 'police' || p.gone || isDown(p)) continue;
+      if (this.canSee(p.x, p.z, x, z, range)) return true;
+    }
+    for (const id of this.police.cars) {
+      const car = this.traffic.cars.get(id);
+      if (car && this.canSee(this.traffic.pose(car).x, this.traffic.pose(car).z, x, z, range)) return true;
+    }
+    return false;
+  }
+
+  /** Tipo de celda bajo un punto del mundo. */
+  private kindUnder(x: number, z: number): ReturnType<typeof kindAt> {
+    const o = cellCenter(this.grid, 0, 0);
+    const col = Math.round((x - o.x) / this.grid.cell);
+    const row = Math.round((z - o.z) / this.grid.cell);
+    return kindAt(this.grid, col, row);
+  }
+
+  /** El gatito fue atrapado: se van todos los policías y patrullas, y el nivel vuelve a 0. */
+  resetPolice(): void {
+    for (const id of this.police.clear()) {
+      this.traffic.remove(id);
+      const v = this.vehicles.find((o) => o.id === id);
+      if (v && v !== this.lastPlayer?.vehicle) {
+        v.setAi(false);
+        v.deactivate();
+      }
+    }
+    this.applyWanted(setWantedLevel(this.wanted, 0));
+  }
+
+  /** Crea (o recicla) una patrulla en un carril fuera de cámara y la suma al tráfico. */
+  private spawnPatrol(player: PlayerSnapshot, level: number): string | null {
+    const external = this.vehicles.filter((v) => v.active && !this.isTraffic(v)).map((v) => ({
+      id: v.id,
+      x: v.currentPos.x,
+      z: v.currentPos.z,
+      r: 1.5,
+      static: true,
+      ai: false,
+    }));
+    for (let tries = 0; tries < 40; tries++) {
+      const m = this.straightMovements[Math.floor(this.rng() * this.straightMovements.length)]!;
+      const s = m.length / 2;
+      const p = sampleMovement(m, s);
+      const d = Math.hypot(p.x - player.x, p.z - player.z);
+      if (d < POPULATION.spawnMin || d > POPULATION.spawnMax || !this.traffic.canSpawnAt(m, s, external)) continue;
+      const yaw = Math.atan2(p.tx, p.tz);
+      let v: Vehicle | undefined;
+      for (const o of this.policeVehicles) if (!o.active) v = o;
+      if (!v) {
+        v = this.createVehicle({
+          id: `police-${this.nextPoliceId++}`,
+          kind: 'compact',
+          x: p.x,
+          z: p.z,
+          yaw,
+          color: POLICE.carColor,
+          hasDriver: true,
+          driverColor: POLICE.driverColor,
+          police: true,
+        });
+        this.policeVehicles.add(v);
+      }
+      v.setAi(true);
+      v.occupiedBy = 'npc';
+      v.placeAt(p.x, p.z, yaw);
+      const spec = VEHICLES[v.kind];
+      this.traffic.spawn(v.id, m, s, { halfLength: spec.length / 2, halfWidth: spec.width / 2 }, POLICE_LEVELS[level]!.carSpeed);
+      return v.id;
+    }
+    return null;
+  }
+
+  /** Búsqueda y policía: quién ve al gatito, bajada del nivel, persecución y atrapar. */
+  private stepPolice(dt: number, player: PlayerSnapshot): void {
+    this.playerHidden = player.onFoot && player.speed < WANTED.hideSpeed && this.kindUnder(player.x, player.z) === 'park';
+    this.policeSees = this.wanted.level > 0 && this.policeSeesPlayer(player.x, player.z, this.playerHidden);
+    this.applyWanted(stepWanted(this.wanted, dt, { seen: this.policeSees, hidden: this.playerHidden }));
+    const events = this.police.step(dt, {
+      time: this.time,
+      level: this.wanted.level,
+      seen: this.policeSees,
+      player: { x: player.x, z: player.z, onFoot: player.onFoot, speed: player.speed },
+      spawnCar: () => this.spawnPatrol(player, this.wanted.level),
+    });
+    for (const e of events) {
+      if (e.type === 'deploy') {
+        this.incidents.emit({ type: 'police_deployed', x: e.x, z: e.z, time: this.time, actor: e.carId, target: e.officerId });
+      } else {
+        this.caughtCount++;
+        this.incidents.emit({ type: 'player_caught', x: player.x, z: player.z, time: this.time });
+      }
+    }
   }
 
   get now(): number {
@@ -203,6 +385,7 @@ export class CityLife {
   /** Antes de `world.step()`: mueve tráfico y peatones y repuebla. */
   step(dt: number, player: PlayerSnapshot, loose: readonly LooseObstacle[]): void {
     this.time += dt;
+    this.lastPlayer = player;
     this.updateVelocities(dt);
 
     // Tráfico.
@@ -264,6 +447,9 @@ export class CityLife {
     // Proyectiles (H6).
     this.stepProjectiles(dt);
 
+    // Búsqueda y policía (H7).
+    this.stepPolice(dt, player);
+
     // Spawner.
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0) {
@@ -303,7 +489,7 @@ export class CityLife {
     const P = POPULATION;
     // Peatones: los lejanos vuelven al pool; se completan en el anillo fuera de cámara.
     this.peds.despawnFar(player.x, player.z, P.despawn);
-    const missing = P.pedestrians - this.peds.peds.length;
+    const missing = P.pedestrians - this.peds.civilianCount();
     if (missing > 0) {
       this.peds.spawnAround(player.x, player.z, missing, this.first ? 3 : P.spawnMin, this.first ? P.despawn : P.spawnMax);
     }
@@ -321,8 +507,8 @@ export class CityLife {
         }
       }
     }
-    // Autos abandonados lejos (solo los que creó la ciudad) → pool.
-    for (const v of this.owned) {
+    // Autos abandonados lejos (solo los que creó la ciudad, patrullas incluidas) → pool.
+    for (const v of [...this.owned, ...this.policeVehicles]) {
       if (!v.active || v.ai || v === player.vehicle) continue;
       if (Math.hypot(v.currentPos.x - player.x, v.currentPos.z - player.z) > P.despawn) v.deactivate();
     }
@@ -331,7 +517,7 @@ export class CityLife {
     // Al arrancar se llena toda la ciudad de una vez; después, de a poco y fuera de cámara.
     let tries = 0;
     const maxTries = this.first ? 400 : 12;
-    while (this.traffic.cars.size < P.traffic && tries++ < maxTries) {
+    while (this.traffic.cars.size - this.police.cars.size < P.traffic && tries++ < maxTries) {
       const m = this.straightMovements[Math.floor(this.rng() * this.straightMovements.length)]!;
       const s = m.length / 2;
       const p = sampleMovement(m, s);

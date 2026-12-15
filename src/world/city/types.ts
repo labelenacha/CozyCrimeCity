@@ -23,6 +23,8 @@ export interface CityMapDef {
   seed: number;
   /** Celda donde aparece el gatito; debe ser plaza, parque o baldío. */
   spawn: CellRef;
+  /** Casa que hace de comisaría (H7); el gatito atrapado reaparece en la vereda frente a su puerta. */
+  station?: CellRef;
 }
 
 /** Mapa ya validado. */
@@ -34,6 +36,7 @@ export interface CityGrid {
   /** Tipos de celda, en orden de filas (índice = row * cols + col). */
   kinds: CellKind[];
   spawn: CellRef;
+  station?: CellRef;
 }
 
 /** Tipo de pieza de calle según cuántos lados conectan. */
@@ -73,6 +76,8 @@ export interface CityLayout {
   grid: CityGrid;
   instances: PieceInstance[];
   spawn: { x: number; y: number; z: number };
+  /** Vereda frente a la puerta de la comisaría, mirando a la calle (sin comisaría: el spawn). */
+  station: { x: number; y: number; z: number; yaw: number };
   landmarks: Record<string, { x: number; y: number; z: number }>;
 }
 

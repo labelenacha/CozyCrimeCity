@@ -69,6 +69,7 @@ export function layoutCity(grid: CityGrid): CityLayout {
     }
   }
 
+  let station: CityLayout['station'] | null = null;
   const lampsPerStreet = new Map<string, number>();
   for (let row = 0; row < grid.rows; row++) {
     for (let col = 0; col < grid.cols; col++) {
@@ -99,6 +100,13 @@ export function layoutCity(grid: CityGrid): CityLayout {
         const dir = FACING.find((f) => roadMaskHere[f.side]) ?? FACING[0];
         const variant = Math.floor(rng() * HOUSE_VARIANTS);
         add('house_small', x, CURB, z, facing(dir?.dx ?? 0, dir?.dz ?? 1), variant);
+        if (grid.station && grid.station.col === col && grid.station.row === row) {
+          // Mitad de la vereda de la calle a la que da la puerta.
+          const out = grid.cell / 2 + SIDEWALK / 2;
+          const dx = dir?.dx ?? 0;
+          const dz = dir?.dz ?? 1;
+          station = { x: x + dx * out, y: CURB, z: z + dz * out, yaw: facing(dx, dz) };
+        }
       } else if (kind === 'park') {
         const jitter = (): number => (rng() * 2 - 1) * PARK_RANGE;
         const bench = { x: (jitter() * BENCH_RANGE) / PARK_RANGE, z: (jitter() * BENCH_RANGE) / PARK_RANGE };
@@ -133,5 +141,6 @@ export function layoutCity(grid: CityGrid): CityLayout {
   }
 
   const s = cellCenter(grid, grid.spawn.col, grid.spawn.row);
-  return { grid, instances, spawn: { x: s.x, y: CURB, z: s.z }, landmarks };
+  const spawn = { x: s.x, y: CURB, z: s.z };
+  return { grid, instances, spawn, station: station ?? { ...spawn, yaw: 0 }, landmarks };
 }

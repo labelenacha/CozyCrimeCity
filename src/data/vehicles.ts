@@ -123,6 +123,8 @@ export interface VehicleSpawnDef {
   readonly hasDriver: boolean;
   /** Color pastel del animalito conductor si `hasDriver` es true. */
   readonly driverColor?: string;
+  /** Patrulla de la policía (H7): colores de policía y barrita de luces. */
+  readonly police?: boolean;
 }
 
 /**

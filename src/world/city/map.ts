@@ -60,7 +60,7 @@ export function parseMap(def: CityMapDef): CityGrid {
     }
   });
 
-  const grid: CityGrid = { cols, rows, cell: def.cell, seed: def.seed, kinds, spawn: def.spawn };
+  const grid: CityGrid = { cols, rows, cell: def.cell, seed: def.seed, kinds, spawn: def.spawn, ...(def.station ? { station: def.station } : {}) };
 
   const roadNeighbors = (col: number, row: number): number =>
     NEIGHBORS_4.filter(([dc, dr]) => kindAt(grid, col + dc, row + dr) === 'road').length;
@@ -94,6 +94,9 @@ export function parseMap(def: CityMapDef): CityGrid {
       `Mapa "${def.name}": el spawn (fila ${row}, columna ${col}) cae sobre ${spawnKind}; ` +
         'debe ser plaza, parque o baldío',
     );
+  }
+  if (def.station && kindAt(grid, def.station.col, def.station.row) !== 'house') {
+    throw new Error(`Mapa "${def.name}": la comisaría (fila ${def.station.row}, columna ${def.station.col}) debe ser una casa`);
   }
   return grid;
 }
