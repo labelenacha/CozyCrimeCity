@@ -14,6 +14,8 @@ const FOOT_BUTTONS: readonly ButtonDef[] = [
   { action: 'run', label: 'Correr', className: 'btn-run' },
   { action: 'interact', label: 'Acción', className: 'btn-action' },
   { action: 'attack', label: '¡Poc!', className: 'btn-attack' },
+  { action: 'shoot', label: '¡Fiu!', className: 'btn-shoot' },
+  { action: 'switchWeapon', label: 'Cambiar', className: 'btn-switch' },
 ];
 
 const DRIVE_BUTTONS: readonly ButtonDef[] = [
@@ -81,7 +83,7 @@ export class TouchControls {
     this.root.classList.toggle('visible', visible);
   }
 
-  /** Cambia entre controles a pie (Saltar/Correr/Acción/¡Poc!) y conducción (Acelerar/Frenar/Bajar). */
+  /** Cambia entre controles a pie (Saltar/Correr/Acción/¡Poc!/¡Fiu!/Cambiar) y conducción (Acelerar/Frenar/Bajar). */
   setMode(mode: TouchMode): void {
     if (this.mode === mode) return;
     this.mode = mode;
@@ -91,6 +93,8 @@ export class TouchControls {
     this.input.setVirtualButton('jump', false);
     this.input.setVirtualButton('run', false);
     this.input.setVirtualButton('attack', false);
+    this.input.setVirtualButton('shoot', false);
+    this.input.setVirtualButton('switchWeapon', false);
     this.input.setVirtualButton('accelerate', false);
     this.input.setVirtualButton('brake', false);
   }

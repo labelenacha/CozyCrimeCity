@@ -1,10 +1,20 @@
+import { AIM } from '../data/weapons';
 import type { Vec2 } from './iso';
 
 /**
  * Capa de input abstracta: el juego solo conoce acciones, no teclas ni botones.
  * Fuentes: teclado, gamepad y controles virtuales (táctiles) que llaman a `setVirtual*`.
  */
-export type ButtonAction = 'run' | 'jump' | 'interact' | 'attack' | 'accelerate' | 'brake';
+export type ButtonAction =
+  | 'run'
+  | 'jump'
+  | 'interact'
+  | 'attack'
+  | 'accelerate'
+  | 'brake'
+  | 'shoot'
+  | 'reload'
+  | 'switchWeapon';
 
 export interface InputFrame {
   /** Dirección de movimiento en pantalla (x = derecha, y = arriba), magnitud 0..1. */
@@ -24,16 +34,22 @@ export const KEY_BINDINGS: Record<ButtonAction | 'up' | 'down' | 'left' | 'right
   attack: ['KeyJ'],
   accelerate: [],
   brake: [],
+  shoot: ['KeyK'],
+  reload: ['KeyR'],
+  switchWeapon: ['KeyQ'],
 };
 
-/** Botones de un gamepad con mapeo "standard" (A, B, X, RB/RT). */
-const GAMEPAD_BUTTONS: Record<ButtonAction, readonly number[]> = {
+/** Botones de un gamepad con mapeo "standard" (A, B/Y, X, RB, RT/LT y cruceta). */
+export const GAMEPAD_BUTTONS: Record<ButtonAction, readonly number[]> = {
   jump: [0],
   interact: [1, 3],
   attack: [2],
-  run: [5, 7],
+  run: [5],
   accelerate: [7],
   brake: [6],
+  shoot: [7],
+  reload: [13],
+  switchWeapon: [14, 15],
 };
 
 const STICK_DEADZONE = 0.18;
@@ -64,17 +80,42 @@ export class Input {
   /** Estado de los controles táctiles. */
   private virtualMove: Vec2 = { x: 0, y: 0 };
   private readonly virtualHeld = new Set<ButtonAction>();
+  /** Clic izquierdo mantenido sobre el canvas. */
+  private mouseShoot = false;
+  /** Última posición del mouse sobre el canvas (px) y cuándo se movió (s). */
+  private mousePos: Vec2 = { x: 0, y: 0 };
+  private mouseMovedAt = -Infinity;
 
-  constructor(private readonly target: Window = window) {
+  constructor(
+    private readonly target: Window = window,
+    /** Elemento donde se apunta y se hace clic con el mouse (el canvas). */
+    private readonly pointerTarget?: HTMLElement,
+  ) {
     target.addEventListener('keydown', this.onKeyDown);
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('blur', this.onBlur);
+    pointerTarget?.addEventListener('pointermove', this.onPointerMove);
+    pointerTarget?.addEventListener('pointerdown', this.onPointerDown);
+    target.addEventListener('pointerup', this.onPointerUp);
+    pointerTarget?.addEventListener('pointerup', this.onPointerUp);
   }
 
   dispose(): void {
     this.target.removeEventListener('keydown', this.onKeyDown);
     this.target.removeEventListener('keyup', this.onKeyUp);
     this.target.removeEventListener('blur', this.onBlur);
+    this.pointerTarget?.removeEventListener('pointermove', this.onPointerMove);
+    this.pointerTarget?.removeEventListener('pointerdown', this.onPointerDown);
+    this.target.removeEventListener('pointerup', this.onPointerUp);
+    this.pointerTarget?.removeEventListener('pointerup', this.onPointerUp);
+  }
+
+  /**
+   * Posición del mouse en el canvas (px) si se movió hace poco (`now` en s, reloj de
+   * `performance.now()`); si no, `null` y el juego usa el apuntado asistido. Nunca con toques.
+   */
+  pointer(now: number): Vec2 | null {
+    return now - this.mouseMovedAt <= AIM.mouseMemory ? { ...this.mousePos } : null;
   }
 
   /** Estado continuo (movimiento y botones mantenidos). Llamar una vez por paso de simulación. */
@@ -88,7 +129,12 @@ export class Input {
 
   /** Si la acción está mantenida por cualquier fuente. Usar después de `read()` en el mismo paso. */
   isHeld(action: ButtonAction): boolean {
-    return this.isKeyHeld(action) || this.padHeld.has(action) || this.virtualHeld.has(action);
+    return (
+      this.isKeyHeld(action) ||
+      this.padHeld.has(action) ||
+      this.virtualHeld.has(action) ||
+      (action === 'shoot' && this.mouseShoot)
+    );
   }
 
   /** Joystick virtual: dirección en pantalla (x derecha, y arriba), magnitud 0..1. */
@@ -150,7 +196,28 @@ export class Input {
     this.keys.delete(e.code);
   };
 
+  private readonly onPointerMove = (e: Event): void => {
+    const p = e as PointerEvent;
+    if (p.pointerType !== 'mouse') return;
+    const rect = typeof this.pointerTarget?.getBoundingClientRect === 'function' ? this.pointerTarget.getBoundingClientRect() : null;
+    this.mousePos = { x: p.clientX - (rect?.left ?? 0), y: p.clientY - (rect?.top ?? 0) };
+    this.mouseMovedAt = performance.now() / 1000;
+  };
+
+  private readonly onPointerDown = (e: Event): void => {
+    const p = e as PointerEvent;
+    if (p.pointerType !== 'mouse' || p.button !== 0) return;
+    this.onPointerMove(e);
+    if (!this.mouseShoot) this.pressedLatch.add('shoot');
+    this.mouseShoot = true;
+  };
+
+  private readonly onPointerUp = (e: Event): void => {
+    if ((e as PointerEvent).button === 0) this.mouseShoot = false;
+  };
+
   private readonly onBlur = (): void => {
+    this.mouseShoot = false;
     this.keys.clear();
     this.pressedLatch.clear();
     this.virtualHeld.clear();

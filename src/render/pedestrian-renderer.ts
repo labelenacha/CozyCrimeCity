@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { KO } from '../data/combat';
 import type { EarShape } from '../data/npcs';
+import { WEAPONS } from '../data/weapons';
 import { HOP_TIME, type PedAnim, type Pedestrian, type PedestrianSystem } from '../systems/pedestrians';
 import { blobTexture } from './blob-shadow';
 import { toonGradient, toonMaterial } from './materials';
@@ -42,6 +43,21 @@ export class PedestrianRenderer {
     this.add('arms', limb, white, 2);
     this.add('legs', limb, white, 2);
     this.add('birds', new THREE.SphereGeometry(0.05, 8, 6).scale(1, 0.8, 1.3), toonMaterial(BIRD_COLOR), BIRDS);
+    // Burbuja del lanzaburbujas (H6): esfera celeste translúcida alrededor del peatón.
+    const bubble = this.add(
+      'bubble',
+      new THREE.SphereGeometry(0.62, 18, 14),
+      new THREE.MeshToonMaterial({
+        color: WEAPONS.bubble.color,
+        gradientMap: toonGradient(),
+        transparent: true,
+        opacity: 0.38,
+        depthWrite: false,
+      }),
+      1,
+    );
+    bubble.renderOrder = 2;
+    bubble.receiveShadow = false;
 
     const shadowMat = new THREE.MeshBasicMaterial({
       map: blobTexture(),
@@ -107,6 +123,7 @@ export class PedestrianRenderer {
     let lift = 0;
     let scale = 1;
     let birds = false;
+    let bubble = false;
 
     switch (anim) {
       case 'walk':
@@ -171,6 +188,16 @@ export class PedestrianRenderer {
         birds = true;
         if (p.reaction === 'poof') scale = Math.max(0.05, p.reactTimer / KO.poofTime);
         break;
+      case 'bubbled':
+        // Flota envuelto: gira despacito con los bracitos arriba y patalea.
+        bubble = true;
+        roll = Math.sin(t * 2.2) * 0.25;
+        lean = Math.sin(t * 1.7) * 0.15;
+        armSideL = -2.4;
+        armSideR = 2.4;
+        legL = Math.sin(t * 9) * 0.35;
+        legR = -Math.sin(t * 9) * 0.35;
+        break;
       case 'airborne':
         lean = t * 11;
         armSideL = -2.3;
@@ -222,10 +249,14 @@ export class PedestrianRenderer {
     this.put('legs', 0.1, 0.25, 0, legR, 0, 0, 1, 1, 1, true);
 
     if (birds) this.drawBirds(t, size * scale);
+    if (bubble) {
+      const wobble = 1 + Math.sin(t * 7) * 0.04;
+      this.put('bubble', 0, 0.5, 0, 0, 0, 0, wobble, 1 / wobble, wobble, false);
+    }
 
     // Sombra en el suelo (no sigue el salto ni el vuelo: se achica un poco).
     const sh = this.parts.shadow!;
-    const airborne = p.reaction === 'airborne';
+    const airborne = p.reaction === 'airborne' || p.reaction === 'bubbled';
     const height = airborne ? Math.max(0, p.y - p.groundY) : bob;
     const k = (1 / (1 + height * 2)) * scale;
     const groundY = airborne ? p.groundY : p.activity === 'sit' ? p.y - 0.3 : p.y;

@@ -8,13 +8,19 @@ const WORDS = {
   bump: { text: '¡bump!', fill: '#a9d6e5' },
   puff: { text: '¡puff!', fill: '#fff6ea' },
   ay: { text: '¡ay!', fill: '#d9c8f0' },
+  plop: { text: '¡plop!', fill: '#cdeaf3' },
+  paf: { text: '¡paf!', fill: '#f9d3e0' },
+  click: { text: '¡clic!', fill: '#ece0cc' },
 } as const;
 export type EffectWord = keyof typeof WORDS;
 
 const OUTLINE = '#6b4a3a';
 const FONT = "800 72px ui-rounded, 'SF Pro Rounded', 'Nunito', 'Varela Round', system-ui, sans-serif";
 
-type Kind = 'word' | 'star' | 'dust' | 'puff';
+type Kind = 'word' | 'star' | 'dust' | 'puff' | 'confetti';
+
+/** Colores pastel del confeti. */
+const CONFETTI_COLORS = ['#f2b5a7', '#a9d6e5', '#f7d58b', '#a8e0b8', '#d9c8f0', '#f9d3e0'];
 
 interface Particle {
   sprite: THREE.Sprite;
@@ -40,11 +46,15 @@ export class CozyEffects {
   private readonly words = new Map<EffectWord, THREE.Texture>();
   private readonly starTex: THREE.Texture;
   private readonly cloudTex: THREE.Texture;
+  private readonly paperTex: THREE.Texture;
+  private readonly bubbleTex: THREE.Texture;
 
-  constructor(capacity = 48) {
+  constructor(capacity = 80) {
     this.root.name = 'cozy_effects';
     this.starTex = canvasTexture(64, 64, drawStar);
     this.cloudTex = canvasTexture(64, 64, drawCloud);
+    this.paperTex = canvasTexture(32, 32, drawPaper);
+    this.bubbleTex = canvasTexture(64, 64, drawBubble);
     for (let i = 0; i < capacity; i++) {
       const material = new THREE.SpriteMaterial({ transparent: true, depthWrite: false });
       const sprite = new THREE.Sprite(material);
@@ -109,6 +119,47 @@ export class CozyEffects {
     this.word('puff', x, y + 1.1, z);
   }
 
+  /** Burbuja que revienta: gotitas celestes en anillo y un "¡plop!". */
+  bubblePop(x: number, y: number, z: number, word = true): void {
+    for (let i = 0; i < 6; i++) {
+      const p = this.take('dust');
+      if (!p) return;
+      const a = (i / 6) * Math.PI * 2;
+      p.material.map = this.bubbleTex;
+      p.material.depthTest = true;
+      this.launch(p, x, y, z, Math.cos(a) * 1.6, 0.8, Math.sin(a) * 1.6, 0.35, 0.22);
+    }
+    if (word) this.word('plop', x, y + 0.5, z);
+  }
+
+  /** Estallido de confeti de colores con un "¡paf!". */
+  confetti(x: number, y: number, z: number, n = 20): void {
+    for (let i = 0; i < n; i++) {
+      const p = this.take('confetti');
+      if (!p) return;
+      const a = Math.random() * Math.PI * 2;
+      const r = 1.5 + Math.random() * 2.5;
+      p.material.map = this.paperTex;
+      p.material.color.set(CONFETTI_COLORS[i % CONFETTI_COLORS.length]!);
+      p.material.depthTest = true;
+      this.launch(p, x, y, z, Math.cos(a) * r, 3 + Math.random() * 2.5, Math.sin(a) * r, 1.1, 0.22);
+      p.spin = (Math.random() - 0.5) * 16;
+    }
+    this.word('paf', x, y + 0.9, z);
+  }
+
+  /** Nubecitas grises de enojo que suben (conductor asustado). */
+  anger(x: number, y: number, z: number): void {
+    for (let i = 0; i < 3; i++) {
+      const p = this.take('puff');
+      if (!p) return;
+      p.material.map = this.cloudTex;
+      p.material.color.set('#b9b2ae');
+      p.material.depthTest = true;
+      this.launch(p, x + (i - 1) * 0.3, y, z, (i - 1) * 0.4, 1.2, 0, 0.7, 0.35);
+    }
+  }
+
   update(dt: number): void {
     for (const p of this.pool) {
       if (!p.sprite.visible) continue;
@@ -131,6 +182,14 @@ export class CozyEffects {
           p.material.opacity = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
           s.scale.set(scale, scale * 0.5, 1);
           continue;
+        case 'confetti':
+          // Cae despacito, frenado por el aire, girando.
+          p.vx *= Math.exp(-2.5 * dt);
+          p.vz *= Math.exp(-2.5 * dt);
+          p.vy = Math.max(-1.2, p.vy - 9 * dt);
+          p.material.rotation += p.spin * dt;
+          p.material.opacity = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+          break;
         case 'star':
           p.vy -= 9 * dt;
           p.material.rotation += p.spin * dt;
@@ -238,5 +297,28 @@ function drawCloud(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.arc(32, 32, 30, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** Papelito de confeti (se tiñe con el color del material). */
+function drawPaper(ctx: CanvasRenderingContext2D): void {
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(6, 10, 20, 12, 3);
+  ctx.fill();
+}
+
+/** Gotita de burbuja: aro celeste con brillo. */
+function drawBubble(ctx: CanvasRenderingContext2D): void {
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(169, 214, 229, 0.95)';
+  ctx.fillStyle = 'rgba(234, 247, 252, 0.45)';
+  ctx.beginPath();
+  ctx.arc(32, 32, 24, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.beginPath();
+  ctx.arc(24, 23, 6, 0, Math.PI * 2);
   ctx.fill();
 }

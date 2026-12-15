@@ -21,7 +21,17 @@ export type IncidentType =
   /** Un testigo chismoso llamó a la policía (base de H7). */
   | 'police_called'
   /** Un peatón valiente empujó al gatito (`dirX`, `dirZ`: hacia dónde). */
-  | 'player_hit';
+  | 'player_hit'
+  /** El gatito disparó (`detail`: id del arma). */
+  | 'shot_fired'
+  /** Un proyectil alcanzó a un peatón (`detail`: `bubble` o `confetti`). */
+  | 'npc_shot'
+  /** La burbuja de un peatón reventó (queda mareado). */
+  | 'bubble_popped'
+  /** Un proyectil alcanzó a un auto (`detail`: id del arma). */
+  | 'vehicle_shot'
+  /** El gatito tomó una cajita (`detail`: id del arma). */
+  | 'pickup_taken';
 
 export interface Incident {
   type: IncidentType;

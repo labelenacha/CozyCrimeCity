@@ -1,4 +1,4 @@
-# CrimeCozyCity — CLAUDE.md
+# CozyCrimeCity — CLAUDE.md
 
 > Documento vivo. Define la visión, el alcance y las reglas de trabajo del proyecto.
 > Todo lo marcado como **[PENDIENTE]** está por decidir con el equipo.
@@ -7,7 +7,7 @@
 
 ## 1. Visión
 
-**CrimeCozyCity** es un juego de **mundo abierto urbano de acción y crimen** con **estética cozy**,
+**CozyCrimeCity** es un juego de **mundo abierto urbano de acción y crimen** con **estética cozy**,
 en **3D** y jugable **100 % en el navegador** (escritorio y móvil).
 La mecánica es la de un sandbox criminal clásico (robar autos, pelear, disparar, atropellar,
 escapar de la policía), pero todo se presenta con un tono **tierno, colorido y amable**:
@@ -45,7 +45,8 @@ Son **solo inspiración de estilo**: todo el arte, personajes y ciudad deben ser
   patrón de la hoja de referencia (decisión 15 dic 2026; reemplaza la postura cuadrúpeda).
 - **Violencia visual cozy:**
   - Golpes → estrellitas, nubecitas de polvo, onomatopeyas ("¡poc!", "¡bonk!").
-  - Disparos → proyectiles caricaturescos / confeti / burbujas. **[PENDIENTE: tipo exacto]**
+  - Disparos → armas de juguete (decidido en H6, 15 dic 2026): **lanzaburbujas** (la burbuja envuelve al
+    peatón, flota y revienta con un "¡plop!") y **cañón de confeti** (estallido "¡paf!" que deja K.O. en un radio).
   - Atropellos → el peatón sale volando en arco (ragdoll suave/caricaturesco), rebota, queda mareado con pajaritos.
   - **Nunca** sangre, gore, cadáveres ni muerte explícita: los NPC "quedan K.O." y se reincorporan o desaparecen en un *puff*.
 - **UI:** redondeada, tipografía amigable, iconos tipo pegatina.
@@ -234,6 +235,17 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   Incidentes nuevos: `npc_hit` (`detail` `poc`/`bonk`), `npc_knocked`, `npc_run_over`, `npc_poofed`, `police_called`, `player_hit`.
   Efectos en `src/render/effects.ts` (escuchan el bus). Control: `J` / botón táctil "¡Poc!".
 - Ganchos `window.__ccc` de H5: `face`, `playerStunned`, `punches`, `placePedestrian`; `pedestrians()` incluye `y` y `reaction`.
+- Armas de juguete (H6): datos en `src/data/weapons.ts` (armas, apuntado, cajitas y sus celdas); arsenal, munición,
+  recarga y auto-apuntado en `src/systems/weapons.ts`; proyectiles con pool en `src/systems/projectiles.ts` (choque
+  con peatones y autos por distancia y con el mundo por un rayo de Rapier inyectado en `CityLife.rayBlocked`);
+  cajitas en `src/systems/pickups.ts`; reacción `bubbled` y `PedestrianSystem.shoot` en `src/systems/pedestrians.ts`;
+  `TrafficSystem.startle` frena del susto a un auto del tráfico. Render en `src/render/projectile-renderer.ts`
+  (instancing), `weapon-models.ts` (greybox en la mano del gato) y efectos en `effects.ts`; HUD en `src/ui/weapon-hud.ts`.
+  Controles: `K` o clic izquierdo dispara (en PC se apunta al mouse si se movió hace ≤ 2 s; si no, auto-apuntado en un
+  cono de 40°), `R` recarga, `Q` cambia de arma; mando: RT dispara (correr queda en RB), cruceta izq./der. cambia,
+  abajo recarga; táctil: botones "¡Fiu!" y "Cambiar". No se dispara manejando.
+  Incidentes nuevos: `shot_fired`, `npc_shot` (`detail` `bubble`/`confetti`), `bubble_popped`, `vehicle_shot`, `pickup_taken`.
+- Ganchos `window.__ccc` de H6: `weapons`, `projectiles`, `pickups`, `aimAt(x, z)` / `aimAt(null)`, `giveWeapon`.
 - Panel de depuración: **F3** o la tecla `` ` `` (o `?debug` en la URL).
 - Escaleras: se ven con peldaños pero colisionan como **rampa invisible** (el autostep de Rapier
   falla al acercarse despacio). El autostep (≤ 0,35 m) queda para cordones y bordes bajos.
@@ -262,7 +274,7 @@ Plan de trabajo por hitos: ver [ROADMAP.md](ROADMAP.md) (indica en qué hito se 
 - [ ] Post-proceso pixelado: sí/no.
 - [x] Tamaño de celda de la ciudad modular: 6 m.
 - [x] Personajes: animalitos. Protagonista: gato atigrado naranja.
-- [ ] Tipo de armas y proyectiles (juguete, agua, confeti…).
+- [x] Armas (H6): lanzaburbujas y cañón de confeti.
 - [ ] Diseño y comportamiento de la policía.
 - [x] Mapa inicial (H2): un primer barrio de 8×8 celdas (48 m); más barrios más adelante.
 - [ ] Nombre definitivo del juego y de la ciudad.

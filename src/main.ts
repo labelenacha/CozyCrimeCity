@@ -5,6 +5,7 @@ import { wrapAngle } from './core/math';
 import { BARRIO_1 } from './data/maps/barrio-1';
 import { PLAYER_ATTACK, RETALIATE } from './data/combat';
 import { POPULATION } from './data/npcs';
+import { PICKUP_SPOTS, WEAPONS, type WeaponId } from './data/weapons';
 import { BARRIO_1_VEHICLES, type VehicleSpawnDef } from './data/vehicles';
 import { PLAYER_LOCOMOTION, PLAYER_MODEL_HEIGHT, PLAYER_MODEL_URL } from './data/player';
 import { PLAYER_CENTER_HEIGHT, Player } from './entities/player';
@@ -17,17 +18,22 @@ import { CozyEffects } from './render/effects';
 import { EjectedDriverVisual } from './render/ejected-driver';
 import { ModelLibrary } from './render/model-library';
 import { PedestrianRenderer } from './render/pedestrian-renderer';
+import { ProjectileRenderer } from './render/projectile-renderer';
 import { buildNavDebug } from './render/nav-debug';
 import { createRenderer, createStage } from './render/stage';
 import { VehicleModel } from './render/vehicle-model';
+import { createWeaponModel } from './render/weapon-models';
 import { stepAttack, stunPlayer } from './systems/combat';
 import { buildDriveInput, createEjectedDriver, findNearestVehicle, stepEjectedDriver } from './systems/driving';
 import type { Incident } from './systems/incidents';
+import { createPickups, stepPickups } from './systems/pickups';
+import { createArsenal, giveWeapon, stepArsenal } from './systems/weapons';
 import { DebugPanel } from './ui/debug-panel';
 import { TouchControls } from './ui/touch-controls';
+import { WeaponHud } from './ui/weapon-hud';
 import { pieceColliders, slabColliders } from './world/city/colliders';
 import { layoutCity } from './world/city/layout';
-import { mapBounds, parseMap } from './world/city/map';
+import { cellCenter, mapBounds, parseMap } from './world/city/map';
 import { buildNavGraph } from './world/city/nav';
 import { mulberry32 } from './world/city/rng';
 import { CityLife } from './world/city-life';
@@ -94,6 +100,18 @@ declare global {
       punches(): number;
       /** Mueve a un peatón tranquilo a (x, z) (para probar atropellos); devuelve su id. */
       placePedestrian(x: number, z: number): string | null;
+      /** Armas (H6): arma actual, las que tiene, munición y recarga restante (s). */
+      weapons(): {
+        current: WeaponId;
+        owned: WeaponId[];
+        ammo: Record<WeaponId, { mag: number; reserve: number }>;
+        reloading: number;
+      };
+      projectiles(): Array<{ weapon: WeaponId; x: number; z: number }>;
+      pickups(): Array<{ id: string; kind: string; weapon: WeaponId; x: number; z: number; available: boolean }>;
+      /** Fuerza el punto de mira (en el suelo) hasta `aimAt(null)`. */
+      aimAt(x: number | null, z?: number): void;
+      giveWeapon(id: WeaponId): void;
     };
   }
 }
@@ -132,9 +150,8 @@ async function boot(): Promise<void> {
   const { rapier, world } = await createPhysicsWorld();
   buildCityColliders(rapier, world, [...slabColliders(grid), ...pieceColliders(layout)], mapBounds(grid));
   const player = new Player(rapier, world, layout.spawn);
-  const input = new Input();
-
   const renderer = createRenderer(container);
+  const input = new Input(window, renderer.domElement);
   const stage = createStage();
   const rig = new IsoCameraRig();
   const [cat, city] = await Promise.all([
@@ -172,6 +189,39 @@ async function boot(): Promise<void> {
   stage.scene.add(pedRenderer.root);
   let activeVehicle: Vehicle | null = null;
   let punches = 0;
+
+  // Armas de juguete (H6): arsenal, cajitas y rayo de los proyectiles contra el mundo estático.
+  const arsenal = createArsenal();
+  const pickups = createPickups(PICKUP_SPOTS, (col, row) => cellCenter(grid, col, row));
+  let forcedAim: { x: number; z: number } | null = null;
+  const shotRay = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+  life.rayBlocked = (ax, az, bx, bz, y) => {
+    const len = Math.hypot(bx - ax, bz - az);
+    if (len < 1e-6) return null;
+    shotRay.origin = { x: ax, y, z: az };
+    shotRay.dir = { x: (bx - ax) / len, y: 0, z: (bz - az) / len };
+    const hit = world.castRay(shotRay, len, true, rapier.QueryFilterFlags.ONLY_FIXED);
+    return hit ? hit.timeOfImpact / len : null;
+  };
+  const weaponRenderer = new ProjectileRenderer(life.projectiles.items.length);
+  stage.scene.add(weaponRenderer.root);
+  const weaponModels = { bubble: createWeaponModel('bubble'), confetti: createWeaponModel('confetti') };
+  const weaponHud = new WeaponHud();
+  /** Altura del suelo bajo cada cajita (fija: se calcula una vez). */
+  const boxGround = new Map<string, number>();
+  /** Punto del suelo (a la altura `y`) bajo el mouse, o `null`. */
+  const aimRaycaster = new THREE.Raycaster();
+  const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const aimHit = new THREE.Vector3();
+  const pointerOnGround = (y: number): { x: number; z: number } | null => {
+    const p = input.pointer(performance.now() / 1000);
+    if (!p) return null;
+    const el = renderer.domElement;
+    if (el.clientWidth === 0 || el.clientHeight === 0) return null;
+    aimRaycaster.setFromCamera(new THREE.Vector2((p.x / el.clientWidth) * 2 - 1, -(p.y / el.clientHeight) * 2 + 1), rig.camera);
+    aimPlane.constant = -y;
+    return aimRaycaster.ray.intersectPlane(aimPlane, aimHit) ? { x: aimHit.x, z: aimHit.z } : null;
+  };
   // Efectos cozy de las travesuras (H5): escuchan el bus de incidentes.
   const effects = new CozyEffects();
   stage.scene.add(effects.root);
@@ -195,6 +245,15 @@ async function boot(): Promise<void> {
     stunPlayer(player.stun, inc.dirX ?? 0, inc.dirZ ?? 0, RETALIATE.push, RETALIATE.stunTime);
     effects.word('ay', player.current.x, player.current.y + 1.4, player.current.z);
     effects.stars(player.current.x, player.current.y + 0.9, player.current.z, 5);
+  });
+  // Armas (H6): burbujas que revientan, confeti, autos asustados y cajitas.
+  life.incidents.on('bubble_popped', (inc) => effects.bubblePop(inc.x, pedHeight(inc.target) + 0.6, inc.z));
+  life.incidents.on('vehicle_shot', (inc) => {
+    const v = vehicles.find((o) => o.id === inc.target);
+    if (v && inc.detail === 'confetti' && life.isTraffic(v)) effects.anger(v.currentPos.x, v.currentPos.y + 1.3, v.currentPos.z);
+  });
+  life.incidents.on('pickup_taken', (inc) => {
+    effects.stars(inc.x, player.current.y + 0.7, inc.z, 6);
   });
   const ejectedDrivers: EjectedDriverVisual[] = [];
 
@@ -266,7 +325,7 @@ async function boot(): Promise<void> {
     hintEl = document.createElement('div');
     hintEl.className = 'hint';
     hintEl.textContent =
-      'WASD / flechas: mover · Shift: correr · Espacio: saltar · J: ¡poc! · E/F: subir/bajar auto · F3: depuración';
+      'WASD: mover · Shift: correr · Espacio: saltar · J: ¡poc! · K / clic: disparar · R: recargar · Q: cambiar arma · E/F: auto · F3: depuración';
     document.body.appendChild(hintEl);
   }
 
@@ -288,6 +347,30 @@ async function boot(): Promise<void> {
         life.punch({ x: player.current.x, z: player.current.z, facing: player.loco.facing }, combo);
       }
 
+      // Armas (H6): manejando o mareado no se dispara (el toque se consume igual).
+      const canShoot = !activeVehicle && !player.isStunned;
+      const shootPressed = input.consumePressed('shoot');
+      const shot = stepArsenal(
+        arsenal,
+        {
+          shoot: canShoot && (shootPressed || input.isHeld('shoot')),
+          reload: input.consumePressed('reload'),
+          switchWeapon: input.consumePressed('switchWeapon'),
+        },
+        dt,
+      );
+      if (shot === 'fired') {
+        const c = player.current;
+        const aim = forcedAim ?? pointerOnGround(c.y);
+        const dir = life.shoot({ x: c.x, y: c.y, z: c.z, facing: player.loco.facing }, WEAPONS[arsenal.current], aim);
+        player.face(Math.atan2(dir.dirX, dir.dirZ));
+      } else if (shot === 'click') {
+        effects.word('click', player.current.x, player.current.y + 1.3, player.current.z);
+      }
+      for (const box of stepPickups(pickups, activeVehicle ? null : player.current, arsenal, dt)) {
+        life.incidents.emit({ type: 'pickup_taken', x: box.x, z: box.z, time: life.now, actor: 'player', target: box.id, detail: box.weapon });
+      }
+
       // Tráfico y peatones antes de la física (el tráfico fija sus poses cinemáticas).
       const pv = player.loco.velocity;
       life.step(
@@ -301,6 +384,13 @@ async function boot(): Promise<void> {
         },
         ejectedDrivers.map((d) => ({ x: d.state.x, z: d.state.z })),
       );
+
+      // Impactos de los proyectiles de este paso (a la altura del disparo).
+      for (const hit of life.projectileHits) {
+        const y = player.current.y + 0.8;
+        if (hit.weapon === 'confetti') effects.confetti(hit.x, y, hit.z);
+        else if (hit.targets.length === 0) effects.bubblePop(hit.x, y, hit.z, hit.vehicles.length > 0);
+      }
 
       if (!activeVehicle) {
         const near = nearbyVehicle();
@@ -392,6 +482,22 @@ async function boot(): Promise<void> {
       for (const vm of vehicleModels) vm.sync(alpha);
       for (const d of ejectedDrivers) d.sync();
       pedRenderer.sync(life.peds, renderPos, PED_VIEW_RADIUS);
+      weaponRenderer.update(
+        life.projectiles.items,
+        pickups,
+        (x, z) => {
+          const key = `${x},${z}`;
+          let y = boxGround.get(key);
+          if (y === undefined) {
+            y = groundBelow(x, 5, z) ?? 0;
+            boxGround.set(key, y);
+          }
+          return y;
+        },
+        frameSeconds,
+      );
+      weaponHud.update(arsenal);
+      cat.hold(activeVehicle ? null : weaponModels[arsenal.current]);
 
       const { previous: a, current: b } = player;
       renderPos.set(a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, a.z + (b.z - a.z) * alpha);
@@ -444,7 +550,7 @@ async function boot(): Promise<void> {
           ? `${activeVehicle.spec.name} · W/S: acelerar/frenar · A/D: girar · Espacio: derrape · E/F: bajar`
           : near
             ? `E / F: ${near.occupiedBy === 'npc' ? 'robar' : 'subir a'} ${near.spec.name}`
-            : 'WASD / flechas: mover · Shift: correr · Espacio: saltar · J: ¡poc! · E/F: subir/bajar auto · F3: depuración';
+            : 'WASD: mover · Shift: correr · Espacio: saltar · J: ¡poc! · K / clic: disparar · R: recargar · Q: cambiar arma · E/F: auto · F3: depuración';
       }
 
       rig.follow(focus, frameSeconds);
@@ -533,6 +639,19 @@ async function boot(): Promise<void> {
     face: (angle) => player.face(angle),
     playerStunned: () => player.isStunned,
     punches: () => punches,
+    weapons: () => ({
+      current: arsenal.current,
+      owned: [...arsenal.owned],
+      ammo: structuredClone(arsenal.ammo),
+      reloading: arsenal.reloading,
+    }),
+    projectiles: () => life.projectiles.items.filter((p) => p.active).map((p) => ({ weapon: p.weapon, x: p.x, z: p.z })),
+    pickups: () =>
+      pickups.map((p) => ({ id: p.id, kind: p.kind, weapon: p.weapon, x: p.x, z: p.z, available: p.respawnIn === 0 })),
+    aimAt: (x, z) => {
+      forcedAim = x === null ? null : { x, z: z ?? 0 };
+    },
+    giveWeapon: (id) => giveWeapon(arsenal, id),
     placePedestrian: (x, z) => {
       const p = life.peds.peds.find((o) => o.reaction === 'none' && o.activity !== 'sit');
       if (!p) return null;

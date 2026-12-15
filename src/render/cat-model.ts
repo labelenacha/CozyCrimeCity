@@ -22,6 +22,10 @@ export class CatModel {
 
   /** Medidas del modelo ya escalado (m): ancho (x), alto (y) y largo (z). */
   readonly size = new THREE.Vector3();
+  /** Lo que lleva en la mano (arma de juguete). */
+  private held: THREE.Object3D | null = null;
+  /** Posición de la mano derecha respecto de la raíz, en la pose de descanso. */
+  private readonly handAnchor = new THREE.Vector3();
 
   private constructor(gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] }, height: number) {
     this.root.add(gltf.scene);
@@ -71,6 +75,25 @@ export class CatModel {
       this.actions.set(name, action);
     }
     this.play('idle', 0);
+
+    // Mano derecha en la pose inicial; si el modelo no tiene mano, frente al pecho.
+    const hand = gltf.scene.getObjectByName('hand_r');
+    this.root.updateMatrixWorld(true);
+    if (hand) this.root.worldToLocal(hand.getWorldPosition(this.handAnchor));
+    else this.handAnchor.set(-0.15, height * 0.45, 0.15);
+  }
+
+  /**
+   * Pone un objeto en la mano derecha, apuntando al frente (+Z de la raíz); `null` lo guarda.
+   * Va colgado de la raíz y no del hueso: el eje del hueso no apunta al frente (greybox hasta el clip `shoot`).
+   */
+  hold(item: THREE.Object3D | null): void {
+    if (this.held === item) return;
+    if (this.held) this.root.remove(this.held);
+    this.held = item;
+    if (!item) return;
+    item.position.copy(this.handAnchor).add(new THREE.Vector3(0, 0, 0.08));
+    this.root.add(item);
   }
 
   static async load(url: string, height: number): Promise<CatModel> {

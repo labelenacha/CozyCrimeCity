@@ -51,6 +51,8 @@ export interface TrafficCar {
   junctionWait: number;
   /** Segundos seguidos sin avanzar (para que la ciudad recicle autos atascados). */
   stuck: number;
+  /** Tiempo restante frenado del susto (s), p. ej. tras un estallido de confeti. */
+  startled: number;
 }
 
 export interface TrafficPose {
@@ -108,10 +110,17 @@ export class TrafficSystem {
       waitingFor: 'nothing',
       junctionWait: 0,
       stuck: 0,
+      startled: 0,
     };
     this.extendRoute(car, 40);
     this.cars.set(id, car);
     return car;
+  }
+
+  /** El auto frena del susto hasta quedar quieto durante `seconds` y después sigue. */
+  startle(id: string, seconds: number): void {
+    const car = this.cars.get(id);
+    if (car) car.startled = Math.max(car.startled, seconds);
   }
 
   /** Quita un auto (robado o devuelto al pool) y libera sus reservas. */
@@ -258,12 +267,14 @@ export class TrafficSystem {
     const changingLane = Math.abs(car.lateralTarget - car.lateral) > 0.05;
     const vmax = turning || changingLane ? Math.min(car.cruise, TRAFFIC.turnSpeed) : car.cruise;
     const vgap = Math.sqrt(2 * TRAFFIC.decel * Math.max(0, gap));
-    const target = Math.min(vmax, vgap);
+    const startled = car.startled > 0;
+    car.startled = Math.max(0, car.startled - dt);
+    const target = startled ? 0 : Math.min(vmax, vgap);
     car.speed =
       target < car.speed ? Math.max(target, car.speed - TRAFFIC.maxDecel * dt) : Math.min(target, car.speed + TRAFFIC.accel * dt);
 
-    // 5) Avanza sobre la ruta.
-    car.stuck = car.speed > 0.2 ? 0 : car.stuck + dt;
+    // 5) Avanza sobre la ruta. Frenado del susto no cuenta como trabado.
+    car.stuck = car.speed > 0.2 || startled ? 0 : car.stuck + dt;
     car.s += car.speed * dt;
     while (car.s > car.route[0]!.length) {
       car.s -= car.route[0]!.length;

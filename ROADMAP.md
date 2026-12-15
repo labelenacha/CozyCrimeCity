@@ -1,4 +1,4 @@
-# CrimeCozyCity — Roadmap
+# CozyCrimeCity — Roadmap
 
 > Plan de trabajo por **hitos iterativos**. Cada hito termina en una **demo jugable en el navegador**
 > (escritorio y móvil) que se puede mostrar y probar. Se avanza al siguiente hito solo cuando el
@@ -176,16 +176,22 @@ Diseño y plan en `docs/superpowers/`.
 
 **Objetivo:** disparar a distancia con armas caricaturescas.
 
-- [ ] Definir el tipo de armas (propuesta: lanzaburbujas, pistola de agua, cañón de confeti, honda de malvaviscos).
-- [ ] Datos en `src/data/weapons` (cadencia, alcance, munición, efecto, proyectil).
-- [ ] Apuntado asistido para vista isométrica (auto-apuntar al objetivo más cercano en el cono de mira; en PC, mouse).
-- [ ] Proyectiles con pool, impactos con VFX (burbujas que revientan, confeti, salpicaduras).
-- [ ] Munición, recarga y cambio de arma (rueda/botones).
-- [ ] Recoger armas y munición en el mundo; disparar desde el vehículo (opcional en MVP).
+- [x] Definir el tipo de armas: **lanzaburbujas** y **cañón de confeti** (15 dic 2026).
+- [x] Datos en `src/data/weapons` (cadencia, alcance, munición, efecto, proyectil).
+- [x] Apuntado asistido para vista isométrica (auto-apuntar al objetivo más cercano en el cono de mira; en PC, mouse).
+- [x] Proyectiles con pool, impactos con VFX (burbujas que revientan, confeti, salpicaduras).
+- [x] Munición, recarga y cambio de arma (rueda/botones).
+- [x] Recoger armas y munición en el mundo. Disparar desde el vehículo: **pospuesto** (opcional en el MVP).
 
 **Definición de hecho:** se puede disparar a NPCs y autos con al menos 2 armas, en PC y móvil, con apuntado cómodo en ambas.
 
-**Decisiones a cerrar:** tipo exacto de armas y proyectiles.
+**Resultado:** el gatito empieza con el lanzaburbujas (12 por cargador, ~5 tiros/s, 7 m): la burbuja envuelve al
+peatón, que flota 1,2 s y al reventar ("¡plop!") queda mareado; una segunda burbuja lo deja K.O. El cañón de confeti
+(3 por cargador, 14 m) se recoge en una cajita de la plaza y su estallido ("¡paf!") deja K.O. a todos en 1,8 m, empuja a los
+autos estacionados y hace frenar del susto al tráfico. Recarga sola al vaciar el cargador (o con `R`), "¡clic!" sin munición,
+cajitas de munición que reaparecen a los 30 s y HUD tipo pegatina arriba a la derecha. En PC se apunta con el mouse; en
+táctil y mando, auto-apuntado en un cono de 40° (botones "¡Fiu!" y "Cambiar"). Los testigos reaccionan a los disparos igual
+que a los golpes. +4 draw calls (68 en la prueba). Diseño y plan en `docs/superpowers/`.
 
 ---
 
