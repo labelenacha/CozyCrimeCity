@@ -30,7 +30,12 @@ export interface VehicleSpec {
   readonly engineForce: number;
   readonly brakeForce: number;
   readonly maxSteerRad: number;
-  /** Rigidez lateral de las llantas (agarre normal y derrape leve). */
+  /**
+   * Rigidez lateral de las llantas (agarre normal y derrape leve). Es el multiplicador del impulso
+   * lateral de Rapier (`setWheelSideFrictionStiffness`): 1 anula el deslizamiento lateral en un paso.
+   * No debe pasar de 1: con más, el impulso sobrecorrige y el chasis queda vibrando de lado
+   * (±0,7 m/s cada paso), lo que `currentVehicleSpeed()` lee como marcha atrás y el acelerador frena.
+   */
   readonly grip: number;
   readonly driftGrip: number;
   readonly restitution: number;
@@ -65,8 +70,8 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     engineForce: 5800,
     brakeForce: 75,
     maxSteerRad: 0.58,
-    grip: 4.5,
-    driftGrip: 1.5,
+    grip: 1.0,
+    driftGrip: 0.35,
     restitution: 0.35,
     suspensionRestLength: 0.26,
     suspensionStiffness: 42,
@@ -96,8 +101,8 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     engineForce: 2100,
     brakeForce: 34,
     maxSteerRad: 0.68,
-    grip: 5.0,
-    driftGrip: 1.8,
+    grip: 1.0,
+    driftGrip: 0.36,
     restitution: 0.3,
     suspensionRestLength: 0.2,
     suspensionStiffness: 38,
