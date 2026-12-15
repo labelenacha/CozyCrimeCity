@@ -7,10 +7,18 @@ import { PLAYER_CENTER_HEIGHT, Player } from './entities/player';
 import { BlobShadow } from './render/blob-shadow';
 import { IsoCameraRig } from './render/camera-rig';
 import { CatModel } from './render/cat-model';
+import { CityRenderer } from './render/city-renderer';
+import { ModelLibrary } from './render/model-library';
+import { buildNavDebug } from './render/nav-debug';
 import { createRenderer, createStage } from './render/stage';
 import { DebugPanel } from './ui/debug-panel';
 import { TouchControls } from './ui/touch-controls';
-import { buildGreyboxColliders } from './world/greybox';
+import { BARRIO_1 } from './data/maps/barrio-1';
+import { pieceColliders, slabColliders } from './world/city/colliders';
+import { layoutCity } from './world/city/layout';
+import { mapBounds, parseMap } from './world/city/map';
+import { buildNavGraph } from './world/city/nav';
+import { buildCityColliders } from './world/city/physics';
 import { createPhysicsWorld } from './world/physics';
 
 /** Ganchos de depuración/pruebas: Playwright los usa para verificar que el juego corre. */
@@ -23,6 +31,12 @@ declare global {
       clip(): string | null;
       clips(): string[];
       teleport(x: number, y: number, z: number): void;
+      /** Draw calls del último cuadro (sombras incluidas). */
+      drawCalls(): number;
+      cityStats(): { instances: number; meshes: number };
+      /** Punto de interés del barrio; lanza si no existe. */
+      landmark(name: string): { x: number; y: number; z: number };
+      spawn(): { x: number; y: number; z: number };
     };
   }
 }
@@ -51,15 +65,23 @@ async function boot(): Promise<void> {
     return;
   }
 
+  const grid = parseMap(BARRIO_1);
+  const layout = layoutCity(grid);
+
   const { rapier, world } = await createPhysicsWorld();
-  buildGreyboxColliders(rapier, world);
-  const player = new Player(rapier, world);
+  buildCityColliders(rapier, world, [...slabColliders(grid), ...pieceColliders(layout)], mapBounds(grid));
+  const player = new Player(rapier, world, layout.spawn);
   const input = new Input();
 
   const renderer = createRenderer(container);
   const stage = createStage();
   const rig = new IsoCameraRig();
-  const cat = await CatModel.load(import.meta.env.BASE_URL + PLAYER_MODEL_URL, PLAYER_MODEL_HEIGHT);
+  const [cat, city] = await Promise.all([
+    CatModel.load(import.meta.env.BASE_URL + PLAYER_MODEL_URL, PLAYER_MODEL_HEIGHT),
+    CityRenderer.build(layout, new ModelLibrary(import.meta.env.BASE_URL)),
+  ]);
+  const navDebug = buildNavDebug(buildNavGraph(grid));
+  stage.scene.add(city.root, navDebug);
   const shadow = new BlobShadow(cat.size.x * 0.6, cat.size.z * 0.45);
   stage.scene.add(cat.root, shadow.mesh);
 
@@ -68,6 +90,10 @@ async function boot(): Promise<void> {
   touch.setVisible(coarse);
   window.addEventListener('touchstart', () => touch.setVisible(true), { once: true, passive: true });
   const debug = new DebugPanel();
+  window.addEventListener('keydown', (e) => {
+    // N alterna el dibujo del grafo de navegación, solo con el panel de depuración visible.
+    if (e.code === 'KeyN' && debug.isVisible) navDebug.visible = !navDebug.visible;
+  });
 
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = container;
@@ -88,6 +114,9 @@ async function boot(): Promise<void> {
     return hit ? feetY + 0.1 - hit.timeOfImpact : null;
   };
 
+  // Se reinicia a mano al empezar cada cuadro para que las draw calls incluyan la pasada de sombras.
+  renderer.info.autoReset = false;
+  let drawCalls = 0;
   let steps = 0;
   const loop = new GameLoop({
     update(dt) {
@@ -99,6 +128,7 @@ async function boot(): Promise<void> {
       steps++;
     },
     render(alpha, frameSeconds) {
+      renderer.info.reset();
       const { previous: a, current: b } = player;
       renderPos.set(a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, a.z + (b.z - a.z) * alpha);
       const facing = player.previousFacing + wrapAngle(player.currentFacing - player.previousFacing) * alpha;
@@ -114,6 +144,7 @@ async function boot(): Promise<void> {
       rig.follow(focus, frameSeconds);
       stage.followShadow(focus);
       renderer.render(stage.scene, rig.camera);
+      drawCalls = renderer.info.render.calls;
 
       debug.update(frameSeconds, () => ({
         state: player.loco.anim,
@@ -121,7 +152,9 @@ async function boot(): Promise<void> {
         speed: Math.hypot(v.x, v.z).toFixed(2),
         vy: v.y.toFixed(2),
         pos: `${b.x.toFixed(1)}, ${b.y.toFixed(2)}, ${b.z.toFixed(1)}`,
-        calls: renderer.info.render.calls,
+        calls: drawCalls,
+        inst: city.instanceCount,
+        meshes: city.meshCount,
       }));
     },
   });
@@ -134,12 +167,20 @@ async function boot(): Promise<void> {
     clip: () => cat.currentClip,
     clips: () => cat.clipNames,
     teleport: (x, y, z) => player.teleport({ x, y, z }),
+    drawCalls: () => drawCalls,
+    cityStats: () => ({ instances: city.instanceCount, meshes: city.meshCount }),
+    landmark: (name) => {
+      const l = layout.landmarks[name];
+      if (!l) throw new Error(`landmark desconocido: ${name}`);
+      return { ...l };
+    },
+    spawn: () => ({ ...layout.spawn }),
   };
 
   if (!coarse) {
     const hint = document.createElement('div');
     hint.className = 'hint';
-    hint.textContent = 'WASD / flechas: mover · Shift: correr · Espacio: saltar · F3: depuración';
+    hint.textContent = 'WASD / flechas: mover · Shift: correr · Espacio: saltar · F3: depuración (N: grafo)';
     document.body.appendChild(hint);
   }
   document.body.dataset.ready = 'true';

@@ -36,7 +36,6 @@ export const PLAYER_BODY = {
   maxStepHeight: 0.35,
   /** Pendiente máxima que puede subir (grados). */
   maxSlopeDeg: 45,
-  spawn: { x: 0, y: 1, z: 2 },
 } as const;
 
 /** Modelo 3D del protagonista (relativo a la base pública del sitio). */

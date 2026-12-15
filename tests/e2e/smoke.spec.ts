@@ -1,4 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { BARRIO_1 } from '../../src/data/maps/barrio-1';
+import { layoutCity } from '../../src/world/city/layout';
+import { parseMap } from '../../src/world/city/map';
 
 async function ready(page: Page): Promise<void> {
   await page.goto('./');
@@ -8,6 +11,16 @@ async function ready(page: Page): Promise<void> {
 }
 
 const position = (page: Page) => page.evaluate(() => window.__ccc!.playerPosition());
+const spawn = (page: Page) => page.evaluate(() => window.__ccc!.spawn());
+
+/** Primer cruce (o T) del barrio, calculado con la misma lógica que usa el juego. */
+function firstCrossing(): { x: number; z: number } {
+  const inst = layoutCity(parseMap(BARRIO_1)).instances.find(
+    (i) => i.piece === 'road_cross' || i.piece === 'road_tee',
+  );
+  if (!inst) throw new Error('El barrio no tiene cruces');
+  return { x: inst.x, z: inst.z };
+}
 
 test('la maqueta carga, dibuja y simula sin errores', async ({ page }) => {
   const errors: string[] = [];
@@ -20,8 +33,34 @@ test('la maqueta carga, dibuja y simula sin errores', async ({ page }) => {
   await expect(page.locator('#app canvas')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__ccc?.steps() ?? 0)).toBeGreaterThan(30);
   const p = await position(page);
-  expect(p.y).toBeCloseTo(0, 1);
+  const s = await spawn(page);
+  expect(s.y).toBeCloseTo(0.15, 2);
+  expect(p.y).toBeCloseTo(s.y, 1);
   expect(errors).toEqual([]);
+});
+
+test('el barrio se dibuja instanciado y con pocas draw calls', async ({ page }) => {
+  await ready(page);
+  const stats = await page.evaluate(() => window.__ccc!.cityStats());
+  expect(stats.instances).toBeGreaterThan(64);
+  expect(stats.meshes).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.__ccc!.drawCalls())).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__ccc!.drawCalls())).toBeLessThan(100);
+});
+
+test('al caer fuera de la maqueta reaparece en el spawn', async ({ page }) => {
+  await ready(page);
+  const s = await spawn(page);
+  await page.evaluate(() => window.__ccc!.teleport(0, -20, 0));
+  await expect
+    .poll(
+      async () => {
+        const p = await position(page);
+        return Math.hypot(p.x - s.x, p.y - s.y, p.z - s.z);
+      },
+      { timeout: 2000 },
+    )
+    .toBeLessThan(0.3);
 });
 
 test('el gato carga con sus clips de animación', async ({ page }) => {
@@ -50,7 +89,10 @@ test.describe('escritorio', () => {
   test('correr es más rápido que caminar', async ({ page }) => {
     await ready(page);
     const run = async (shift: boolean) => {
-      await page.evaluate(() => window.__ccc!.teleport(0, 0, 2));
+      await page.evaluate(() => {
+        const s = window.__ccc!.spawn();
+        window.__ccc!.teleport(s.x, s.y, s.z);
+      });
       await page.waitForTimeout(200);
       const a = await position(page);
       if (shift) await page.keyboard.down('ShiftLeft');
@@ -76,9 +118,12 @@ test.describe('escritorio', () => {
 
   test('sube la escalera hasta la terraza', async ({ page }) => {
     await ready(page);
-    await page.evaluate(() => window.__ccc!.teleport(-4, 0, -1.5));
+    await page.evaluate(() => {
+      const l = window.__ccc!.landmark('playground');
+      window.__ccc!.teleport(l.x, l.y, l.z);
+    });
     await page.waitForTimeout(200);
-    // W + D = hacia -Z en el mundo. Se registra la altura máxima en la página (la terraza es corta).
+    // W + D = hacia -Z en el mundo (la escalera sube hacia -Z). Se registra la altura máxima en la página (la terraza es corta).
     const maxY = page.evaluate(
       () =>
         new Promise<number>((resolve) => {
@@ -97,6 +142,42 @@ test.describe('escritorio', () => {
     expect(await maxY).toBeGreaterThan(1.1);
     await page.keyboard.up('KeyW');
     await page.keyboard.up('KeyD');
+  });
+
+  test('cruza la calzada en diagonal sin trabarse en los cordones', async ({ page }) => {
+    await ready(page);
+    // Esquina SO de vereda del cruce; D = +X y -Z en el mundo: diagonal hacia la esquina NE,
+    // bajando el cordón (0,15 m) a la calzada y subiéndolo del otro lado en ángulo de 45°.
+    const c = firstCrossing();
+    const corner = 3 - 0.4;
+    await page.evaluate(([x, z]) => window.__ccc!.teleport(x, 0.15, z), [c.x - corner, c.z + corner] as const);
+    await expect.poll(() => page.evaluate(() => window.__ccc!.playerState().grounded)).toBe(true);
+    const start = await position(page);
+    // Se muestrea el estado en la página: tiempo máximo seguido en `fall`.
+    const maxFall = page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          let max = 0;
+          let since: number | null = null;
+          const end = performance.now() + 2000;
+          const tick = () => {
+            const now = performance.now();
+            if (window.__ccc!.playerState().anim === 'fall') {
+              since ??= now;
+              max = Math.max(max, now - since);
+            } else since = null;
+            if (now < end) requestAnimationFrame(tick);
+            else resolve(max / 1000);
+          };
+          tick();
+        }),
+    );
+    await page.keyboard.down('KeyD');
+    const fall = await maxFall;
+    await page.keyboard.up('KeyD');
+    const end = await position(page);
+    expect(Math.hypot(end.x - start.x, end.z - start.z)).toBeGreaterThan(4);
+    expect(fall).toBeLessThan(0.3);
   });
 });
 

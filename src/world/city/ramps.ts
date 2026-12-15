@@ -1,6 +1,6 @@
 /**
  * Rampas y escaleras (geometría de colisión). Movido desde `greybox.ts` (H1) sin cambios de
- * comportamiento; las usan el barrio modular y, hasta la tarea 7, el greybox.
+ * comportamiento; las usa el barrio modular (juegos del lote `J`).
  */
 
 export interface Block {

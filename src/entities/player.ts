@@ -35,9 +35,12 @@ export class Player {
   readonly current: Vec3;
   previousFacing: number;
   currentFacing: number;
+  /** Punto de aparición (pies), lo decide el mapa del barrio. */
+  readonly spawn: Vec3;
 
-  constructor(rapier: Rapier, world: RAPIER.World) {
-    const { spawn, radius, halfHeight, maxStepHeight, maxSlopeDeg } = PLAYER_BODY;
+  constructor(rapier: Rapier, world: RAPIER.World, spawn: Vec3) {
+    this.spawn = { ...spawn };
+    const { radius, halfHeight, maxStepHeight, maxSlopeDeg } = PLAYER_BODY;
     this.body = world.createRigidBody(
       rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(spawn.x, spawn.y + PLAYER_CENTER_HEIGHT, spawn.z),
     );
@@ -88,7 +91,7 @@ export class Player {
 
   /** Vuelve al punto de aparición (p. ej. si cae fuera del mapa). */
   respawn(): void {
-    this.teleport(PLAYER_BODY.spawn);
+    this.teleport(this.spawn);
   }
 
   /** Mueve al personaje (pies) a un punto, sin velocidad. */

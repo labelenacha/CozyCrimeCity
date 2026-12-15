@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER_BODY } from '../../src/data/player';
 import { PLAYGROUND_RAMP, PLAYGROUND_STAIRS } from '../../src/data/city-pieces';
-import { GREYBOX_RAMPS, GREYBOX_STAIRS } from '../../src/world/greybox';
 import { rampTransform, stairsBlocks, stairsRamp, type Ramp, type Stairs } from '../../src/world/city/ramps';
 
 const PLAYGROUND_RAMPS: Ramp[] = [{ ...PLAYGROUND_RAMP, color: '#fff' }];
@@ -43,7 +42,7 @@ describe('rampas', () => {
   }
 
   it('todas las rampas del barrio son subibles por el gatito', () => {
-    for (const r of [...GREYBOX_RAMPS, ...PLAYGROUND_RAMPS]) {
+    for (const r of PLAYGROUND_RAMPS) {
       const deg = (Math.atan2(r.height, r.length) * 180) / Math.PI;
       expect(deg).toBeLessThan(PLAYER_BODY.maxSlopeDeg);
     }
@@ -52,7 +51,7 @@ describe('rampas', () => {
 
 describe('escaleras', () => {
   it('los peldaños visuales y la rampa de colisión coinciden en altura y largo', () => {
-    for (const st of [...GREYBOX_STAIRS, ...PLAYGROUND_STAIRS_LIST]) {
+    for (const st of PLAYGROUND_STAIRS_LIST) {
       const blocks = stairsBlocks(st);
       const ramp = stairsRamp(st);
       expect(blocks.at(-1)!.height).toBeCloseTo(ramp.height);
@@ -63,7 +62,7 @@ describe('escaleras', () => {
   });
 
   it('la pendiente de cada escalera es subible', () => {
-    for (const st of [...GREYBOX_STAIRS, ...PLAYGROUND_STAIRS_LIST]) {
+    for (const st of PLAYGROUND_STAIRS_LIST) {
       const r = stairsRamp(st);
       expect((Math.atan2(r.height, r.length) * 180) / Math.PI).toBeLessThan(PLAYER_BODY.maxSlopeDeg);
     }
