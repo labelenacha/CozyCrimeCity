@@ -94,6 +94,16 @@ export class Player {
     this.teleport(this.spawn);
   }
 
+  /** Activa o desactiva la colisión de la cápsula al subir/bajar de un vehículo. */
+  setDriving(active: boolean): void {
+    this.collider.setEnabled(!active);
+    if (active) {
+      this.loco.velocity.x = this.loco.velocity.y = this.loco.velocity.z = 0;
+      this.loco.grounded = true;
+      this.loco.anim = 'idle';
+    }
+  }
+
   /** Mueve al personaje (pies) a un punto, sin velocidad. */
   teleport(p: Vec3): void {
     this.body.setTranslation({ x: p.x, y: p.y + PLAYER_CENTER_HEIGHT + CONTROLLER_OFFSET, z: p.z }, true);

@@ -152,12 +152,32 @@ body[data-ready='true'] .loading {
   background: #a9d6e5;
 }
 
+.touch-buttons.hidden {
+  display: none;
+}
+
 .btn-action {
   right: 14px;
   bottom: 104px;
   width: 66px;
   height: 66px;
   background: #f2b5a7;
+}
+
+.btn-accel {
+  right: 0;
+  bottom: 0;
+  width: 92px;
+  height: 92px;
+  background: #a8e0b8;
+}
+
+.btn-brake {
+  right: 104px;
+  bottom: 6px;
+  width: 72px;
+  height: 72px;
+  background: #f6b8a8;
 }
 
 /* ---------- Panel de depuración ---------- */

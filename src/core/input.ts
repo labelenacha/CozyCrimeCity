@@ -4,7 +4,7 @@ import type { Vec2 } from './iso';
  * Capa de input abstracta: el juego solo conoce acciones, no teclas ni botones.
  * Fuentes: teclado, gamepad y controles virtuales (táctiles) que llaman a `setVirtual*`.
  */
-export type ButtonAction = 'run' | 'jump' | 'interact' | 'attack';
+export type ButtonAction = 'run' | 'jump' | 'interact' | 'attack' | 'accelerate' | 'brake';
 
 export interface InputFrame {
   /** Dirección de movimiento en pantalla (x = derecha, y = arriba), magnitud 0..1. */
@@ -22,6 +22,8 @@ export const KEY_BINDINGS: Record<ButtonAction | 'up' | 'down' | 'left' | 'right
   jump: ['Space'],
   interact: ['KeyE', 'KeyF'],
   attack: ['KeyJ'],
+  accelerate: [],
+  brake: [],
 };
 
 /** Botones de un gamepad con mapeo "standard" (A, B, X, RB/RT). */
@@ -30,6 +32,8 @@ const GAMEPAD_BUTTONS: Record<ButtonAction, readonly number[]> = {
   interact: [1, 3],
   attack: [2],
   run: [5, 7],
+  accelerate: [7],
+  brake: [6],
 };
 
 const STICK_DEADZONE = 0.18;

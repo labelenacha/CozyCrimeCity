@@ -216,6 +216,8 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
 - Grafo de navegación: carriles por la derecha, senderos de peatones; cruces peatonales solo en T y cruces.
   Con el panel F3 visible, la tecla **N** muestra el grafo.
 - Ganchos `window.__ccc` de H2: `drawCalls`, `cityDrawCalls`, `cityStats`, `landmark`, `spawn`.
+- Ganchos `window.__ccc` de H3: `driving`, `vehicles`, `ejectedDrivers`, `cameraViewHeight`.
+- Vehículos (H3): datos en `src/data/vehicles.ts` (`compact`, `scooter`), lógica pura de conducción y robo en `src/systems/driving.ts`, física con `DynamicRayCastVehicleController` en `src/entities/vehicle.ts`. Controles: `E`/`F` subir/bajar, `W`/`S` acelerar/frenar/reversa, `A`/`D` girar, `Espacio` freno de mano (derrape leve); en táctil aparecen botones `Acelerar`, `Frenar` y `Bajar`.
 - Panel de depuración: **F3** o la tecla `` ` `` (o `?debug` en la URL).
 - Escaleras: se ven con peldaños pero colisionan como **rampa invisible** (el autostep de Rapier
   falla al acercarse despacio). El autostep (≤ 0,35 m) queda para cordones y bordes bajos.

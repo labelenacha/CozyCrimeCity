@@ -9,11 +9,19 @@ interface ButtonDef {
   className: string;
 }
 
-const BUTTONS: readonly ButtonDef[] = [
+const FOOT_BUTTONS: readonly ButtonDef[] = [
   { action: 'jump', label: 'Saltar', className: 'btn-jump' },
   { action: 'run', label: 'Correr', className: 'btn-run' },
   { action: 'interact', label: 'Acción', className: 'btn-action' },
 ];
+
+const DRIVE_BUTTONS: readonly ButtonDef[] = [
+  { action: 'accelerate', label: 'Acelerar', className: 'btn-accel' },
+  { action: 'brake', label: 'Frenar', className: 'btn-brake' },
+  { action: 'interact', label: 'Bajar', className: 'btn-action' },
+];
+
+export type TouchMode = 'foot' | 'driving';
 
 /**
  * Controles táctiles sobre el canvas: joystick flotante en la mitad izquierda
@@ -24,6 +32,10 @@ export class TouchControls {
   private readonly zone: HTMLDivElement;
   private readonly base: HTMLDivElement;
   private readonly knob: HTMLDivElement;
+  private readonly footGroup: HTMLDivElement;
+  private readonly driveGroup: HTMLDivElement;
+  private readonly footActionBtn: HTMLButtonElement;
+  private mode: TouchMode = 'foot';
   private pointerId: number | null = null;
   private origin = { x: 0, y: 0 };
 
@@ -39,9 +51,22 @@ export class TouchControls {
     this.zone.appendChild(this.base);
     this.root.appendChild(this.zone);
 
-    const buttons = el('div', 'touch-buttons');
-    for (const def of BUTTONS) buttons.appendChild(this.createButton(def));
-    this.root.appendChild(buttons);
+    this.footGroup = el('div', 'touch-buttons');
+    let actionBtn!: HTMLButtonElement;
+    for (const def of FOOT_BUTTONS) {
+      const btn = this.createButton(def);
+      if (def.action === 'interact') actionBtn = btn;
+      this.footGroup.appendChild(btn);
+    }
+    this.footActionBtn = actionBtn;
+
+    this.driveGroup = el('div', 'touch-buttons driving-buttons hidden');
+    for (const def of DRIVE_BUTTONS) {
+      this.driveGroup.appendChild(this.createButton(def));
+    }
+
+    this.root.appendChild(this.footGroup);
+    this.root.appendChild(this.driveGroup);
     parent.appendChild(this.root);
 
     this.zone.addEventListener('pointerdown', this.onDown);
@@ -53,6 +78,26 @@ export class TouchControls {
   /** Muestra u oculta los controles (visibles por defecto solo en pantallas táctiles). */
   setVisible(visible: boolean): void {
     this.root.classList.toggle('visible', visible);
+  }
+
+  /** Cambia entre controles a pie (Saltar/Correr/Acción) y conducción (Acelerar/Frenar/Bajar). */
+  setMode(mode: TouchMode): void {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    this.footGroup.classList.toggle('hidden', mode !== 'foot');
+    this.driveGroup.classList.toggle('hidden', mode !== 'driving');
+    // Suelta botones virtuales del modo anterior para evitar que queden pegados.
+    this.input.setVirtualButton('jump', false);
+    this.input.setVirtualButton('run', false);
+    this.input.setVirtualButton('accelerate', false);
+    this.input.setVirtualButton('brake', false);
+  }
+
+  /** Actualiza la etiqueta del botón de acción a pie (p. ej. "Subir" o "Robar" cerca de un auto). */
+  setActionLabel(label: string): void {
+    if (this.footActionBtn.textContent !== label) {
+      this.footActionBtn.textContent = label;
+    }
   }
 
   private createButton({ action, label, className }: ButtonDef): HTMLButtonElement {

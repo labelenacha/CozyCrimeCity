@@ -112,13 +112,13 @@ primer modelo low-poly del protagonista con esqueleto compartido.
 
 **Objetivo:** conducir es divertido y robar autos funciona.
 
-- [ ] Vehículo con controlador de Rapier: aceleración, freno, marcha atrás, derrape leve, choques con rebote.
-- [ ] Datos de vehículos en `src/data/vehicles` (velocidad, masa, agarre, asientos, color).
-- [ ] Entrar / salir del vehículo con `interact`; cámara se aleja un poco al conducir.
-- [ ] Autos estacionados por la ciudad.
-- [ ] **Robar auto ocupado:** el conductor animalito es sacado, patalea con nubecitas de enojo y se aleja.
-- [ ] Controles táctiles de conducción (acelerar, frenar, giro con joystick).
-- [ ] Vehículos iniciales en greybox: auto compacto y scooter.
+- [x] Vehículo con controlador de Rapier: aceleración, freno, marcha atrás, derrape leve, choques con rebote.
+- [x] Datos de vehículos en `src/data/vehicles` (velocidad, masa, agarre, asientos, color).
+- [x] Entrar / salir del vehículo con `interact`; cámara se aleja un poco al conducir.
+- [x] Autos estacionados por la ciudad.
+- [x] **Robar auto ocupado:** el conductor animalito es sacado, patalea con nubecitas de enojo y se aleja.
+- [x] Controles táctiles de conducción (acelerar, frenar, giro con joystick).
+- [x] Vehículos iniciales en greybox: auto compacto y scooter.
 
 **Definición de hecho:** se puede tomar cualquier auto, recorrer el barrio, chocar y bajarse; robar uno con conductor dentro.
 
