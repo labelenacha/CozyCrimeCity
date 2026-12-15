@@ -1,7 +1,8 @@
 /**
- * Catálogo de piezas de la ciudad: medidas y geometría local (solo datos).
- * Los modelos `.glb` se agregan en la tarea 6.
+ * Catálogo de piezas de la ciudad: medidas, geometría local, modelo `.glb` y sombras (solo datos,
+ * sin Three.js).
  */
+import type { PieceId } from '../world/city/types';
 
 /** Perfil de calle: vereda | carril | carril | vereda (suman 6 m). */
 export const SIDEWALK = 0.8;
@@ -122,4 +123,40 @@ export const PIECE_BOXES: Partial<Record<string, readonly LocalBox[]>> = {
   tree_autumn: [{ x: 0, y: 1, z: 0, hx: 0.2, hy: 1, hz: 0.2 }],
   street_lamp: [{ x: 0, y: 1.5, z: 0, hx: 0.1, hy: 1.5, hz: 0.1 }],
   bench: [{ x: 0, y: 0.225, z: 0, hx: 0.8, hy: 0.225, hz: 0.25 }],
+};
+
+/** Datos de una pieza: modelo, colisiones locales, sombras y variantes de color por instancia. */
+export interface PieceDef {
+  /** Ruta del `.glb` relativa a la base del sitio. */
+  model: string;
+  /** Cajas de colisión locales (las del playground se derivan de sus datos en `colliders.ts`). */
+  colliders: readonly LocalBox[];
+  castShadow: boolean;
+  /** Colores hex (pared) entre los que se reparte `variant`; solo las piezas con parte `*_tint`. */
+  tintPalette?: readonly string[];
+}
+
+const def = (id: PieceId, castShadow: boolean, tintPalette?: readonly string[]): PieceDef => ({
+  model: `models/city/${id}.glb`,
+  colliders: PIECE_BOXES[id] ?? [],
+  castShadow,
+  ...(tintPalette ? { tintPalette } : {}),
+});
+
+/** Paredes pastel de la casa, una por variante (`HOUSE_VARIANTS`). */
+export const HOUSE_WALL_COLORS: readonly string[] = ['#f7d6c9', '#cfe8ef', '#f6e7a8'];
+
+export const CITY_PIECES: Record<PieceId, PieceDef> = {
+  road_straight: def('road_straight', false),
+  road_corner: def('road_corner', false),
+  road_tee: def('road_tee', false),
+  road_cross: def('road_cross', false),
+  road_end: def('road_end', false),
+  lot_ground: def('lot_ground', false),
+  plaza_floor: def('plaza_floor', false),
+  house_small: def('house_small', true, HOUSE_WALL_COLORS),
+  tree_autumn: def('tree_autumn', true),
+  street_lamp: def('street_lamp', true),
+  bench: def('bench', true),
+  playground: def('playground', true),
 };
