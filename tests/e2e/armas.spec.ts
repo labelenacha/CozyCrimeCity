@@ -117,3 +117,36 @@ test('el confeti empuja a un auto estacionado', async ({ page }) => {
     )
     .toBeGreaterThan(0.1);
 });
+
+test('el HUD muestra el arma y baja la munición al disparar', async ({ page }) => {
+  await ready(page);
+  const hud = page.locator('.weapon-hud');
+  await expect(hud).toHaveAttribute('data-weapon', 'bubble');
+  await expect(hud).toHaveAttribute('data-ammo', '12 / 48');
+  await page.evaluate(() => window.__ccc!.aimAt(null));
+  await page.keyboard.press('KeyK');
+  // Bajo carga un toque puede durar más que la cadencia: el HUD debe reflejar la munición real.
+  await expect.poll(() => page.evaluate(() => window.__ccc!.weapons().ammo.bubble.mag)).toBeLessThan(12);
+  const { mag, reserve } = await page.evaluate(() => window.__ccc!.weapons().ammo.bubble);
+  await expect(hud).toHaveAttribute('data-ammo', `${mag} / ${reserve}`);
+  await page.evaluate(() => window.__ccc!.giveWeapon('confetti'));
+  await page.keyboard.press('KeyQ');
+  await expect(hud).toHaveAttribute('data-weapon', 'confetti');
+});
+
+test('en el móvil, ¡Fiu! dispara y Cambiar cambia de arma', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'solo con controles táctiles');
+  await ready(page);
+  const fiu = page.locator('.touch-btn[data-action="shoot"]');
+  const swap = page.locator('.touch-btn[data-action="switchWeapon"]');
+  await expect(fiu).toBeVisible();
+  await expect(swap).toBeVisible();
+  await page.evaluate(() => window.__ccc!.aimAt(null));
+  await fiu.tap();
+  await expect
+    .poll(() => page.evaluate(() => window.__ccc!.incidents().some((i) => i.type === 'shot_fired')))
+    .toBe(true);
+  await page.evaluate(() => window.__ccc!.giveWeapon('confetti'));
+  await swap.tap();
+  await expect.poll(() => page.evaluate(() => window.__ccc!.weapons().current)).toBe('confetti');
+});

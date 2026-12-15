@@ -39,7 +39,7 @@ const MUZZLE_FORWARD = 0.4;
 /** Un auto del tráfico frena del susto este tiempo ante el confeti (s). */
 const STARTLE_TIME = 1.2;
 /** Empujón del confeti a un auto con física (m/s). */
-const CONFETTI_NUDGE = 2.5;
+const CONFETTI_NUDGE = 4;
 
 /**
  * La ciudad viva (H4): une el tráfico y los peatones (lógica pura) con los vehículos de Rapier,

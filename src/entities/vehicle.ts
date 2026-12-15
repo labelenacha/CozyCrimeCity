@@ -23,6 +23,9 @@ const IDLE_INPUT: DriveInput = { throttle: 0, steer: 0, handbrake: false };
  * (`DynamicRayCastVehicleController`): aceleración, freno, marcha atrás,
  * derrape leve y choques con rebote.
  */
+/** Velocidad vertical del saltito al recibir un empujón (m/s). */
+const NUDGE_HOP = 1.5;
+
 export class Vehicle {
   readonly id: string;
   readonly kind: VehicleKind;
@@ -190,11 +193,11 @@ export class Vehicle {
   }
 
   /** Coloca el vehículo (teletransporte, sin interpolar) y lo activa. */
-  /** Empujoncito horizontal (cambio de velocidad en m/s); solo si el cuerpo tiene física. */
+  /** Empujoncito (cambio de velocidad en m/s) con un saltito; solo si el cuerpo tiene física. */
   nudge(dirX: number, dirZ: number, strength: number): void {
     if (!this.active || !this.body.isDynamic()) return;
-    const m = this.body.mass() * strength;
-    this.body.applyImpulse({ x: dirX * m, y: 0, z: dirZ * m }, true);
+    const m = this.body.mass();
+    this.body.applyImpulse({ x: dirX * m * strength, y: m * NUDGE_HOP, z: dirZ * m * strength }, true);
   }
 
   placeAt(x: number, z: number, yaw: number): void {

@@ -18,9 +18,11 @@ import { CozyEffects } from './render/effects';
 import { EjectedDriverVisual } from './render/ejected-driver';
 import { ModelLibrary } from './render/model-library';
 import { PedestrianRenderer } from './render/pedestrian-renderer';
+import { ProjectileRenderer } from './render/projectile-renderer';
 import { buildNavDebug } from './render/nav-debug';
 import { createRenderer, createStage } from './render/stage';
 import { VehicleModel } from './render/vehicle-model';
+import { createWeaponModel } from './render/weapon-models';
 import { stepAttack, stunPlayer } from './systems/combat';
 import { buildDriveInput, createEjectedDriver, findNearestVehicle, stepEjectedDriver } from './systems/driving';
 import type { Incident } from './systems/incidents';
@@ -28,6 +30,7 @@ import { createPickups, stepPickups } from './systems/pickups';
 import { createArsenal, giveWeapon, stepArsenal } from './systems/weapons';
 import { DebugPanel } from './ui/debug-panel';
 import { TouchControls } from './ui/touch-controls';
+import { WeaponHud } from './ui/weapon-hud';
 import { pieceColliders, slabColliders } from './world/city/colliders';
 import { layoutCity } from './world/city/layout';
 import { cellCenter, mapBounds, parseMap } from './world/city/map';
@@ -200,6 +203,12 @@ async function boot(): Promise<void> {
     const hit = world.castRay(shotRay, len, true, rapier.QueryFilterFlags.ONLY_FIXED);
     return hit ? hit.timeOfImpact / len : null;
   };
+  const weaponRenderer = new ProjectileRenderer(life.projectiles.items.length);
+  stage.scene.add(weaponRenderer.root);
+  const weaponModels = { bubble: createWeaponModel('bubble'), confetti: createWeaponModel('confetti') };
+  const weaponHud = new WeaponHud();
+  /** Altura del suelo bajo cada cajita (fija: se calcula una vez). */
+  const boxGround = new Map<string, number>();
   /** Punto del suelo (a la altura `y`) bajo el mouse, o `null`. */
   const aimRaycaster = new THREE.Raycaster();
   const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -236,6 +245,15 @@ async function boot(): Promise<void> {
     stunPlayer(player.stun, inc.dirX ?? 0, inc.dirZ ?? 0, RETALIATE.push, RETALIATE.stunTime);
     effects.word('ay', player.current.x, player.current.y + 1.4, player.current.z);
     effects.stars(player.current.x, player.current.y + 0.9, player.current.z, 5);
+  });
+  // Armas (H6): burbujas que revientan, confeti, autos asustados y cajitas.
+  life.incidents.on('bubble_popped', (inc) => effects.bubblePop(inc.x, pedHeight(inc.target) + 0.6, inc.z));
+  life.incidents.on('vehicle_shot', (inc) => {
+    const v = vehicles.find((o) => o.id === inc.target);
+    if (v && inc.detail === 'confetti' && life.isTraffic(v)) effects.anger(v.currentPos.x, v.currentPos.y + 1.3, v.currentPos.z);
+  });
+  life.incidents.on('pickup_taken', (inc) => {
+    effects.stars(inc.x, player.current.y + 0.7, inc.z, 6);
   });
   const ejectedDrivers: EjectedDriverVisual[] = [];
 
@@ -307,7 +325,7 @@ async function boot(): Promise<void> {
     hintEl = document.createElement('div');
     hintEl.className = 'hint';
     hintEl.textContent =
-      'WASD / flechas: mover · Shift: correr · Espacio: saltar · J: ¡poc! · E/F: subir/bajar auto · F3: depuración';
+      'WASD: mover · Shift: correr · Espacio: saltar · J: ¡poc! · K / clic: disparar · R: recargar · Q: cambiar arma · E/F: auto · F3: depuración';
     document.body.appendChild(hintEl);
   }
 
@@ -366,6 +384,13 @@ async function boot(): Promise<void> {
         },
         ejectedDrivers.map((d) => ({ x: d.state.x, z: d.state.z })),
       );
+
+      // Impactos de los proyectiles de este paso (a la altura del disparo).
+      for (const hit of life.projectileHits) {
+        const y = player.current.y + 0.8;
+        if (hit.weapon === 'confetti') effects.confetti(hit.x, y, hit.z);
+        else if (hit.targets.length === 0) effects.bubblePop(hit.x, y, hit.z, hit.vehicles.length > 0);
+      }
 
       if (!activeVehicle) {
         const near = nearbyVehicle();
@@ -457,6 +482,22 @@ async function boot(): Promise<void> {
       for (const vm of vehicleModels) vm.sync(alpha);
       for (const d of ejectedDrivers) d.sync();
       pedRenderer.sync(life.peds, renderPos, PED_VIEW_RADIUS);
+      weaponRenderer.update(
+        life.projectiles.items,
+        pickups,
+        (x, z) => {
+          const key = `${x},${z}`;
+          let y = boxGround.get(key);
+          if (y === undefined) {
+            y = groundBelow(x, 5, z) ?? 0;
+            boxGround.set(key, y);
+          }
+          return y;
+        },
+        frameSeconds,
+      );
+      weaponHud.update(arsenal);
+      cat.hold(activeVehicle ? null : weaponModels[arsenal.current]);
 
       const { previous: a, current: b } = player;
       renderPos.set(a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, a.z + (b.z - a.z) * alpha);
@@ -509,7 +550,7 @@ async function boot(): Promise<void> {
           ? `${activeVehicle.spec.name} · W/S: acelerar/frenar · A/D: girar · Espacio: derrape · E/F: bajar`
           : near
             ? `E / F: ${near.occupiedBy === 'npc' ? 'robar' : 'subir a'} ${near.spec.name}`
-            : 'WASD / flechas: mover · Shift: correr · Espacio: saltar · J: ¡poc! · E/F: subir/bajar auto · F3: depuración';
+            : 'WASD: mover · Shift: correr · Espacio: saltar · J: ¡poc! · K / clic: disparar · R: recargar · Q: cambiar arma · E/F: auto · F3: depuración';
       }
 
       rig.follow(focus, frameSeconds);

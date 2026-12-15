@@ -52,7 +52,11 @@ body[data-ready='true'] .loading {
   font-size: 0.9rem;
   font-weight: 600;
   pointer-events: none;
-  white-space: nowrap;
+  /* En pantallas angostas la ayuda se parte en dos líneas en vez de salirse. */
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+  border-radius: 20px;
 }
 
 /* ---------- Controles táctiles ---------- */
@@ -112,8 +116,8 @@ body[data-ready='true'] .loading {
   position: absolute;
   right: max(20px, env(safe-area-inset-right));
   bottom: max(20px, env(safe-area-inset-bottom));
-  width: 210px;
-  height: 170px;
+  width: 270px;
+  height: 180px;
 }
 
 .touch-btn {
@@ -172,6 +176,23 @@ body[data-ready='true'] .loading {
   background: #d9c8f0;
 }
 
+.btn-shoot {
+  right: 186px;
+  bottom: 28px;
+  width: 76px;
+  height: 76px;
+  background: #cdeaf3;
+}
+
+.btn-switch {
+  right: 176px;
+  bottom: 116px;
+  width: 58px;
+  height: 58px;
+  font-size: 0.7rem;
+  background: #f9d3e0;
+}
+
 .btn-accel {
   right: 0;
   bottom: 0;
@@ -186,6 +207,62 @@ body[data-ready='true'] .loading {
   width: 72px;
   height: 72px;
   background: #f6b8a8;
+}
+
+/* ---------- HUD del arma (H6) ---------- */
+.weapon-hud {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 6px;
+  border: 3px solid #fff;
+  border-radius: 999px;
+  background: rgb(255 248 239 / 0.88);
+  box-shadow: 0 4px 0 rgb(107 74 58 / 0.2);
+  color: var(--cocoa);
+  font-weight: 800;
+  pointer-events: none;
+  user-select: none;
+}
+
+.weapon-hud .icon {
+  width: 34px;
+  height: 34px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: inset 0 -4px 0 rgb(107 74 58 / 0.15);
+}
+
+.weapon-hud .name {
+  font-size: 0.75rem;
+  line-height: 1.1;
+}
+
+.weapon-hud .ammo {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.weapon-hud .ammo.empty {
+  color: #c97a6a;
+}
+
+.weapon-hud .reload {
+  height: 5px;
+  margin-top: 3px;
+  border-radius: 999px;
+  background: rgb(107 74 58 / 0.15);
+  overflow: hidden;
+}
+
+.weapon-hud .reload > div {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: #a8e0b8;
 }
 
 /* ---------- Panel de depuración ---------- */
