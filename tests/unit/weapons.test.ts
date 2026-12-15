@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WEAPONS } from '../../src/data/weapons';
-import { createArsenal, giveAmmo, giveWeapon, pickAimTarget, stepArsenal, type Arsenal } from '../../src/systems/weapons';
+import { createArsenal, fineArsenal, giveAmmo, giveWeapon, pickAimTarget, stepArsenal, type Arsenal } from '../../src/systems/weapons';
 
 const DT = 1 / 60;
 const NONE = { shoot: false, reload: false, switchWeapon: false };
@@ -120,5 +120,25 @@ describe('pickAimTarget', () => {
 
   it('sin candidatos devuelve null', () => {
     expect(pickAimTarget(o, [], 7, 40)).toBeNull();
+  });
+});
+
+describe('multa al ser atrapado (H7)', () => {
+  it('pierde el cañón de confeti y la munición vuelve a la inicial', () => {
+    const a = createArsenal();
+    giveWeapon(a, 'confetti');
+    a.current = 'confetti';
+    a.ammo.bubble = { mag: 2, reserve: 0 };
+    a.reloading = 0.5;
+    expect(fineArsenal(a)).toEqual(['confetti']);
+    expect(a.owned).toEqual(['bubble']);
+    expect(a.current).toBe('bubble');
+    expect(a.ammo.bubble).toEqual(createArsenal().ammo.bubble);
+    expect(a.ammo.confetti).toEqual({ mag: 0, reserve: 0 });
+    expect(a.reloading).toBe(0);
+  });
+
+  it('sin armas extra no pierde ninguna', () => {
+    expect(fineArsenal(createArsenal())).toEqual([]);
   });
 });

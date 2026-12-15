@@ -11,6 +11,7 @@ const WORDS = {
   plop: { text: '¡plop!', fill: '#cdeaf3' },
   paf: { text: '¡paf!', fill: '#f9d3e0' },
   click: { text: '¡clic!', fill: '#ece0cc' },
+  alto: { text: '¡alto!', fill: '#bcd0f2' },
 } as const;
 export type EffectWord = keyof typeof WORDS;
 

@@ -30,6 +30,8 @@ export class VehicleModel {
   private readonly frontPivots: THREE.Group[] = [];
   private readonly wheelMeshes: THREE.Object3D[] = [];
   private readonly npcDriver: THREE.Mesh;
+  /** Barrita de luces de la patrulla (H7), que gira como una sirena de juguete. */
+  private siren: THREE.Mesh | null = null;
 
   private readonly qPrev = new THREE.Quaternion();
   private readonly qCurr = new THREE.Quaternion();
@@ -82,6 +84,7 @@ export class VehicleModel {
     }
 
     this.npcDriver.visible = v.occupiedBy === 'npc';
+    if (this.siren) this.siren.rotation.y += 0.18;
 
     const groundY = Math.max(0, this.root.position.y - v.spec.height * 0.5 - v.spec.groundClearance);
     this.shadow.update(this.root.position.x, groundY + 0.02, this.root.position.z, groundY, v.yaw);
@@ -113,6 +116,21 @@ export class VehicleModel {
         PALETTE.trim,
       ),
     );
+
+    if (this.vehicle.spawn.police) {
+      // Patrulla (H7): franja azul a los costados y barrita de luces rosa/celeste en el techo.
+      parts.push(colored(new THREE.BoxGeometry(s.width + 0.02, 0.16, s.length * 0.7).translate(0, 0.02, 0), POLICE_STRIPE));
+      const bar = mergeGeometries([
+        colored(new THREE.BoxGeometry(0.62, 0.06, 0.2), PALETTE.trim),
+        colored(new THREE.SphereGeometry(0.1, 10, 8).scale(1.4, 0.9, 1).translate(-0.2, 0.08, 0), SIREN_PINK),
+        colored(new THREE.SphereGeometry(0.1, 10, 8).scale(1.4, 0.9, 1).translate(0.2, 0.08, 0), SIREN_BLUE),
+      ], false);
+      if (bar) {
+        this.siren = new THREE.Mesh(bar, sirenMaterial());
+        this.siren.position.set(0, cabinY + cabinH * 0.45 + 0.09, cabinZ);
+        this.root.add(this.siren);
+      }
+    }
 
     // Paragolpes delantero y trasero.
     parts.push(
@@ -224,6 +242,16 @@ export class VehicleModel {
     this.root.add(rearWheel);
     this.wheelMeshes.push(rearWheel);
   }
+}
+
+const POLICE_STRIPE = '#6f8fcf';
+const SIREN_PINK = '#ff9ec8';
+const SIREN_BLUE = '#8fd3ff';
+let sirenMat: THREE.MeshBasicMaterial | null = null;
+/** Material sin sombreado (las luces brillan) compartido por todas las sirenas. */
+function sirenMaterial(): THREE.MeshBasicMaterial {
+  sirenMat ??= new THREE.MeshBasicMaterial({ vertexColors: true });
+  return sirenMat;
 }
 
 function buildWheelGeometry(radius: number, width: number): THREE.BufferGeometry {

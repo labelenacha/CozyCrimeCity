@@ -107,3 +107,18 @@ export function pickAimTarget(
   }
   return best;
 }
+
+/**
+ * Multa por ser atrapado (H7): pierde las armas que no son la inicial y la reserva vuelve a la
+ * inicial con el cargador lleno. Devuelve las armas que perdió.
+ */
+export function fineArsenal(a: Arsenal): WeaponId[] {
+  const start = createArsenal();
+  const lost = a.owned.filter((id) => !start.owned.includes(id));
+  a.owned = [...start.owned];
+  a.current = start.current;
+  a.ammo = start.ammo;
+  a.reloading = 0;
+  a.cooldown = 0;
+  return lost;
+}
