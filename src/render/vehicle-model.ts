@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { VEHICLES, type VehicleKind } from '../data/vehicles';
 import type { Vehicle } from '../entities/vehicle';
 import { BlobShadow } from './blob-shadow';
 import { toonGradient } from './materials';
@@ -10,6 +12,54 @@ const RIM_COLOR = '#fff6ea';
 const BUMPER_COLOR = '#f3e5d0';
 const TAILLIGHT_COLOR = '#f07b7b';
 const SEAT_COLOR = '#8c6652';
+/** Mismo contorno marrón con casco invertido que usa el gato (`src/render/cat-model.ts`). */
+const OUTLINE_COLOR = '#502817';
+const OUTLINE_WIDTH = 0.011;
+
+let outlineMat: THREE.MeshBasicMaterial | null = null;
+function sharedOutlineMaterial(): THREE.MeshBasicMaterial {
+  if (!outlineMat) {
+    const mat = new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide });
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.outlineWidth = { value: OUTLINE_WIDTH };
+      shader.vertexShader = shader.vertexShader
+        .replace('void main() {', 'uniform float outlineWidth;\nvoid main() {')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += normalize(normal) * outlineWidth;');
+    };
+    outlineMat = mat;
+  }
+  return outlineMat;
+}
+
+/**
+ * Carga y guarda en caché los `.glb` declarados en `VEHICLES[kind].model`.
+ * Si un modelo falla al cargar, avisa en consola y `VehicleModel` cae al greybox.
+ */
+export class VehicleModelLibrary {
+  private readonly templates = new Map<VehicleKind, THREE.Group>();
+
+  get(kind: VehicleKind): THREE.Group | undefined {
+    return this.templates.get(kind);
+  }
+
+  static async loadAll(baseUrl: string): Promise<VehicleModelLibrary> {
+    const lib = new VehicleModelLibrary();
+    const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+    const loader = new GLTFLoader();
+    const entries = Object.values(VEHICLES).filter((spec) => spec.model);
+    await Promise.all(
+      entries.map(async (spec) => {
+        try {
+          const gltf = await loader.loadAsync(base + spec.model!);
+          lib.templates.set(spec.kind, gltf.scene);
+        } catch (err) {
+          console.warn(`VehicleModelLibrary: no se pudo cargar ${spec.kind} (${String(err)}); se usa el greybox.`);
+        }
+      }),
+    );
+    return lib;
+  }
+}
 
 let vertexToonMat: THREE.MeshToonMaterial | null = null;
 function sharedVertexToon(): THREE.MeshToonMaterial {
@@ -27,7 +77,7 @@ function sharedVertexToon(): THREE.MeshToonMaterial {
 export class VehicleModel {
   readonly root = new THREE.Group();
   readonly shadow: BlobShadow;
-  private readonly frontPivots: THREE.Group[] = [];
+  private readonly frontPivots: THREE.Object3D[] = [];
   private readonly wheelMeshes: THREE.Object3D[] = [];
   private readonly npcDriver: THREE.Mesh;
   /** Barrita de luces de la patrulla (H7), que gira como una sirena de juguete. */
@@ -36,9 +86,11 @@ export class VehicleModel {
   private readonly qPrev = new THREE.Quaternion();
   private readonly qCurr = new THREE.Quaternion();
 
-  constructor(private readonly vehicle: Vehicle) {
+  constructor(private readonly vehicle: Vehicle, template?: THREE.Group) {
     const s = vehicle.spec;
-    if (vehicle.kind === 'compact') {
+    if (template) {
+      this.buildFromGlb(template);
+    } else if (vehicle.kind === 'compact') {
       this.buildCompact();
     } else {
       this.buildScooter();
@@ -88,6 +140,88 @@ export class VehicleModel {
 
     const groundY = Math.max(0, this.root.position.y - v.spec.height * 0.5 - v.spec.groundClearance);
     this.shadow.update(this.root.position.x, groundY + 0.02, this.root.position.z, groundY, v.yaw);
+  }
+
+  /**
+   * Instancia un vehículo modelado en Blender (`.glb`): fusiona las submallas por grupo lógico
+   * (`body`, `steer`, `wheel_front`, `wheel_rear`) con colores por vértice y sombreado toon de
+   * 3 tonos (igual presupuesto de draw calls que el greybox), tiñe las mallas `*_tint` con
+   * `vehicle.color` y añade el contorno marrón con casco invertido (mismas directrices del gato).
+   */
+  private buildFromGlb(template: THREE.Group): void {
+    const s = this.vehicle.spec;
+    template.updateMatrixWorld(true);
+
+    const modelRoot = new THREE.Group();
+    // El origen del .glb está en el suelo (min Y = 0); lo alineamos con la base física del chasis.
+    modelRoot.position.y = -s.height * 0.5 - s.groundClearance;
+
+    const outline = sharedOutlineMaterial();
+    const steerNode = template.getObjectByName('steer');
+    const frontWheelNode = template.getObjectByName('wheel_front');
+    const rearWheelNode = template.getObjectByName('wheel_rear');
+
+    // 1. Carrocería fija (todo lo que no está dentro de `steer` ni `wheel_rear`).
+    const bodyGeos = collectColoredGeos(
+      template,
+      this.vehicle.color,
+      new Set([steerNode, rearWheelNode].filter((n): n is THREE.Object3D => !!n)),
+    );
+    if (bodyGeos.length > 0) {
+      const bodyMesh = mergedMesh(bodyGeos);
+      bodyMesh.add(makeOutlineMesh(bodyMesh.geometry, outline));
+      modelRoot.add(bodyMesh);
+    }
+
+    // 2. Conjunto de dirección (`steer`: escudo/carenado/horquilla/manubrio/faro) + rueda delantera.
+    if (steerNode) {
+      const steerGroup = new THREE.Group();
+      steerGroup.position.copy(steerNode.position);
+      steerGroup.quaternion.copy(steerNode.quaternion);
+      steerGroup.scale.copy(steerNode.scale);
+
+      const steerGeos = collectColoredGeos(
+        steerNode,
+        this.vehicle.color,
+        new Set(frontWheelNode ? [frontWheelNode] : []),
+        true,
+      );
+      if (steerGeos.length > 0) {
+        const steerMesh = mergedMesh(steerGeos);
+        steerMesh.add(makeOutlineMesh(steerMesh.geometry, outline));
+        steerGroup.add(steerMesh);
+      }
+
+      if (frontWheelNode) {
+        const wfGeos = collectColoredGeos(frontWheelNode, this.vehicle.color, new Set(), true);
+        if (wfGeos.length > 0) {
+          const wfMesh = mergedMesh(wfGeos);
+          wfMesh.castShadow = false;
+          wfMesh.position.copy(frontWheelNode.position);
+          wfMesh.add(makeOutlineMesh(wfMesh.geometry, outline));
+          steerGroup.add(wfMesh);
+          this.wheelMeshes.push(wfMesh);
+        }
+      }
+
+      modelRoot.add(steerGroup);
+      this.frontPivots.push(steerGroup);
+    }
+
+    // 3. Rueda trasera.
+    if (rearWheelNode) {
+      const wrGeos = collectColoredGeos(rearWheelNode, this.vehicle.color, new Set(), true);
+      if (wrGeos.length > 0) {
+        const wrMesh = mergedMesh(wrGeos);
+        wrMesh.castShadow = false;
+        wrMesh.position.copy(rearWheelNode.position);
+        wrMesh.add(makeOutlineMesh(wrMesh.geometry, outline));
+        modelRoot.add(wrMesh);
+        this.wheelMeshes.push(wrMesh);
+      }
+    }
+
+    this.root.add(modelRoot);
   }
 
   private buildCompact(): void {
@@ -242,6 +376,49 @@ export class VehicleModel {
     this.root.add(rearWheel);
     this.wheelMeshes.push(rearWheel);
   }
+}
+
+function makeOutlineMesh(geometry: THREE.BufferGeometry, mat: THREE.MeshBasicMaterial): THREE.Mesh {
+  const hull = new THREE.Mesh(geometry, mat);
+  hull.castShadow = false;
+  hull.receiveShadow = false;
+  return hull;
+}
+
+/**
+ * Recolecta las geometrías de un subárbol glTF en el espacio local de `root`, horneando el color
+ * plano de cada material (o `tintColor` si el nodo se llama `*_tint`) en el atributo `color`.
+ */
+function collectColoredGeos(
+  root: THREE.Object3D,
+  tintColor: string,
+  exclude: Set<THREE.Object3D>,
+  relativeToRoot = false,
+): THREE.BufferGeometry[] {
+  const invRoot = relativeToRoot ? root.matrixWorld.clone().invert() : null;
+  const out: THREE.BufferGeometry[] = [];
+  const walk = (node: THREE.Object3D, inheritedTint: boolean): void => {
+    if (node !== root && exclude.has(node)) return;
+    const isTint = inheritedTint || node.name.endsWith('_tint') || node.name.includes('_tint_');
+    if (node instanceof THREE.Mesh) {
+      const mat = Array.isArray(node.material) ? node.material[0] : node.material;
+      const color = isTint
+        ? tintColor
+        : mat instanceof THREE.MeshStandardMaterial
+          ? mat.color
+          : '#ffffff';
+      const geo = node.geometry.clone();
+      if (invRoot) {
+        geo.applyMatrix4(invRoot.clone().multiply(node.matrixWorld));
+      } else {
+        geo.applyMatrix4(node.matrixWorld);
+      }
+      out.push(colored(geo, color));
+    }
+    for (const child of node.children) walk(child, isTint);
+  };
+  walk(root, false);
+  return out;
 }
 
 const POLICE_STRIPE = '#6f8fcf';

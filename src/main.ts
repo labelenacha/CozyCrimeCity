@@ -21,7 +21,7 @@ import { PedestrianRenderer } from './render/pedestrian-renderer';
 import { ProjectileRenderer } from './render/projectile-renderer';
 import { buildNavDebug } from './render/nav-debug';
 import { createRenderer, createStage } from './render/stage';
-import { VehicleModel } from './render/vehicle-model';
+import { VehicleModel, VehicleModelLibrary } from './render/vehicle-model';
 import { createWeaponModel } from './render/weapon-models';
 import { stepAttack, stunPlayer } from './systems/combat';
 import { buildDriveInput, createEjectedDriver, findNearestVehicle, stepEjectedDriver } from './systems/driving';
@@ -170,9 +170,10 @@ async function boot(): Promise<void> {
   const input = new Input(window, renderer.domElement);
   const stage = createStage();
   const rig = new IsoCameraRig();
-  const [cat, city] = await Promise.all([
+  const [cat, city, vehicleLib] = await Promise.all([
     CatModel.load(import.meta.env.BASE_URL + PLAYER_MODEL_URL, PLAYER_MODEL_HEIGHT),
     CityRenderer.build(layout, new ModelLibrary(import.meta.env.BASE_URL)),
+    VehicleModelLibrary.loadAll(import.meta.env.BASE_URL),
   ]);
   const nav = buildNavGraph(grid);
   const navDebug = buildNavDebug(nav);
@@ -185,7 +186,7 @@ async function boot(): Promise<void> {
   const vehicleModels: VehicleModel[] = [];
   const createVehicle = (def: VehicleSpawnDef): Vehicle => {
     const v = new Vehicle(rapier, world, def);
-    const model = new VehicleModel(v);
+    const model = new VehicleModel(v, vehicleLib.get(v.kind));
     stage.scene.add(model.root, model.shadow.mesh);
     vehicles.push(v);
     vehicleModels.push(model);

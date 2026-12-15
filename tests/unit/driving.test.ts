@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BARRIO_1_VEHICLES, VEHICLES } from '../../src/data/vehicles';
+import { BARRIO_1_VEHICLES, MOTORCYCLE_KINDS, VEHICLES } from '../../src/data/vehicles';
 import {
   buildDriveInput,
   computeDriveCommand,
@@ -10,8 +10,8 @@ import {
 } from '../../src/systems/driving';
 
 describe('catálogo de vehículos (datos)', () => {
-  it('define auto compacto y scooter con parámetros físicos válidos', () => {
-    for (const kind of ['compact', 'scooter'] as const) {
+  it('define auto compacto y los 3 diseños de moto con parámetros físicos válidos', () => {
+    for (const kind of ['compact', ...MOTORCYCLE_KINDS] as const) {
       const spec = VEHICLES[kind];
       expect(spec.mass).toBeGreaterThan(0);
       expect(spec.maxSpeed).toBeGreaterThan(spec.maxReverseSpeed);
@@ -21,16 +21,23 @@ describe('catálogo de vehículos (datos)', () => {
       expect(spec.seats).toBeGreaterThanOrEqual(1);
       expect(spec.colors.length).toBeGreaterThan(0);
     }
-    expect(VEHICLES.compact.mass).toBeGreaterThan(VEHICLES.scooter.mass);
+    for (const moto of MOTORCYCLE_KINDS) {
+      expect(VEHICLES.compact.mass).toBeGreaterThan(VEHICLES[moto].mass);
+      expect(VEHICLES[moto].seats).toBe(1);
+      expect(VEHICLES[moto].model).toBeTruthy();
+    }
     expect(VEHICLES.compact.seats).toBe(2);
-    expect(VEHICLES.scooter.seats).toBe(1);
+    expect(VEHICLES.moto_sport.maxSpeed).toBeGreaterThan(VEHICLES.scooter.maxSpeed);
+    expect(VEHICLES.moto_cruiser.mass).toBeGreaterThan(VEHICLES.scooter.mass);
   });
 
-  it('barrio-1 tiene autos estacionados vacíos y ocupados listos para probar', () => {
-    expect(BARRIO_1_VEHICLES.length).toBeGreaterThanOrEqual(4);
+  it('barrio-1 tiene autos estacionados y los 3 diseños de moto listos para probar', () => {
+    expect(BARRIO_1_VEHICLES.length).toBeGreaterThanOrEqual(5);
     expect(BARRIO_1_VEHICLES.some((v) => v.kind === 'compact' && !v.hasDriver)).toBe(true);
     expect(BARRIO_1_VEHICLES.some((v) => v.kind === 'compact' && v.hasDriver)).toBe(true);
-    expect(BARRIO_1_VEHICLES.some((v) => v.kind === 'scooter')).toBe(true);
+    for (const moto of MOTORCYCLE_KINDS) {
+      expect(BARRIO_1_VEHICLES.some((v) => v.kind === moto && !v.hasDriver)).toBe(true);
+    }
   });
 });
 
