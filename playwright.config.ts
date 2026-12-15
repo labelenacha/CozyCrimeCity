@@ -9,7 +9,7 @@ export default defineConfig({
   reporter: process.env.CI ? 'github' : 'list',
   use: { baseURL: `http://localhost:${PORT}` },
   webServer: {
-    command: `npm run build && npx vite preview --port ${PORT} --strictPort`,
+    command: `pnpm run build && pnpm exec vite preview --port ${PORT} --strictPort`,
     port: PORT,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
@@ -18,7 +18,7 @@ export default defineConfig({
     { name: 'desktop', testIgnore: /perf\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
     // Móvil en horizontal: es la orientación objetivo del juego.
     { name: 'mobile-landscape', testIgnore: /perf\.spec\.ts/, use: { ...devices['Pixel 7 landscape'] } },
-    // Prueba de rendimiento con GPU real: opt-in (`npm run test:perf`); CI no define PERF.
+    // Prueba de rendimiento con GPU real: opt-in (`pnpm run test:perf`); CI no define PERF.
     ...(process.env.PERF === '1'
       ? [
           {

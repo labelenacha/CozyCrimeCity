@@ -192,14 +192,14 @@ tests/
 ### Comandos
 | Comando | Qué hace |
 |---|---|
-| `npm install` | Instala dependencias (Node ≥ 22). |
-| `npm run dev` | Servidor de desarrollo con hot reload en `http://localhost:5173` (también accesible desde el teléfono en la red local). |
-| `npm run typecheck` | Verifica tipos con `tsc`. |
-| `npm test` | Tests de lógica con Vitest (`tests/unit/`). |
-| `npm run test:e2e` | Smoke tests con Playwright en escritorio y móvil horizontal (`tests/e2e/`; la primera vez: `npx playwright install chromium`). |
-| `npm run test:perf` | Prueba de rendimiento simulada (opt-in; necesita GPU real, CPU 4× más lenta; no corre en CI). |
-| `npm run build` | Typecheck + build estático en `dist/`. |
-| `npm run preview` | Sirve el build de `dist/`. |
+| `pnpm install` | Instala dependencias (Node ≥ 22, pnpm 12). |
+| `pnpm run dev` | Servidor de desarrollo con hot reload en `http://localhost:5173` (también accesible desde el teléfono en la red local). |
+| `pnpm run typecheck` | Verifica tipos con `tsc`. |
+| `pnpm test` | Tests de lógica con Vitest (`tests/unit/`). |
+| `pnpm run test:e2e` | Smoke tests con Playwright en escritorio y móvil horizontal (`tests/e2e/`; la primera vez: `pnpm exec playwright install chromium`). |
+| `pnpm run test:perf` | Prueba de rendimiento simulada (opt-in; necesita GPU real, CPU 4× más lenta; no corre en CI). |
+| `pnpm run build` | Typecheck + build estático en `dist/`. |
+| `pnpm run preview` | Sirve el build de `dist/`. |
 
 CI (`.github/workflows/ci.yml`): en cada push y PR corre tipos, Vitest, build y Playwright; en `main` publica `dist/` en GitHub Pages.
 
