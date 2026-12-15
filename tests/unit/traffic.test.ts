@@ -162,3 +162,36 @@ describe('TrafficSystem', () => {
     expect(car.speed).toBeGreaterThan(1);
   });
 });
+
+describe('patrulla (H7)', () => {
+  it('con un objetivo de persecución llega cerca de él por los carriles', () => {
+    const straights = net.all().filter((m) => !m.junction);
+    // Objetivos en distintas calles del barrio; la patrulla arranca siempre en la misma.
+    const start = straights[0]!;
+    const targets = [straights[7]!, straights[15]!, straights[straights.length - 1]!].map((m) => sampleMovement(m, m.length / 2));
+    for (const t of targets) {
+      const sys = new TrafficSystem(net, mulberry32(5));
+      sys.spawn('police', start, start.length / 2, SIZE, 8);
+      sys.setChase('police', { x: t.x, z: t.z });
+      let best = Infinity;
+      for (let i = 0; i < 40 * 60; i++) {
+        sys.step(DT, []);
+        const p = sys.pose(sys.cars.get('police')!);
+        best = Math.min(best, Math.hypot(p.x - t.x, p.z - t.z));
+      }
+      expect(best).toBeLessThan(3);
+    }
+  });
+
+  it('setChase(null) vuelve a sortear y conserva el crucero dado', () => {
+    const sys = new TrafficSystem(net, mulberry32(5));
+    const m = net.all().filter((o) => !o.junction)[0]!;
+    sys.spawn('p', m, m.length / 2, SIZE);
+    sys.setChase('p', { x: 0, z: 0 }, 9);
+    expect(sys.cars.get('p')!.cruise).toBe(9);
+    sys.setChase('p', null);
+    expect(sys.cars.get('p')!.chase).toBeNull();
+    for (let i = 0; i < 600; i++) sys.step(DT, []);
+    expect(sys.cars.get('p')!.speed).toBeGreaterThan(1);
+  });
+});

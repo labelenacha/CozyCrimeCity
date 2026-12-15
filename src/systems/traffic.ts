@@ -30,7 +30,8 @@ export interface TrafficCar {
   readonly id: string;
   readonly halfLength: number;
   readonly halfWidth: number;
-  readonly cruise: number;
+  /** Velocidad de crucero (m/s); la patrulla la cambia según el nivel de búsqueda. */
+  cruise: number;
   /** `route[0]` contiene el centro del auto; las siguientes son las maniobras por venir. */
   route: Movement[];
   /** Distancia del centro sobre `route[0]`. */
@@ -53,6 +54,8 @@ export interface TrafficCar {
   stuck: number;
   /** Tiempo restante frenado del susto (s), p. ej. tras un estallido de confeti. */
   startled: number;
+  /** Objetivo de persecución (patrulla, H7): en cada cruce elige la salida que más lo acerca. */
+  chase: { x: number; z: number } | null;
 }
 
 export interface TrafficPose {
@@ -111,6 +114,7 @@ export class TrafficSystem {
       junctionWait: 0,
       stuck: 0,
       startled: 0,
+      chase: null,
     };
     this.extendRoute(car, 40);
     this.cars.set(id, car);
@@ -121,6 +125,25 @@ export class TrafficSystem {
   startle(id: string, seconds: number): void {
     const car = this.cars.get(id);
     if (car) car.startled = Math.max(car.startled, seconds);
+  }
+
+  /**
+   * Fija (o quita, con `null`) el objetivo de persecución de una patrulla y, si se da, su crucero.
+   * Rehace la ruta desde la primera maniobra que la trompa todavía no alcanzó.
+   */
+  setChase(id: string, target: { x: number; z: number } | null, cruise?: number): void {
+    const car = this.cars.get(id);
+    if (!car) return;
+    car.chase = target ? { x: target.x, z: target.z } : null;
+    if (cruise !== undefined) car.cruise = cruise;
+    let startDist = car.route[0]!.length - car.s;
+    let keep = 1;
+    while (keep < car.route.length && startDist - car.halfLength <= 0.5) {
+      startDist += car.route[keep]!.length;
+      keep++;
+    }
+    car.route = car.route.slice(0, keep);
+    this.extendRoute(car, 40);
   }
 
   /** Quita un auto (robado o devuelto al pool) y libera sus reservas. */
@@ -193,11 +216,30 @@ export class TrafficSystem {
   }
 
   /** Elige la siguiente maniobra evitando las calles tapadas cuando hay alternativa. */
-  private chooseNext(m: Movement): Movement {
+  private chooseNext(m: Movement, chase: { x: number; z: number } | null = null): Movement {
     const options = this.net.successors(m);
     const good = options.filter((o) => !this.isBad(o));
     const pool = good.length > 0 ? good : options;
+    if (chase && pool.length > 1) {
+      // Patrulla: la salida que deja más cerca del objetivo, mirando también una maniobra más allá.
+      let best = pool[0]!;
+      let bestD = Infinity;
+      for (const o of pool) {
+        let d = this.distToEnd(o, chase);
+        for (const n of this.net.successors(o)) d = Math.min(d, this.distToEnd(n, chase) + 0.1);
+        if (d < bestD) {
+          bestD = d;
+          best = o;
+        }
+      }
+      return best;
+    }
     return pool[Math.floor(this.rng() * pool.length) % pool.length]!;
+  }
+
+  private distToEnd(m: Movement, t: { x: number; z: number }): number {
+    const p = sampleMovement(m, m.length);
+    return Math.hypot(p.x - t.x, p.z - t.z);
   }
 
   /** Si la ruta planeada entra en una calle tapada, la cambia en la última decisión posible. */
@@ -404,7 +446,7 @@ export class TrafficSystem {
     let total = -car.s;
     for (const m of car.route) total += m.length;
     while (total < ahead) {
-      const n = this.chooseNext(car.route[car.route.length - 1]!);
+      const n = this.chooseNext(car.route[car.route.length - 1]!, car.chase);
       car.route.push(n);
       total += n.length;
     }
