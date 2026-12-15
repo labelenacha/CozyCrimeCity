@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyDeadzone, keysToMove } from '../../src/core/input';
+import { AIM } from '../../src/data/weapons';
+import { GAMEPAD_BUTTONS, Input, applyDeadzone, keysToMove } from '../../src/core/input';
 
 describe('keysToMove', () => {
   it('sin teclas no hay movimiento', () => {
@@ -33,5 +34,61 @@ describe('applyDeadzone', () => {
     expect(full.x).toBeCloseTo(1);
     const mid = applyDeadzone({ x: 0, y: 0.6 }, 0.2);
     expect(mid.y).toBeCloseTo(0.5);
+  });
+});
+
+describe('disparo y puntero (H6)', () => {
+  const key = (type: string, code: string) => Object.assign(new Event(type), { code, repeat: false });
+  const ptr = (type: string, o: { x?: number; y?: number; pointerType?: string; button?: number } = {}) =>
+    Object.assign(new Event(type), { clientX: o.x ?? 0, clientY: o.y ?? 0, pointerType: o.pointerType ?? 'mouse', button: o.button ?? 0 });
+  const make = () => {
+    const win = new EventTarget();
+    const canvas = new EventTarget();
+    const input = new Input(win as unknown as Window, canvas as unknown as HTMLElement);
+    return { win, canvas, input };
+  };
+  const now = () => performance.now() / 1000;
+
+  it('K latchea shoot, R reload y Q switchWeapon', () => {
+    const { win, input } = make();
+    win.dispatchEvent(key('keydown', 'KeyK'));
+    win.dispatchEvent(key('keydown', 'KeyR'));
+    win.dispatchEvent(key('keydown', 'KeyQ'));
+    expect(input.consumePressed('shoot')).toBe(true);
+    expect(input.consumePressed('shoot')).toBe(false);
+    expect(input.consumePressed('reload')).toBe(true);
+    expect(input.consumePressed('switchWeapon')).toBe(true);
+  });
+
+  it('el clic izquierdo dispara mientras se mantiene', () => {
+    const { canvas, input } = make();
+    canvas.dispatchEvent(ptr('pointerdown', { button: 0 }));
+    expect(input.consumePressed('shoot')).toBe(true);
+    expect(input.isHeld('shoot')).toBe(true);
+    canvas.dispatchEvent(ptr('pointerup', { button: 0 }));
+    expect(input.isHeld('shoot')).toBe(false);
+  });
+
+  it('el puntero del mouse vale hasta 2 s después de moverlo', () => {
+    const { canvas, input } = make();
+    expect(input.pointer(now())).toBeNull();
+    canvas.dispatchEvent(ptr('pointermove', { x: 120, y: 80 }));
+    expect(input.pointer(now())).toEqual({ x: 120, y: 80 });
+    expect(input.pointer(now() + AIM.mouseMemory + 0.1)).toBeNull();
+  });
+
+  it('un toque nunca cuenta como puntero ni como disparo', () => {
+    const { canvas, input } = make();
+    canvas.dispatchEvent(ptr('pointermove', { x: 10, y: 10, pointerType: 'touch' }));
+    canvas.dispatchEvent(ptr('pointerdown', { pointerType: 'touch' }));
+    expect(input.pointer(now())).toBeNull();
+    expect(input.consumePressed('shoot')).toBe(false);
+  });
+
+  it('en el mando RT dispara y correr queda solo en RB', () => {
+    expect(GAMEPAD_BUTTONS.shoot).toContain(7);
+    expect(GAMEPAD_BUTTONS.run).toEqual([5]);
+    expect(GAMEPAD_BUTTONS.switchWeapon).toEqual([14, 15]);
+    expect(GAMEPAD_BUTTONS.reload).toEqual([13]);
   });
 });
