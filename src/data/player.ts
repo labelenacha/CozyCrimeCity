@@ -27,11 +27,11 @@ export const PLAYER_LOCOMOTION: LocomotionTuning = {
   landMinAirTime: 0.2,
 };
 
-/** Cuerpo físico del gato (cuadrúpedo: ~0,9 m de alto hasta las orejas, ~1 m de largo). */
+/** Cuerpo físico del gato (bípedo, de pie: ~1,0 m de alto hasta las orejas; la cápsula mide 0,96 m). */
 export const PLAYER_BODY = {
-  radius: 0.28,
+  radius: 0.24,
   /** Mitad de la parte cilíndrica de la cápsula. */
-  halfHeight: 0.14,
+  halfHeight: 0.24,
   /** Escalón máximo que sube solo (m). */
   maxStepHeight: 0.35,
   /** Pendiente máxima que puede subir (grados). */
@@ -41,5 +41,5 @@ export const PLAYER_BODY = {
 
 /** Modelo 3D del protagonista (relativo a la base pública del sitio). */
 export const PLAYER_MODEL_URL = 'models/characters/cat.glb';
-/** Alto del modelo en el juego, de las patas a la punta de las orejas (m). */
-export const PLAYER_MODEL_HEIGHT = 0.9;
+/** Alto del modelo en el juego, de los pies a la punta de las orejas (m). */
+export const PLAYER_MODEL_HEIGHT = 1.0;

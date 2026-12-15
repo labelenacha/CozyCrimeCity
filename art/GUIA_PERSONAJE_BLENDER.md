@@ -102,6 +102,13 @@ Perfect, this is the approved model sheet. Now, using exactly this <species>, cr
 Great. Now a facial expression sheet of exactly this <species> (same head shape and face as the approved model sheet): only the head, seen strictly from the FRONT, orthographic, head straight, identical size and position in every panel, in a 3x2 grid in one 16:9 image. Expressions: 1) neutral, eyes open; 2) happy, eyes closed as upward arcs, small smile; 3) blink, eyes fully closed as straight lines; 4) dizzy / knocked out, cartoon spiral eyes, cute, no injuries; 5) annoyed, frowning eyebrows, little pout; 6) surprised, wide round eyes, small open mouth. Only the eyes, eyebrows and mouth change between panels. Flat colors, no outlines, no shading, white background, no text.
 ```
 
+**A — versión bípeda** (los personajes van de pie para poder disparar y manejar; se pide en la misma
+conversación, después de aprobar la hoja original, así conserva el diseño). Prompt usado para el gato:
+
+```
+New design change: this exact same cat character now stands and walks UPRIGHT on its two hind legs, like a cute chibi cartoon character (it will hold a toy water pistol in the game). Keep the exact same head, face, colors, stripe pattern, cream chest and muzzle, pink inner ears and cheeks, and tail. Create a character turnaround / model sheet for 3D modeling in one wide 16:9 image, highest resolution. Five ORTHOGRAPHIC views (no perspective), left to right: FRONT, LEFT SIDE (facing left, strict profile, only one eye visible), BACK, THREE-QUARTER FRONT, and a small TOP view (seen from directly above). The SAME neutral rigging pose in all views: standing upright on two hind legs, feet slightly apart and flat on the ground, body straight, arms held slightly away from the body (A-pose, about 30 degrees down from horizontal) with open front paws as little hands, head looking straight forward, mouth closed, eyes open, tail hanging down behind with a gentle curve at the tip. Chibi proportions: big round head about 40 percent of the total height, short soft body, short arms and legs, big round feet. All views at exactly the same scale on the same ground line, ear tips at the same height, clear space between views. Clean smooth illustration, NOT pixel art. Flat colors only: no outlines, no line art, no shading, no gradients, no highlights, no ground shadows. Plain pure white background, no text, no labels, no watermark.
+```
+
 **Arreglos rápidos** si algo sale mal:
 - Con contorno, sombras o pixel art → `Same image but remove all outlines and shading, flat colors only, not pixel art.`
 - El personaje cambió → `The <species> changed. Match the original sheet exactly: same proportions and pattern.`
@@ -147,7 +154,13 @@ fish -c 'python3 art/tools/gemini_image.py --prompt-file art/references/characte
 
 ---
 
-## 4. Modelado en Blender (scripts en `art/blender/characters/cat_hq/`)
+## 4. Modelado en Blender (scripts en `art/blender/characters/cat_biped/`)
+
+> **Postura (15 dic 2026): los personajes son bípedos.** El gato actual está en `cat_biped/`
+> (escala 1,0 m hasta las orejas, esqueleto con brazos y manos). `cat_hq/` es el gato cuadrúpedo anterior
+> y la tabla de problemas de 4.3 viene de él; las mismas reglas se aplicaron al bípedo.
+> En el bípedo, la cola de la vista de espalda sube pegada a la columna: `paint_texture.py` toma el color
+> de al lado de la cola para el lomo, y no pinta en el costado del torso la mano que el perfil dibuja delante.
 
 Blender corre con el **add-on MCP** y Claude ejecuta cada script con
 `exec(open('<ruta>').read(), ns)`. Los marcados "sistema" corren con `python3` normal.
