@@ -9,8 +9,8 @@ const OUTLINE_COLOR = '#502817';
 const OUTLINE_WIDTH = 0.011;
 
 /**
- * Gato protagonista modelado en Blender (art/blender/characters/cat_hq/ → public/models/characters/cat.glb):
- * malla redondeada low-poly con textura de colores planos, esqueleto cuadrúpedo y clips
+ * Gato protagonista bípedo (de pie) modelado en Blender (art/blender/characters/cat_biped/ →
+ * public/models/characters/cat.glb): malla redondeada low-poly con textura de colores planos, esqueleto bípedo y clips
  * idle/walk/run/jump/fall/land. Se dibuja con sombreado toon y un contorno de casco invertido.
  * El origen está en el suelo; mira hacia +Z.
  */
