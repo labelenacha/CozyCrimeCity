@@ -199,16 +199,28 @@ que a los golpes. +4 draw calls (68 en la prueba). Diseño y plan en `docs/super
 
 **Objetivo:** el crimen tiene consecuencias divertidas.
 
-- [ ] Sistema de búsqueda 1–5 (iconos tiernos: donitas o estrellitas) basado en una tabla de delitos → puntos.
-- [ ] Testigos: el nivel solo sube si alguien ve el delito.
-- [ ] Bajada del nivel: escapar de la vista de la policía + tiempo, o esconderse (callejones, garajes, arbustos).
-- [ ] Policía animalita: patrulla a pie y en auto, persigue, intenta "atrapar" (no matar).
-- [ ] Escalada por nivel (más patrullas, bloqueos de calle, helicóptero-globo en nivel 5, etc.) definida en datos.
-- [ ] Ser atrapado: animación cozy (te llevan a la comisaría) y penalización suave.
+- [x] Sistema de búsqueda 1–5 (iconos tiernos: **donitas**) basado en una tabla de delitos → puntos.
+- [x] Testigos: el nivel solo sube si alguien ve el delito.
+- [x] Bajada del nivel: escapar de la vista de la policía + tiempo, o esconderse (en los **parques**; no hay callejones ni garajes en el mapa).
+- [x] Policía animalita: patrulla a pie y en auto, persigue, intenta "atrapar" (no matar).
+- [x] Escalada por nivel definida en datos (más perritos y patrullas, más rápidos). Bloqueos de calle y helicóptero-globo: **fuera** (el barrio de 48 m es muy chico).
+- [x] Ser atrapado: animación cozy (te llevan a la comisaría) y penalización suave.
 
 **Definición de hecho:** cometer delitos sube el nivel, la policía persigue de forma creíble y se puede escapar; lógica cubierta con Vitest.
 
-**Decisiones a cerrar:** diseño y comportamiento de la policía · penalización al ser atrapado.
+**Resultado:** golpear, disparar, robar con conductor, atropellar o hacer *puff* suma puntos (1–3, +3 si la víctima es
+policía) solo si lo ve un civil a ≤ 9 m o un policía a ≤ 10 m con línea de vista; el chismoso que "llama a la policía"
+deja el nivel en 1 como mínimo. Cinco donitas arriba al centro; tras 6 s sin que la policía lo vea, parpadean y baja un
+nivel cada 4 s (al doble de rápido escondido quieto en un parque, donde además solo lo ven a ≤ 3 m). Perritos policía
+con gorrita (1 a 4, de 3 a 4,6 m/s: corriendo a 7 m/s el gatito siempre se escapa) y, desde el nivel 3, patrullas con
+barrita de luces que eligen en cada cruce la salida hacia el gatito, adelantan a los estacionados y, cuando lo alcanzan,
+se quedan pegadas a él. Si el gatito anda a pie cerca de una patrulla, esta baja un perrito. Atrapado (un toque de 0,5 s a
+pie, o 1,5 s encerrado por una patrulla a ≤ 5 m con el auto casi quieto): "¡alto!", *puff*, aparece frente a la
+**comisaría** (casa celeste con letrero en la celda 5,0), pierde el cañón de confeti y la reserva de munición vuelve a la
+inicial. 65 draw calls sin policía y 78 como máximo a nivel 5 (4 perritos y 3 patrullas). Diseño y plan en `docs/superpowers/`.
+
+**Decisiones:** ~~diseño de la policía~~ → **perritos policía** a pie y en patrulla, que atrapan con un toque y nunca golpean ni disparan ·
+~~penalización~~ → **comisaría y multa suave** (sin cañón de confeti, reserva de munición inicial).
 
 ---
 
@@ -288,6 +300,6 @@ Fuera del alcance actual según CLAUDE.md §3.6; se priorizarán tras el lanzami
 | ~~Tamaño de celda, tamaño del mapa y barrios~~ (6 m, 8×8) · nombre de la ciudad pendiente | H2 |
 | Lista final de vehículos | H3 |
 | Tipo de armas y proyectiles | H6 |
-| Diseño de la policía y penalización | H7 |
+| ~~Diseño de la policía y penalización~~ (perritos policía; comisaría y multa suave) | H7 |
 | Post-proceso pixelado | H9 |
 | Nombre del juego y de la ciudad | H10 |

@@ -127,7 +127,8 @@ Reglas para los modelos:
 ### 3.4 Sistema de "búsqueda" (wanted)
 - Nivel de búsqueda de 1 a 5 (iconos tiernos, ej. donitas o estrellitas).
 - Sube con delitos, baja al esconderse o tras un tiempo sin ser visto.
-- La policía es cozy pero persistente. **[PENDIENTE: diseño de la policía]**
+- La policía es cozy pero persistente: **perritos policía** a pie y en patrulla que atrapan con un toque (nunca golpean
+  ni disparan). Atrapado → comisaría y multa suave (decidido en H7, 15 dic 2026).
 
 ### 3.5 Ciudad y NPCs
 - Mapa único pequeño pero denso (unos pocos barrios).
@@ -246,6 +247,15 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   abajo recarga; táctil: botones "¡Fiu!" y "Cambiar". No se dispara manejando.
   Incidentes nuevos: `shot_fired`, `npc_shot` (`detail` `bubble`/`confetti`), `bubble_popped`, `vehicle_shot`, `pickup_taken`.
 - Ganchos `window.__ccc` de H6: `weapons`, `projectiles`, `pickups`, `aimAt(x, z)` / `aimAt(null)`, `giveWeapon`.
+- Búsqueda y policía (H7): datos en `src/data/wanted.ts` (puntos por delito, umbrales, bajada, escondite, dotación y
+  velocidades por nivel, atrapar, comisaría). Nivel, testigos y bajada en `src/systems/wanted.ts`; dotación, objetivos y
+  atrapar en `src/systems/police.ts`. Los perritos policía son peatones con `role: 'police'` (`PedestrianSystem.setChase`)
+  y las patrullas, autos del tráfico con `TrafficSystem.setChase` (en cada cruce eligen la salida hacia el objetivo, no
+  esquivan calles tapadas y se quedan quietas a ≤ `TRAFFIC.chaseHold` del objetivo). La comisaría es la celda `station`
+  del mapa (`layout.station`: vereda frente a la puerta). Escondite: quieto en una celda de parque (`T`). Multa en
+  `fineArsenal` (`src/systems/weapons.ts`). HUD de donitas en `src/ui/wanted-hud.ts`; letrero en `src/render/station-sign.ts`.
+  Incidentes nuevos: `wanted_changed` (`detail`: nivel), `player_caught`, `police_deployed`.
+- Ganchos `window.__ccc` de H7: `wanted()`, `police()`, `setWanted(level)`, `caught()`, `station()`.
 - Panel de depuración: **F3** o la tecla `` ` `` (o `?debug` en la URL).
 - Escaleras: se ven con peldaños pero colisionan como **rampa invisible** (el autostep de Rapier
   falla al acercarse despacio). El autostep (≤ 0,35 m) queda para cordones y bordes bajos.
@@ -275,6 +285,6 @@ Plan de trabajo por hitos: ver [ROADMAP.md](ROADMAP.md) (indica en qué hito se 
 - [x] Tamaño de celda de la ciudad modular: 6 m.
 - [x] Personajes: animalitos. Protagonista: gato atigrado naranja.
 - [x] Armas (H6): lanzaburbujas y cañón de confeti.
-- [ ] Diseño y comportamiento de la policía.
+- [x] Policía (H7): perritos policía a pie y en patrulla; atrapado → comisaría y multa suave.
 - [x] Mapa inicial (H2): un primer barrio de 8×8 celdas (48 m); más barrios más adelante.
 - [ ] Nombre definitivo del juego y de la ciudad.
