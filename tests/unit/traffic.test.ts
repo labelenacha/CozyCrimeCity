@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BARRIO_1 } from '../../src/data/maps/barrio-1';
 import { TRAFFIC } from '../../src/data/npcs';
 import { BARRIO_1_VEHICLES, VEHICLES } from '../../src/data/vehicles';
+import { POLICE } from '../../src/data/wanted';
 import { TrafficSystem, type Obstacle } from '../../src/systems/traffic';
 import { LaneNetwork, movementKey, sampleMovement } from '../../src/world/city/lanes';
 import { parseMap } from '../../src/world/city/map';
@@ -179,7 +180,30 @@ describe('patrulla (H7)', () => {
         const p = sys.pose(sys.cars.get('police')!);
         best = Math.min(best, Math.hypot(p.x - t.x, p.z - t.z));
       }
-      expect(best).toBeLessThan(3);
+      expect(best).toBeLessThanOrEqual(TRAFFIC.chaseHold);
+    }
+  });
+
+  it('entra en la calle del objetivo aunque su auto quieto la tape, y se queda pegado a él', () => {
+    // El gatito maneja un auto quieto en la calle de la fila 4: cuenta como obstáculo estático y "tapa" el
+    // carril. La patrulla baja por la columna 1 y en el cruce tiene que doblar hacia él, no evitar la calle.
+    const target = { x: -6.1, z: 4.1 };
+    const parked: Obstacle[] = [-1.07, 0, 1.07].map((k) => ({ id: 'cat-car', x: target.x + k, z: target.z, r: 0.6, static: true, ai: false }));
+    for (const key of [movementKey(1, 3, 'N', 'S'), movementKey(1, 5, 'S', 'N'), movementKey(1, 6, 'S', 'N'), movementKey(5, 7, 'E', 'W')]) {
+      const start = net.get(key)!;
+      const sys = new TrafficSystem(net, mulberry32(5));
+      sys.spawn('police', start, start.length / 2, SIZE, 8);
+      sys.setChase('police', target);
+      let run = 0;
+      let longest = 0;
+      for (let i = 0; i < 40 * 60; i++) {
+        sys.step(DT, parked);
+        const p = sys.pose(sys.cars.get('police')!);
+        run = Math.hypot(p.x - target.x, p.z - target.z) <= POLICE.carCatchRadius ? run + DT : 0;
+        longest = Math.max(longest, run);
+      }
+      // Pegado el tiempo suficiente para encerrarlo (POLICE.carCatchTime = 1,5 s seguidos), no solo de pasada.
+      expect(longest, key).toBeGreaterThan(1.5);
     }
   });
 

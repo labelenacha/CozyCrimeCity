@@ -161,6 +161,8 @@ export const TRAFFIC = {
   stuckRecycle: 20,
   /** Distancia de vehículos alrededor de un cruce peatonal que impide cruzar a los peatones. */
   crosswalkClear: 6,
+  /** Patrulla (H7): a esta distancia de su objetivo se queda quieta encerrándolo en vez de adelantarlo. */
+  chaseHold: 4.5,
 } as const;
 
 /** Colores del tráfico y de sus conductores. */

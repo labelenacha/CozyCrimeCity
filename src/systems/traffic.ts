@@ -218,7 +218,8 @@ export class TrafficSystem {
   /** Elige la siguiente maniobra evitando las calles tapadas cuando hay alternativa. */
   private chooseNext(m: Movement, chase: { x: number; z: number } | null = null): Movement {
     const options = this.net.successors(m);
-    const good = options.filter((o) => !this.isBad(o));
+    // La patrulla no esquiva calles tapadas: adelanta a los estacionados y, si la tapa el objetivo, mejor.
+    const good = chase ? options : options.filter((o) => !this.isBad(o));
     const pool = good.length > 0 ? good : options;
     if (chase && pool.length > 1) {
       // Patrulla: la salida que deja más cerca del objetivo, mirando también una maniobra más allá.
@@ -244,7 +245,7 @@ export class TrafficSystem {
 
   /** Si la ruta planeada entra en una calle tapada, la cambia en la última decisión posible. */
   private avoidBlocked(car: TrafficCar): void {
-    if (this.blocked.size === 0) return;
+    if (this.blocked.size === 0 || car.chase) return;
     let startDist = car.route[0]!.length - car.s;
     for (let j = 1; j < car.route.length; j++) {
       const m = car.route[j]!;
@@ -280,8 +281,13 @@ export class TrafficSystem {
     // 2) Cruces: hay que reservarlos antes de entrar.
     const junctionGap = this.handleJunctions(car, near, lookahead, dt);
 
+    // Patrulla pegada a su objetivo: se queda ahí encerrándolo, no lo adelanta.
+    const holding = car.chase !== null && Math.hypot(center.x - car.chase.x, center.z - car.chase.z) < TRAFFIC.chaseHold;
+
     // 3) Adelantar a un vehículo quieto que bloquea el carril.
-    if (hit && hit.o.static && car.speed < 0.3 && car.lateralTarget === 0) {
+    if (holding) {
+      car.blocked = 0;
+    } else if (hit && hit.o.static && car.speed < 0.3 && car.lateralTarget === 0) {
       car.blocked += dt;
       if (car.blocked > TRAFFIC.bypassWait) this.tryBypass(car, near, hit.d);
     } else if (!hit || !hit.o.static) {
@@ -311,12 +317,12 @@ export class TrafficSystem {
     const vgap = Math.sqrt(2 * TRAFFIC.decel * Math.max(0, gap));
     const startled = car.startled > 0;
     car.startled = Math.max(0, car.startled - dt);
-    const target = startled ? 0 : Math.min(vmax, vgap);
+    const target = startled || holding ? 0 : Math.min(vmax, vgap);
     car.speed =
       target < car.speed ? Math.max(target, car.speed - TRAFFIC.maxDecel * dt) : Math.min(target, car.speed + TRAFFIC.accel * dt);
 
-    // 5) Avanza sobre la ruta. Frenado del susto no cuenta como trabado.
-    car.stuck = car.speed > 0.2 || startled ? 0 : car.stuck + dt;
+    // 5) Avanza sobre la ruta. Frenado del susto o encerrando no cuenta como trabado.
+    car.stuck = car.speed > 0.2 || startled || holding ? 0 : car.stuck + dt;
     car.s += car.speed * dt;
     while (car.s > car.route[0]!.length) {
       car.s -= car.route[0]!.length;

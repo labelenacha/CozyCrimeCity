@@ -61,7 +61,7 @@ export const POLICE = {
   /** Segundos acumulados a esa distancia para atraparlo. */
   catchTime: 0.5,
   /** Una patrulla a esta distancia del auto del gatito, casi detenido, lo encierra. */
-  carCatchRadius: 4,
+  carCatchRadius: 5,
   carCatchSpeed: 1.5,
   carCatchTime: 1.5,
   /** Con el gatito a pie a esta distancia, la patrulla frena y baja un perrito. */

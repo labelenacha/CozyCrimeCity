@@ -42,7 +42,7 @@ correr más que ellos, perderlos de vista o esconderse en un parque.
 - **Patrullas:** autos compactos con colores de policía y una barrita de luces rosa/celeste que titila, conducidos por
   un perrito. Usan el sistema de tráfico (carriles, cruces, adelantamientos) con un **objetivo de persecución**: en
   cada cruce eligen la salida que más los acerca al gatito (o a la última posición vista).
-  - Si el gatito **maneja**, lo atrapan cuando una patrulla está a ≤ 4 m y el auto del gatito va a < 1,5 m/s
+  - Si el gatito **maneja**, lo atrapan cuando una patrulla está a ≤ 5 m (centro a centro; detenida detrás de él queda a ~4,2 m) y el auto del gatito va a < 1,5 m/s
     durante 1,5 s (lo encerraron).
   - Si el gatito está **a pie** a ≤ 8 m de una patrulla, esta frena 3 s y **baja un perrito policía** a su lado
     (como mucho uno cada 8 s por patrulla; cuenta aparte de la dotación a pie).
