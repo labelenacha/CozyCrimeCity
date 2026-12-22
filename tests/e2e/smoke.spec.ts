@@ -155,21 +155,23 @@ test.describe('escritorio', () => {
     await page.evaluate(([x, z]) => window.__ccc!.teleport(x, 0.15, z), [c.x - corner, c.z + corner] as const);
     await expect.poll(() => page.evaluate(() => window.__ccc!.playerState().grounded)).toBe(true);
     const start = await position(page);
-    // Se muestrea el estado en la página: tiempo máximo seguido en `fall`.
+    // Se muestrea el estado en la página por pasos de simulación (160 pasos = 2,67 s de juego)
+    // para que el recorrido no dependa del FPS de software WebGL en CI.
     const maxFall = page.evaluate(
       () =>
         new Promise<number>((resolve) => {
-          let max = 0;
-          let since: number | null = null;
-          const end = performance.now() + 2600;
+          const targetSteps = window.__ccc!.steps() + 160;
+          const deadline = performance.now() + 15_000;
+          let maxSteps = 0;
+          let fallStart: number | null = null;
           const tick = () => {
-            const now = performance.now();
+            const cur = window.__ccc!.steps();
             if (window.__ccc!.playerState().anim === 'fall') {
-              since ??= now;
-              max = Math.max(max, now - since);
-            } else since = null;
-            if (now < end) requestAnimationFrame(tick);
-            else resolve(max / 1000);
+              fallStart ??= cur;
+              maxSteps = Math.max(maxSteps, cur - fallStart);
+            } else fallStart = null;
+            if (cur < targetSteps && performance.now() < deadline) requestAnimationFrame(tick);
+            else resolve(maxSteps / 60);
           };
           tick();
         }),

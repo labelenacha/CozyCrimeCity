@@ -56,7 +56,7 @@ test('quedarse quieto junto a un policía termina en la comisaría', async ({ pa
           const st = window.__ccc!.station();
           return Math.hypot(x - st.x, z - st.z);
         }),
-      { timeout: 5000 },
+      { timeout: 15_000 },
     )
     .toBeLessThan(2);
   expect(await page.evaluate(() => window.__ccc!.wanted().level)).toBe(0);

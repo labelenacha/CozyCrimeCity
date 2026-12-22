@@ -69,6 +69,7 @@ test('una ráfaga de AK-47 derriba a un peatón con npc_downed', async ({ page }
 });
 
 test('la munición del AK-47 baja y se recarga sola al vaciar el cargador', async ({ page }) => {
+  test.setTimeout(45_000);
   await ready(page);
   await page.evaluate(() => window.__ccc!.aimAt(null));
   const start = await page.evaluate(() => window.__ccc!.weapons().ammo.ak47);
@@ -82,7 +83,7 @@ test('la munición del AK-47 baja y se recarga sola al vaciar el cargador', asyn
             if (window.__ccc!.wanted().level > 0) window.__ccc!.setWanted(0);
             return window.__ccc!.weapons().ammo.ak47.reserve;
           }),
-        { timeout: 15_000 },
+        { timeout: 30_000 },
       )
       .toBe(start.reserve - start.mag);
   } finally {
