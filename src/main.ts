@@ -29,6 +29,7 @@ import { VehicleModel, VehicleModelLibrary } from './render/vehicle-model';
 import { loadWeaponModels } from './render/weapon-models';
 import { stepAttack, stunPlayer } from './systems/combat';
 import { buildDriveInput, createEjectedDriver, findNearestVehicle, stepEjectedDriver } from './systems/driving';
+import { VehicleCollisionTracker, type VehicleCollisionBody } from './systems/vehicle-collisions';
 import type { Incident } from './systems/incidents';
 import { addFlash, addHitstop, addShake, computeLookAhead, createJuiceState, resetJuice, stepJuice } from './systems/juice';
 import { createPickups, stepPickups } from './systems/pickups';
@@ -214,6 +215,8 @@ async function boot(): Promise<void> {
   // Vehículos estacionados y ocupados en el barrio (H3).
   const vehicles: Vehicle[] = [];
   const vehicleModels: VehicleModel[] = [];
+  const vehicleCollisions = new VehicleCollisionTracker();
+  const preStepVels = new Map<string, { vx: number; vz: number }>();
   const createVehicle = (def: VehicleSpawnDef): Vehicle => {
     const v = new Vehicle(rapier, world, def);
     const model = new VehicleModel(v, vehicleLib.get(v.kind));
@@ -302,6 +305,7 @@ async function boot(): Promise<void> {
     player.stun.timer = 0;
     player.teleport(layout.spawn);
     life.resetForRestart();
+    vehicleCollisions.reset();
     performInstantRestart(run, score);
     resetScoreState(score);
     resetJuice(juice);
@@ -457,6 +461,19 @@ async function boot(): Promise<void> {
   life.incidents.on('vehicle_shot', (inc) => {
     const v = vehicles.find((o) => o.id === inc.target);
     if (v && life.isTraffic(v)) effects.anger(v.currentPos.x, v.currentPos.y + 1.3, v.currentPos.z);
+  });
+  life.incidents.on('vehicle_crash', (inc) => {
+    effects.spark(inc.x, 0.75, inc.z);
+    effects.dust(inc.x, 0.15, inc.z);
+    effects.word(inc.detail === 'car_vs_moto' ? 'boom' : 'crac', inc.x, 1.55, inc.z);
+    const involvesPlayer =
+      activeVehicle !== null && (inc.actor === activeVehicle.id || inc.target === activeVehicle.id);
+    if (involvesPlayer) {
+      addShake(juice, inc.detail === 'car_vs_car' ? 0.55 : 0.42);
+      addHitstop(juice, 0.028);
+      addFlash(juice, 0.2, 'hit');
+    }
+    audio.playCrash(involvesPlayer ? 0.9 : 0.65);
   });
   life.incidents.on('pickup_taken', (inc) => {
     effects.stars(inc.x, player.current.y + 0.7, inc.z, 6);
@@ -779,12 +796,64 @@ async function boot(): Promise<void> {
         }
       }
 
+      // Guardamos velocidades previas al paso físico para resolver choques arcade sin perder el impacto.
+      preStepVels.clear();
+      for (const v of vehicles) {
+        if (!v.active) continue;
+        if (v.ai) {
+          const yaw = v.yaw;
+          preStepVels.set(v.id, { vx: Math.sin(yaw) * v.speed, vz: Math.cos(yaw) * v.speed });
+        } else {
+          const lv = v.body.linvel();
+          preStepVels.set(v.id, { vx: lv.x, vz: lv.z });
+        }
+      }
+
       world.step();
 
       for (const v of vehicles) {
         if (!v.active) continue;
         v.syncFromPhysics();
         if (v.currentPos.y < FALL_LIMIT && !v.ai) v.respawn();
+      }
+
+      // Colisiones vehículo-vehículo estilo GTA (moto sale disparada; auto vs auto, ambos salen disparados).
+      const collisionBodies: VehicleCollisionBody[] = [];
+      for (const v of vehicles) {
+        if (!v.active) continue;
+        const vel = preStepVels.get(v.id) ?? { vx: 0, vz: 0 };
+        collisionBodies.push({
+          id: v.id,
+          kind: v.kind,
+          mass: v.spec.mass,
+          x: v.currentPos.x,
+          y: v.currentPos.y,
+          z: v.currentPos.z,
+          yaw: v.yaw,
+          halfWidth: v.spec.width * 0.5,
+          halfLength: v.spec.length * 0.5,
+          vx: vel.vx,
+          vz: vel.vz,
+          ai: v.ai,
+        });
+      }
+      for (const crash of vehicleCollisions.detect(collisionBodies, dt)) {
+        const va = vehicles.find((o) => o.id === crash.aId);
+        const vb = vehicles.find((o) => o.id === crash.bId);
+        if (!va || !vb) continue;
+        if (va.ai) life.releaseFromTraffic(va);
+        if (vb.ai) life.releaseFromTraffic(vb);
+        if (crash.launchA) va.launchCrash(crash.launchA);
+        if (crash.launchB) vb.launchCrash(crash.launchB);
+        life.incidents.emit({
+          type: 'vehicle_crash',
+          x: crash.x,
+          z: crash.z,
+          time: life.now,
+          actor: crash.aId,
+          target: crash.bId,
+          detail: crash.kind,
+        });
       }
 
       if (activeVehicle) {

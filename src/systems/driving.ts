@@ -27,7 +27,11 @@ export const VEHICLE_INTERACT_RADIUS = 2.8;
 /** Velocidad por debajo de la cual frenar pasa a marcha atrás (m/s). */
 const REVERSE_THRESHOLD = 0.6;
 /** Velocidad de respuesta del volante (rad/s). */
-const STEER_RATE = 4.5;
+const STEER_RATE = 6.8;
+/** Empuje extra al arrancar desde quieto para salidas ágiles tipo arcade/GTA. */
+const LAUNCH_BOOST_MAX = 1.75;
+/** Fracción de `maxSpeed` hasta la cual se aplica el empuje inicial. */
+const LAUNCH_BOOST_CUTOFF = 0.45;
 
 /**
  * Convierte las acciones abstractas (teclado + joystick + botones táctiles de conducción)
@@ -65,7 +69,7 @@ export function computeDriveCommand(
 ): DriveCommand {
   const speedRatio = clamp(Math.abs(forwardSpeed) / Math.max(spec.maxSpeed, 0.1), 0, 1);
   // A alta velocidad se suaviza ligeramente el ángulo máximo para que el giro sea controlable.
-  const maxSteer = spec.maxSteerRad * (1 - 0.35 * speedRatio);
+  const maxSteer = spec.maxSteerRad * (1 - 0.30 * speedRatio);
   const targetSteer = clamp(input.steer, -1, 1) * maxSteer;
   const maxDelta = STEER_RATE * dt;
   const steerAngle = previousSteer + clamp(targetSteer - previousSteer, -maxDelta, maxDelta);
@@ -80,9 +84,11 @@ export function computeDriveCommand(
       // Venía en reversa y pisa acelerador → frena primero.
       brakeForce = spec.brakeForce;
     } else if (forwardSpeed < spec.maxSpeed) {
-      // Empuje suave cerca de la velocidad máxima para no pasarse.
-      const headroom = clamp((spec.maxSpeed - forwardSpeed) / (spec.maxSpeed * 0.25), 0.15, 1);
-      engineForce = spec.engineForce * input.throttle * headroom;
+      // Salida explosiva a baja velocidad que converge suave hacia la velocidad máxima.
+      const launchRatio = clamp(1 - Math.max(0, forwardSpeed) / (spec.maxSpeed * LAUNCH_BOOST_CUTOFF), 0, 1);
+      const launchBoost = 1 + (LAUNCH_BOOST_MAX - 1) * launchRatio;
+      const headroom = clamp((spec.maxSpeed - forwardSpeed) / (spec.maxSpeed * 0.22), 0.15, 1);
+      engineForce = spec.engineForce * input.throttle * headroom * launchBoost;
     }
   } else if (input.throttle < -0.05) {
     if (forwardSpeed > REVERSE_THRESHOLD) {
@@ -94,11 +100,11 @@ export function computeDriveCommand(
         0.15,
         1,
       );
-      engineForce = spec.engineForce * 0.65 * input.throttle * headroom;
+      engineForce = spec.engineForce * 0.72 * input.throttle * headroom;
     }
   } else {
     // Sin gas: rozamiento suave para detenerse de a poco.
-    brakeForce = Math.abs(forwardSpeed) > 0.15 ? spec.brakeForce * 0.18 : spec.brakeForce * 0.6;
+    brakeForce = Math.abs(forwardSpeed) > 0.15 ? spec.brakeForce * 0.14 : spec.brakeForce * 0.6;
   }
 
   const sharpTurnAtSpeed = Math.abs(input.steer) > 0.7 && Math.abs(forwardSpeed) > spec.maxSpeed * 0.55;

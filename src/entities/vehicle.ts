@@ -4,6 +4,7 @@ import {
   computeExitCandidates,
   type DriveInput,
 } from '../systems/driving';
+import type { VehicleLaunchImpulse } from '../systems/vehicle-collisions';
 import { VEHICLES, type Vec3Like, type VehicleKind, type VehicleSpawnDef, type VehicleSpec } from '../data/vehicles';
 import type { Rapier } from '../world/physics';
 
@@ -51,6 +52,8 @@ export class Vehicle {
   ai = false;
   /** Está en el mundo (false = guardado en el pool, sin colisiones ni dibujo). */
   active = true;
+  /** Segundos restantes de vuelo/derrape libre tras un choque fuerte (estilo GTA). */
+  crashTimer = 0;
   private rapier: Rapier;
 
   constructor(rapier: Rapier, world: RAPIER.World, spawn: VehicleSpawnDef) {
@@ -73,8 +76,8 @@ export class Vehicle {
       rapier.RigidBodyDesc.dynamic()
         .setTranslation(spawn.x, startY, spawn.z)
         .setRotation(rot)
-        .setLinearDamping(0.2)
-        .setAngularDamping(2.2)
+        .setLinearDamping(0.12)
+        .setAngularDamping(1.6)
         .setCanSleep(false),
     );
 
@@ -112,7 +115,7 @@ export class Vehicle {
       this.controller.setWheelSuspensionRelaxation(i, s.suspensionRelaxation);
       this.controller.setWheelMaxSuspensionTravel(i, s.suspensionRestLength * 0.9);
       this.controller.setWheelMaxSuspensionForce(i, s.mass * 32);
-      this.controller.setWheelFrictionSlip(i, 4.5);
+      this.controller.setWheelFrictionSlip(i, 8.0);
       this.controller.setWheelSideFrictionStiffness(i, s.grip);
     });
 
@@ -134,23 +137,39 @@ export class Vehicle {
     this.steerAngle = cmd.steerAngle;
     this.isDrifting = input !== null && cmd.isDrifting;
 
-    // Tracción trasera en las 2 ruedas de atrás (índices 2 y 3), dirección en las 2 de adelante (0 y 1).
+    // Tracción integral (45 % adelante / 55 % atrás) para salidas explosivas sin patinar, dirección adelante.
     this.controller.setWheelSteering(0, cmd.steerAngle);
     this.controller.setWheelSteering(1, cmd.steerAngle);
     this.controller.setWheelSteering(2, 0);
     this.controller.setWheelSteering(3, 0);
 
-    const perWheelForce = cmd.engineForce * 0.5;
-    this.controller.setWheelEngineForce(0, 0);
-    this.controller.setWheelEngineForce(1, 0);
-    this.controller.setWheelEngineForce(2, perWheelForce);
-    this.controller.setWheelEngineForce(3, perWheelForce);
+    const crashing = this.crashTimer > 0;
+    if (crashing) this.crashTimer = Math.max(0, this.crashTimer - dt);
+    const stunnedDrive = input !== null && this.crashTimer > 0.25;
 
-    const brake = input === null ? this.spec.brakeForce * 0.8 : cmd.brakeForce;
+    const frontForce = stunnedDrive ? 0 : cmd.engineForce * 0.225;
+    const rearForce = stunnedDrive ? 0 : cmd.engineForce * 0.275;
+    this.controller.setWheelEngineForce(0, frontForce);
+    this.controller.setWheelEngineForce(1, frontForce);
+    this.controller.setWheelEngineForce(2, rearForce);
+    this.controller.setWheelEngineForce(3, rearForce);
+
+    const brake = crashing && input === null
+      ? 0
+      : stunnedDrive
+        ? 0
+        : input === null
+          ? this.spec.brakeForce * 0.8
+          : cmd.brakeForce;
     for (let i = 0; i < 4; i++) {
       this.controller.setWheelBrake(i, brake);
-      // Derrape leve en las ruedas traseras al usar freno de mano o girar fuerte.
-      this.controller.setWheelSideFrictionStiffness(i, i >= 2 ? cmd.sideFriction : this.spec.grip);
+      // Durante un choque relajamos el agarre lateral para que el vehículo deslice y dé trompos.
+      const sideGrip = crashing
+        ? 0.16
+        : i >= 2
+          ? cmd.sideFriction
+          : this.spec.grip;
+      this.controller.setWheelSideFrictionStiffness(i, sideGrip);
     }
 
     // Evita que los raycasts de las ruedas golpeen el propio chasis o la cápsula del jugador.
@@ -160,8 +179,8 @@ export class Vehicle {
       return h !== selfHandle && h !== excludeColliderHandle;
     });
 
-    // Estabilizador suave para que el vehículo nunca quede volcado boca arriba.
-    this.stabilizeUpright();
+    // Estabilizador suave: se pausa mientras el vehículo vuela/rueda por un choque, luego lo endereza.
+    if (!crashing) this.stabilizeUpright();
 
     // Avanza giro visual de las ruedas según velocidad.
     this.speed = this.controller.currentVehicleSpeed();
@@ -200,6 +219,17 @@ export class Vehicle {
     this.body.applyImpulse({ x: dirX * m * strength, y: m * NUDGE_HOP, z: dirZ * m * strength }, true);
   }
 
+  /**
+   * Lanza el vehículo por los aires con giro (colisión arcade estilo GTA).
+   * Pausa el freno de estacionamiento y el estabilizador durante `impulse.duration` s.
+   */
+  launchCrash(impulse: VehicleLaunchImpulse): void {
+    if (!this.active || !this.body.isDynamic()) return;
+    this.body.setLinvel({ x: impulse.vx, y: impulse.vy, z: impulse.vz }, true);
+    this.body.setAngvel({ x: impulse.ax, y: impulse.ay, z: impulse.az }, true);
+    this.crashTimer = Math.max(this.crashTimer, impulse.duration);
+  }
+
   placeAt(x: number, z: number, yaw: number): void {
     const half = yaw * 0.5;
     const rot = { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) };
@@ -214,6 +244,7 @@ export class Vehicle {
     }
     this.speed = 0;
     this.steerAngle = 0;
+    this.crashTimer = 0;
     this.syncFromPhysics();
     Object.assign(this.previousPos, this.currentPos);
     Object.assign(this.previousQuat, this.currentQuat);
@@ -299,6 +330,7 @@ export class Vehicle {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.steerAngle = 0;
     this.speed = 0;
+    this.crashTimer = 0;
     this.syncFromPhysics();
     Object.assign(this.previousPos, this.currentPos);
     Object.assign(this.previousQuat, this.currentQuat);

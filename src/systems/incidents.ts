@@ -34,6 +34,8 @@ export type IncidentType =
   | 'npc_bleed'
   /** Una bala alcanzó a un auto (`detail`: id del arma). */
   | 'vehicle_shot'
+  /** Choque fuerte entre dos vehículos (`detail`: `car_vs_moto` | `car_vs_car` | `moto_vs_moto`). */
+  | 'vehicle_crash'
   /** El gatito tomó una cajita (`detail`: id del arma). */
   | 'pickup_taken'
   /** Cambió el nivel de búsqueda (`detail`: nivel nuevo, 0–5) (H7). */

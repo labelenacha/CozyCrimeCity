@@ -308,4 +308,25 @@ export class HotlineAudio {
     osc.start(now);
     osc.stop(now + 0.12);
   }
+
+  /** Golpe metálico + estruendo grave para choques de vehículos estilo GTA. */
+  playCrash(intensity = 0.7): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const k = Math.max(0.25, Math.min(1, intensity));
+    const now = this.ctx.currentTime;
+    // Crujido metálico de ruido filtrado.
+    this.playNoise(0.14 + k * 0.12, 900 + k * 1400, 0.28 + k * 0.28);
+    // Golpe grave de chasis.
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(140 + k * 55, now);
+    osc.frequency.exponentialRampToValueAtTime(32, now + 0.16 + k * 0.1);
+    g.gain.setValueAtTime(0.24 + k * 0.2, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18 + k * 0.12);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.2 + k * 0.12);
+  }
 }

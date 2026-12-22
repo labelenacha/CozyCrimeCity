@@ -75,10 +75,17 @@ describe('lógica pura de conducción', () => {
     });
   });
 
-  it('acelera hacia adelante y limita el empuje al llegar a maxSpeed', () => {
-    const accel = computeDriveCommand({ throttle: 1, steer: 0, handbrake: false }, 0, compact, dt, 0);
-    expect(accel.engineForce).toBeGreaterThan(0);
-    expect(accel.brakeForce).toBe(0);
+  it('acelera hacia adelante con mayor empuje inicial y limita el empuje al llegar a maxSpeed', () => {
+    const launch = computeDriveCommand({ throttle: 1, steer: 0, handbrake: false }, 0, compact, dt, 0);
+    const midSpeed = computeDriveCommand(
+      { throttle: 1, steer: 0, handbrake: false },
+      compact.maxSpeed * 0.5,
+      compact,
+      dt,
+      0,
+    );
+    expect(launch.engineForce).toBeGreaterThan(midSpeed.engineForce);
+    expect(launch.brakeForce).toBe(0);
 
     const capped = computeDriveCommand(
       { throttle: 1, steer: 0, handbrake: false },

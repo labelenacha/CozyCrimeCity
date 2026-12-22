@@ -289,12 +289,17 @@ export class CityLife {
     return v.ai && this.traffic.cars.has(v.id);
   }
 
-  /** El jugador se lleva un auto: si era del tráfico, vuelve a la física normal. */
-  steal(v: Vehicle): void {
+  /** Suelta un vehículo del tráfico IA para que pase a física dinámica (robo o choque fuerte). */
+  releaseFromTraffic(v: Vehicle): void {
     if (this.isTraffic(v)) {
       this.traffic.remove(v.id);
       v.setAi(false);
     }
+  }
+
+  /** El jugador se lleva un auto: si era del tráfico, vuelve a la física normal. */
+  steal(v: Vehicle): void {
+    this.releaseFromTraffic(v);
     this.incidents.emit({
       type: 'vehicle_stolen',
       x: v.currentPos.x,
