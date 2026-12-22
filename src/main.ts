@@ -5,11 +5,11 @@ import { Input } from './core/input';
 import { wrapAngle } from './core/math';
 import { EXECUTION, type ScoreRank } from './data/hotline';
 import { MASKS, nextMask, type MaskId } from './data/masks';
-import { BARRIO_1 } from './data/maps/barrio-1';
+import { COZY_WORLD, COZY_WORLD_PICKUPS, COZY_WORLD_VEHICLES } from './data/maps/cozy-world';
 import { PLAYER_ATTACK, RETALIATE } from './data/combat';
 import { POPULATION } from './data/npcs';
-import { PICKUP_SPOTS, WEAPONS, type WeaponId } from './data/weapons';
-import { BARRIO_1_VEHICLES, type VehicleSpawnDef } from './data/vehicles';
+import { WEAPONS, type WeaponId } from './data/weapons';
+import { type VehicleSpawnDef } from './data/vehicles';
 import { PLAYER_LOCOMOTION, PLAYER_MODEL_HEIGHT, PLAYER_MODEL_URL } from './data/player';
 import { PLAYER_CENTER_HEIGHT, Player } from './entities/player';
 import { Vehicle } from './entities/vehicle';
@@ -28,6 +28,7 @@ import { createRenderer, createStage } from './render/stage';
 import { VehicleModel, VehicleModelLibrary } from './render/vehicle-model';
 import { loadWeaponModels } from './render/weapon-models';
 import { stepAttack, stunPlayer } from './systems/combat';
+import { BREAKABLE_PIECE_IDS, BreakableLampSystem } from './systems/breakable-lamps';
 import { buildDriveInput, createEjectedDriver, findNearestVehicle, stepEjectedDriver } from './systems/driving';
 import { VehicleCollisionTracker, type VehicleCollisionBody } from './systems/vehicle-collisions';
 import type { Incident } from './systems/incidents';
@@ -39,6 +40,7 @@ import { createArsenal, fineArsenal, giveWeapon, stepArsenal } from './systems/w
 import { searching } from './systems/wanted';
 import { POLICE } from './data/wanted';
 import { buildStationSign } from './render/station-sign';
+import { WorldProps } from './render/world-props';
 import { HotlineHud } from './ui/hotline-hud';
 import { WantedHud } from './ui/wanted-hud';
 import { DebugPanel } from './ui/debug-panel';
@@ -190,11 +192,41 @@ async function boot(): Promise<void> {
     return;
   }
 
-  const grid = parseMap(BARRIO_1);
+  const grid = parseMap(COZY_WORLD);
   const layout = layoutCity(grid);
 
   const { rapier, world } = await createPhysicsWorld();
-  buildCityColliders(rapier, world, [...slabColliders(grid), ...pieceColliders(layout)], mapBounds(grid));
+  buildCityColliders(
+    rapier,
+    world,
+    [...slabColliders(grid), ...pieceColliders(layout, BREAKABLE_PIECE_IDS)],
+    mapBounds(grid),
+  );
+  // Props rompibles (luminarias, sombrillas, cercas/vallas, bancas y palmeras):
+  // colisionadores individuales que se quitan al chocarlos con un vehículo.
+  const breakableLamps = new BreakableLampSystem(layout);
+  const lampColliders = new Map<number, ReturnType<typeof world.createCollider>>();
+  const spawnLampColliders = (): void => {
+    for (const prop of breakableLamps.props) {
+      if (lampColliders.has(prop.id)) continue;
+      const qy = { x: 0, y: Math.sin(prop.rotY / 2), z: 0, w: Math.cos(prop.rotY / 2) };
+      const col = world.createCollider(
+        rapier.ColliderDesc.cuboid(prop.halfWidth, prop.halfHeight, prop.halfDepth)
+          .setTranslation(prop.x, prop.y + prop.halfHeight, prop.z)
+          .setRotation(qy),
+      );
+      lampColliders.set(prop.id, col);
+    }
+  };
+  spawnLampColliders();
+  const lampMat = new THREE.Matrix4();
+  const lampPos = new THREE.Vector3();
+  const lampQuat = new THREE.Quaternion();
+  const lampOrigQuat = new THREE.Quaternion();
+  const lampTiltQuat = new THREE.Quaternion();
+  const lampAxis = new THREE.Vector3();
+  const lampUp = new THREE.Vector3(0, 1, 0);
+  const lampScale = new THREE.Vector3(1, 1, 1);
   const player = new Player(rapier, world, layout.spawn);
   const renderer = createRenderer(container);
   const input = new Input(window, renderer.domElement);
@@ -208,7 +240,8 @@ async function boot(): Promise<void> {
   ]);
   const nav = buildNavGraph(grid);
   const navDebug = buildNavDebug(nav);
-  stage.scene.add(city.root, navDebug);
+  const worldProps = new WorldProps(layout);
+  stage.scene.add(city.root, worldProps.root, navDebug);
   const shadow = new BlobShadow(cat.size.x * 0.6, cat.size.z * 0.45);
   stage.scene.add(cat.root, shadow.mesh);
 
@@ -225,7 +258,7 @@ async function boot(): Promise<void> {
     vehicleModels.push(model);
     return v;
   };
-  for (const def of BARRIO_1_VEHICLES) createVehicle(def);
+  for (const def of COZY_WORLD_VEHICLES) createVehicle(def);
   /** Avanza la física de los vehículos sueltos (el tráfico se mueve solo, cinemático). */
   const updateVehicles = (dt: number, driving: Vehicle | null, input: Parameters<Vehicle['update']>[0]): void => {
     for (const v of vehicles) {
@@ -235,14 +268,14 @@ async function boot(): Promise<void> {
 
   // Ciudad viva (H4): tráfico, peatones, spawner y bus de incidentes.
   const life = new CityLife(layout, nav, mulberry32(grid.seed * 7919 + 17), vehicles, createVehicle);
-  const pedRenderer = new PedestrianRenderer(POPULATION.pedestrians + 24, import.meta.env.BASE_URL);
+  const pedRenderer = new PedestrianRenderer(POPULATION.pedestrians + 24, import.meta.env.BASE_URL, weaponModels);
   stage.scene.add(pedRenderer.root);
   let activeVehicle: Vehicle | null = null;
   let punches = 0;
 
   // Armas de juguete (H6): arsenal, cajitas y rayo de los proyectiles contra el mundo estático.
   const arsenal = createArsenal();
-  const pickups = createPickups(PICKUP_SPOTS, (col, row) => cellCenter(grid, col, row));
+  const pickups = createPickups(COZY_WORLD_PICKUPS, (col, row) => cellCenter(grid, col, row));
   let forcedAim: { x: number; z: number } | null = null;
   const shotRay = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
   life.rayBlocked = (ax, az, bx, bz, y) => {
@@ -253,7 +286,7 @@ async function boot(): Promise<void> {
     const hit = world.castRay(shotRay, len, true, rapier.QueryFilterFlags.ONLY_FIXED);
     return hit ? hit.timeOfImpact / len : null;
   };
-  const weaponRenderer = new ProjectileRenderer(life.projectiles.items.length);
+  const weaponRenderer = new ProjectileRenderer(life.projectiles.items.length, weaponModels);
   const thrownRenderer = new ThrownWeaponRenderer(weaponModels);
   stage.scene.add(weaponRenderer.root, thrownRenderer.root);
   const weaponHud = new WeaponHud();
@@ -306,6 +339,13 @@ async function boot(): Promise<void> {
     player.teleport(layout.spawn);
     life.resetForRestart();
     vehicleCollisions.reset();
+    breakableLamps.reset();
+    spawnLampColliders();
+    for (const prop of breakableLamps.props) {
+      lampPos.set(prop.x, prop.y, prop.z);
+      lampQuat.setFromAxisAngle(lampUp, prop.rotY);
+      city.setInstanceMatrix(prop.piece, prop.index, lampMat.compose(lampPos, lampQuat, lampScale));
+    }
     performInstantRestart(run, score);
     resetScoreState(score);
     resetJuice(juice);
@@ -408,20 +448,25 @@ async function boot(): Promise<void> {
   });
   life.incidents.on('npc_poofed', (inc) => effects.puff(inc.x, pedHeight(inc.target), inc.z));
   let stunStars = 0;
-  // Un peatón valiente devuelve el empujón: en Modo Hotline (1-Hit) es muerte instantánea.
+  // Un peatón valiente o armado golpea o dispara al jugador: en Modo Hotline (1-Hit) es muerte instantánea.
   life.incidents.on('player_hit', (inc) => {
     if (activeVehicle || run.phase === 'dead') return;
+    const isShot = inc.detail === 'ak47' || inc.detail === 'bazooka';
     if (run.hotlineMode) {
-      triggerPlayerDeath(run, 'DERROTADO POR UN PEATÓN VALIENTE', score);
+      triggerPlayerDeath(run, isShot ? 'ABATIDO POR UN PEATÓN ARMADO' : 'DERROTADO POR UN PEATÓN VALIENTE', score);
       addShake(juice, 0.8);
       addFlash(juice, 1, 'death');
       audio.playDeath();
       return;
     }
-    stunPlayer(player.stun, inc.dirX ?? 0, inc.dirZ ?? 0, RETALIATE.push, RETALIATE.stunTime);
-    effects.word('ay', player.current.x, player.current.y + 1.4, player.current.z);
-    effects.stars(player.current.x, player.current.y + 0.9, player.current.z, 5);
-    addShake(juice, 0.35);
+    stunPlayer(player.stun, inc.dirX ?? 0, inc.dirZ ?? 0, RETALIATE.push, isShot ? RETALIATE.stunTime * 0.65 : RETALIATE.stunTime);
+    if (isShot) {
+      effects.bloodBurst(player.current.x, player.current.y + 0.6, player.current.z, inc.dirX ?? 0, inc.dirZ ?? 0, 1);
+    } else {
+      effects.word('ay', player.current.x, player.current.y + 1.4, player.current.z);
+      effects.stars(player.current.x, player.current.y + 0.9, player.current.z, 5);
+    }
+    addShake(juice, isShot ? 0.42 : 0.35);
     addFlash(juice, 0.45, 'death');
   });
   // Armas reales (H6): fogonazo, explosiones, sangre al impactar, charcos de sangre, goteo y vehículos asustados.
@@ -856,6 +901,30 @@ async function boot(): Promise<void> {
         });
       }
 
+      // Props rompibles al chocar con un vehículo.
+      const brokenNow = breakableLamps.step(
+        dt,
+        collisionBodies.map((b) => ({
+          x: b.x,
+          z: b.z,
+          vx: b.vx,
+          vz: b.vz,
+          speed: Math.hypot(b.vx, b.vz),
+          halfWidth: b.halfWidth,
+          halfLength: b.halfLength,
+          yaw: b.yaw,
+        })),
+      );
+      for (const prop of brokenNow) {
+        const col = lampColliders.get(prop.id);
+        if (col) {
+          world.removeCollider(col, false);
+          lampColliders.delete(prop.id);
+        }
+        effects.stars(prop.x, prop.y + prop.fxHeight, prop.z, 5);
+        addShake(juice, 0.22);
+      }
+
       if (activeVehicle) {
         const seat = activeVehicle.seatWorldPosition();
         Object.assign(player.previous, player.current);
@@ -998,6 +1067,18 @@ async function boot(): Promise<void> {
       }
       rig.setShakeOffset(lastJuiceOut.shakeX, lastJuiceOut.shakeZ);
 
+      worldProps.update(frameSeconds);
+      for (const prop of breakableLamps.props) {
+        if (!prop.broken) continue;
+        const sx = Math.sin(prop.fallYaw) * prop.slide;
+        const sz = Math.cos(prop.fallYaw) * prop.slide;
+        lampPos.set(prop.x + sx, prop.y + 0.08, prop.z + sz);
+        lampOrigQuat.setFromAxisAngle(lampUp, prop.rotY);
+        lampAxis.set(Math.cos(prop.fallYaw), 0, -Math.sin(prop.fallYaw));
+        lampTiltQuat.setFromAxisAngle(lampAxis, prop.pitch);
+        lampQuat.multiplyQuaternions(lampTiltQuat, lampOrigQuat);
+        city.setInstanceMatrix(prop.piece, prop.index, lampMat.compose(lampPos, lampQuat, lampScale));
+      }
       rig.follow(focus, frameSeconds);
       stage.followShadow(focus);
       renderer.render(stage.scene, rig.camera);

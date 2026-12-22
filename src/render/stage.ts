@@ -3,7 +3,7 @@ import { toonMaterial } from './materials';
 import { PALETTE } from './palette';
 
 /** Lado de la base de pasto que rodea el barrio (m). */
-export const GRASS_SIZE = 160;
+export const GRASS_SIZE = 280;
 
 /** Límite de densidad de píxeles: requisito de rendimiento móvil (CLAUDE.md §4). */
 export const MAX_PIXEL_RATIO = 1.5;

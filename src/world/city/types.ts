@@ -1,7 +1,28 @@
 /** Tipos compartidos de la ciudad modular (lógica pura, sin Three.js). */
 
 /** Tipo de celda del mapa. */
-export type CellKind = 'road' | 'house' | 'plaza' | 'park' | 'playground' | 'empty';
+export type CellKind =
+  | 'road'
+  | 'house'
+  | 'plaza'
+  | 'park'
+  | 'playground'
+  | 'empty'
+  // Granja
+  | 'barn'
+  | 'crop'
+  | 'cottage'
+  | 'windmill'
+  | 'pasture'
+  // Industrial
+  | 'factory'
+  | 'silo'
+  | 'yard'
+  // Ciudad
+  | 'tower'
+  // Playa
+  | 'beach'
+  | 'water';
 
 /** Lado de una celda. Norte = −Z, este = +X, sur = +Z, oeste = −X. */
 export type Side = 'N' | 'E' | 'S' | 'W';
@@ -58,7 +79,28 @@ export type PieceId =
   | 'tree_autumn'
   | 'street_lamp'
   | 'bench'
-  | 'playground';
+  | 'playground'
+  // Granja
+  | 'farm_barn'
+  | 'farm_crop'
+  | 'farm_cottage'
+  | 'farm_windmill'
+  | 'farm_pasture'
+  | 'farm_fence'
+  // Industrial
+  | 'ind_ground'
+  | 'ind_factory'
+  | 'ind_silo'
+  | 'ind_yard'
+  // Ciudad
+  | 'city_tower_a'
+  | 'city_tower_b'
+  // Playa
+  | 'beach_sand'
+  | 'beach_water'
+  | 'beach_umbrella'
+  | 'beach_towel'
+  | 'palm_tree';
 
 /** Una pieza colocada en el mundo (x, y, z de su pivot en la base; `rotY` en radianes). */
 export interface PieceInstance {

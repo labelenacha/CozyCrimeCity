@@ -5,6 +5,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { KO, RUN_OVER, WOUND } from '../data/combat';
 import { ALL_SPECIES, type EarShape } from '../data/npcs';
 import { POLICE } from '../data/wanted';
+import type { WeaponId } from '../data/weapons';
 import { HOP_TIME, type PedAnim, type Pedestrian, type PedestrianSystem } from '../systems/pedestrians';
 import { blobTexture } from './blob-shadow';
 import { toonGradient, toonMaterial } from './materials';
@@ -30,6 +31,7 @@ interface PedVisual {
   readonly mixer: THREE.AnimationMixer;
   readonly actions: Map<string, THREE.AnimationAction>;
   readonly material: THREE.MeshToonMaterial | null;
+  readonly weaponMesh: THREE.Object3D | null;
   currentClip: string | null;
 }
 
@@ -80,8 +82,14 @@ export class PedestrianRenderer {
   private readonly s = new THREE.Vector3();
   private readonly color = new THREE.Color();
   private readonly counts: Record<string, number> = {};
+  private readonly weaponModels: Partial<Record<WeaponId, THREE.Object3D>>;
 
-  constructor(private readonly capacity: number, baseUrl = '/') {
+  constructor(
+    private readonly capacity: number,
+    baseUrl = '/',
+    weaponModels: Partial<Record<WeaponId, THREE.Object3D>> = {},
+  ) {
+    this.weaponModels = weaponModels;
     this.root.add(this.modelsRoot);
 
     const white = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: toonGradient() });
@@ -192,6 +200,16 @@ export class PedestrianRenderer {
 
     const group = new THREE.Group();
     group.add(cloned);
+    let weaponMesh: THREE.Object3D | null = null;
+    if (p.weapon) {
+      const wtpl = this.weaponModels[p.weapon];
+      if (wtpl) {
+        weaponMesh = wtpl.clone(true);
+        weaponMesh.scale.setScalar(0.85);
+        weaponMesh.position.set(0.24, 0.54, 0.24);
+        group.add(weaponMesh);
+      }
+    }
     this.modelsRoot.add(group);
 
     const mixer = new THREE.AnimationMixer(cloned);
@@ -199,7 +217,15 @@ export class PedestrianRenderer {
     for (const clip of tpl.clips) {
       actions.set(clip.name, mixer.clipAction(clip));
     }
-    const vis: PedVisual = { speciesId: p.species.id, group, mixer, actions, material: visMat, currentClip: null };
+    const vis: PedVisual = {
+      speciesId: p.species.id,
+      group,
+      mixer,
+      actions,
+      material: visMat,
+      weaponMesh,
+      currentClip: null,
+    };
     this.visuals.set(p.id, vis);
     return vis;
   }
@@ -419,6 +445,14 @@ export class PedestrianRenderer {
       vis.group.position.copy(this.v);
       vis.group.quaternion.copy(this.q);
       vis.group.scale.copy(this.s);
+      if (vis.weaponMesh) {
+        vis.weaponMesh.visible =
+          p.hp > 0 &&
+          p.reaction !== 'downed' &&
+          p.reaction !== 'squashed' &&
+          p.reaction !== 'shattered' &&
+          p.reaction !== 'knocked';
+      }
       if (vis.material) {
         if (p.hitFlash > 0.01) {
           vis.material.color.set('#ffffff').lerp(this.color.set('#ef4444'), p.hitFlash * 0.72);

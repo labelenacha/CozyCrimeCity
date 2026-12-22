@@ -94,6 +94,45 @@ export function layoutCity(grid: CityGrid): CityLayout {
       }
       if (kind === null) continue;
 
+      if (kind === 'water') {
+        add('beach_water', x, 0, z);
+        continue;
+      }
+      if (kind === 'beach') {
+        add('beach_sand', x, 0, z);
+        if (!landmarks.beach) landmarks.beach = { x, y: CURB, z };
+        const northIsRoad = kindAt(grid, col, row - 1) === 'road';
+        const southIsWater = kindAt(grid, col, row + 1) === 'water';
+        // Props desplazados del centro para que los peatones paseen sin trabarse.
+        if (northIsRoad && (col + row) % 2 === 0) {
+          add('palm_tree', x - 1.9, CURB, z - 1.8, rng() * Math.PI * 2);
+        }
+        const roll = rng();
+        if (roll < 0.55) {
+          const side = roll < 0.28 ? -1 : 1;
+          const uz = southIsWater ? -0.9 : 0.9;
+          const variant = Math.floor(rng() * 4);
+          add('beach_umbrella', x + side * 1.65, CURB, z + uz, rng() * Math.PI * 2, variant);
+          add('beach_towel', x + side * 1.35, CURB, z + uz + 1.05, 0, (variant + 1) % 4);
+        } else if (roll < 0.8) {
+          const variant = Math.floor(rng() * 4);
+          add('beach_towel', x + 1.5, CURB, z - 1.1, 0, variant);
+          if (!northIsRoad) add('beach_towel', x - 1.5, CURB, z + 1.1, 0, (variant + 2) % 4);
+        }
+        continue;
+      }
+      if (kind === 'factory' || kind === 'silo' || kind === 'yard') {
+        add('ind_ground', x, 0, z);
+        if (!landmarks.industrial) landmarks.industrial = { x, y: CURB, z };
+        const roadMaskHere = roadMask(grid, col, row);
+        const dir = FACING.find((f) => roadMaskHere[f.side]) ?? FACING[2];
+        const rot = facing(dir?.dx ?? 0, dir?.dz ?? 1);
+        if (kind === 'factory') add('ind_factory', x, CURB, z, rot, Math.floor(rng() * 2));
+        else if (kind === 'silo') add('ind_silo', x, CURB, z, rot);
+        else add('ind_yard', x, CURB, z, rot, Math.floor(rng() * 3));
+        continue;
+      }
+
       add('lot_ground', x, 0, z);
       if (kind === 'house') {
         const roadMaskHere = roadMask(grid, col, row);
@@ -125,6 +164,42 @@ export function layoutCity(grid: CityGrid): CityLayout {
         add('playground', x, CURB, z);
         // Marco local: +Z local = frente, rotY = 0.
         landmarks.playground = { x: x + PLAYGROUND_STAIRS.x, y: CURB, z: z + PLAYGROUND_STAIRS.z };
+      } else if (kind === 'barn') {
+        if (!landmarks.farm) landmarks.farm = { x, y: CURB, z };
+        const roadMaskHere = roadMask(grid, col, row);
+        const dir = FACING.find((f) => roadMaskHere[f.side]) ?? FACING[2];
+        add('farm_barn', x, CURB, z, facing(dir?.dx ?? 0, dir?.dz ?? 1));
+      } else if (kind === 'crop') {
+        if (!landmarks.farm) landmarks.farm = { x, y: CURB, z };
+        add('farm_crop', x, CURB, z, ((col + row) % 2) * (Math.PI / 2), Math.floor(rng() * 2));
+      } else if (kind === 'cottage') {
+        if (!landmarks.farm) landmarks.farm = { x, y: CURB, z };
+        const roadMaskHere = roadMask(grid, col, row);
+        const dir = FACING.find((f) => roadMaskHere[f.side]) ?? FACING[2];
+        add('farm_cottage', x, CURB, z, facing(dir?.dx ?? 0, dir?.dz ?? 1), Math.floor(rng() * 3));
+      } else if (kind === 'windmill') {
+        if (!landmarks.farm) landmarks.farm = { x, y: CURB, z };
+        // Las aspas (+Z local) miran hacia la cámara isométrica (+Z o +X).
+        add('farm_windmill', x, CURB, z, 0);
+      } else if (kind === 'pasture') {
+        if (!landmarks.farm) landmarks.farm = { x, y: CURB, z };
+        add('farm_pasture', x, CURB, z, 0);
+        // Cerca perimetral en 8 tramos rompibles (2 por lado) alrededor del potrero.
+        const edge = 2.85;
+        const q = 1.425;
+        for (const s of [-edge, edge]) {
+          add('farm_fence', x - q, CURB, z + s, 0);
+          add('farm_fence', x + q, CURB, z + s, 0);
+          add('farm_fence', x + s, CURB, z - q, Math.PI / 2);
+          add('farm_fence', x + s, CURB, z + q, Math.PI / 2);
+        }
+      } else if (kind === 'tower') {
+        if (!landmarks.downtown) landmarks.downtown = { x, y: CURB, z };
+        add('plaza_floor', x, CURB, z);
+        const roadMaskHere = roadMask(grid, col, row);
+        const dir = FACING.find((f) => roadMaskHere[f.side]) ?? FACING[2];
+        const piece: PieceId = rng() < 0.5 ? 'city_tower_a' : 'city_tower_b';
+        add(piece, x, CURB, z, facing(dir?.dx ?? 0, dir?.dz ?? 1), Math.floor(rng() * 4));
       }
     }
   }

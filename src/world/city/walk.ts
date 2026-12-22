@@ -38,7 +38,20 @@ export interface Bench {
   node: string;
 }
 
-const NOT_WALKABLE: ReadonlySet<CellKind> = new Set(['house', 'playground']);
+const NOT_WALKABLE: ReadonlySet<CellKind> = new Set([
+  'house',
+  'playground',
+  'barn',
+  'crop',
+  'cottage',
+  'windmill',
+  'pasture',
+  'factory',
+  'silo',
+  'yard',
+  'tower',
+  'water',
+]);
 
 export class WalkGraph {
   readonly nodes = new Map<string, WalkNode>();

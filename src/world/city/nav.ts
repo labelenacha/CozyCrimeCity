@@ -138,6 +138,19 @@ export function buildNavGraph(grid: CityGrid): NavGraph {
     }
   }
 
+  // Aristas entre celdas de playa vecinas: permite que los NPCs caminen por toda la arena.
+  for (let row = 0; row < grid.rows; row++) {
+    for (let col = 0; col < grid.cols; col++) {
+      if (kindAt(grid, col, row) !== 'beach') continue;
+      if (kindAt(grid, col + 1, row) === 'beach') {
+        walkEdge(walkId(col, row, 'center'), walkId(col + 1, row, 'center'));
+      }
+      if (kindAt(grid, col, row + 1) === 'beach') {
+        walkEdge(walkId(col, row, 'center'), walkId(col, row + 1, 'center'));
+      }
+    }
+  }
+
   return {
     lanes: { nodes: laneNodes, edges: laneEdges },
     walkways: { nodes: walkNodes, edges: walkEdges },

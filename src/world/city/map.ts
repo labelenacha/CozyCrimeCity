@@ -8,6 +8,17 @@ export const CELL_CHARS: Record<CellKind, string> = {
   park: 'T',
   playground: 'J',
   empty: '.',
+  barn: 'B',
+  crop: 'C',
+  cottage: 'c',
+  windmill: 'M',
+  pasture: 'G',
+  factory: 'F',
+  silo: 'I',
+  yard: 'K',
+  tower: 'D',
+  beach: 'S',
+  water: 'W',
 };
 
 const KIND_BY_CHAR = new Map<string, CellKind>(

@@ -14,6 +14,7 @@ export class CityRenderer {
   readonly root = new THREE.Group();
   /** Instancias de piezas colocadas (sin contar partes). */
   readonly instanceCount: number;
+  private readonly meshesByPiece = new Map<PieceId, THREE.InstancedMesh[]>();
 
   private constructor(instanceCount: number) {
     this.root.name = 'city';
@@ -38,6 +39,16 @@ export class CityRenderer {
       if (mesh.visible && this.frustum.intersectsObject(mesh)) n++;
     }
     return n;
+  }
+
+  /** Actualiza la matriz de una instancia concreta (p. ej. un farol que cae al romperse). */
+  setInstanceMatrix(piece: PieceId, index: number, matrix: THREE.Matrix4): void {
+    const list = this.meshesByPiece.get(piece);
+    if (!list) return;
+    for (const mesh of list) {
+      mesh.setMatrixAt(index, matrix);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   static async build(layout: CityLayout, lib: ModelLibrary): Promise<CityRenderer> {
@@ -83,6 +94,12 @@ export class CityRenderer {
         mesh.computeBoundingBox();
         mesh.computeBoundingSphere();
         city.root.add(mesh);
+        let group = city.meshesByPiece.get(piece);
+        if (!group) {
+          group = [];
+          city.meshesByPiece.set(piece, group);
+        }
+        group.push(mesh);
       }
     }
     return city;

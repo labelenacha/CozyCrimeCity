@@ -28,4 +28,23 @@ export const PALETTE = {
   foliageLight: '#f2c766',
   foliageCoral: '#ec9a72',
   flower: '#f6c84c',
+  // Granja
+  barnRed: '#d96c62',
+  barnRoof: '#a35147',
+  soil: '#b88d65',
+  wheat: '#e8c668',
+  hay: '#f0d47a',
+  windmillStone: '#f0e2ce',
+  // Industrial
+  indConcrete: '#c9c5bf',
+  indSteel: '#9aa7b2',
+  indChimney: '#b87365',
+  indAccent: '#e2a856',
+  // Ciudad
+  towerRoof: '#95a1ad',
+  // Playa
+  beachSand: '#f4dfb6',
+  oceanWater: '#7ad1e0',
+  oceanFoam: '#e4f7fa',
+  palmLeaf: '#7ec278',
 } as const;

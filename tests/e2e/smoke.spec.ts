@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { BARRIO_1 } from '../../src/data/maps/barrio-1';
+import { COZY_WORLD } from '../../src/data/maps/cozy-world';
 import { layoutCity } from '../../src/world/city/layout';
 import { parseMap } from '../../src/world/city/map';
 
@@ -15,7 +15,7 @@ const spawn = (page: Page) => page.evaluate(() => window.__ccc!.spawn());
 
 /** Primer cruce (o T) del barrio, calculado con la misma lógica que usa el juego. */
 function firstCrossing(): { x: number; z: number } {
-  const inst = layoutCity(parseMap(BARRIO_1)).instances.find(
+  const inst = layoutCity(parseMap(COZY_WORLD)).instances.find(
     (i) => i.piece === 'road_cross' || i.piece === 'road_tee',
   );
   if (!inst) throw new Error('El barrio no tiene cruces');
@@ -44,7 +44,7 @@ test('el barrio se dibuja instanciado y con pocas draw calls', async ({ page }) 
   const stats = await page.evaluate(() => window.__ccc!.cityStats());
   expect(stats.instances).toBeGreaterThan(64);
   expect(stats.meshes).toBeGreaterThan(0);
-  expect(stats.meshes).toBeLessThan(40);
+  expect(stats.meshes).toBeLessThan(80);
   await expect.poll(() => page.evaluate(() => window.__ccc!.drawCalls())).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.__ccc!.drawCalls())).toBeLessThan(100);
 });

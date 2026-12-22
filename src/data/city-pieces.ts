@@ -137,6 +137,26 @@ export const PIECE_BOXES: Partial<Record<PieceId, readonly LocalBox[]>> = {
   tree_autumn: [{ x: 0, y: 1, z: 0, hx: 0.2, hy: 1, hz: 0.2 }],
   street_lamp: [{ x: 0, y: 1.5, z: 0, hx: 0.1, hy: 1.5, hz: 0.1 }],
   bench: [{ x: 0, y: 0.225, z: 0, hx: 0.8, hy: 0.225, hz: 0.25 }],
+  // Granja
+  farm_barn: [{ x: 0, y: 2.0, z: 0, hx: 2.3, hy: 2.0, hz: 2.1 }],
+  farm_cottage: [{ x: 0, y: 1.2, z: 0, hx: 1.6, hy: 1.2, hz: 1.6 }],
+  farm_windmill: [{ x: 0, y: 3.0, z: 0, hx: 1.35, hy: 3.0, hz: 1.35 }],
+  farm_fence: [{ x: 0, y: 0.45, z: 0, hx: 1.425, hy: 0.45, hz: 0.12 }],
+  // Industrial
+  ind_factory: [{ x: 0, y: 2.1, z: 0, hx: 2.4, hy: 2.1, hz: 2.3 }],
+  ind_silo: [
+    { x: -1.1, y: 2.6, z: -0.6, hx: 1.0, hy: 2.6, hz: 1.0 },
+    { x: 1.1, y: 2.6, z: -0.6, hx: 1.0, hy: 2.6, hz: 1.0 },
+    { x: 0, y: 0.85, z: 1.4, hx: 1.8, hy: 0.85, hz: 0.75 },
+  ],
+  ind_yard: [{ x: 0, y: 1.05, z: 0, hx: 2.1, hy: 1.05, hz: 1.25 }],
+  // Ciudad
+  city_tower_a: [{ x: 0, y: 5.2, z: 0, hx: 2.2, hy: 5.2, hz: 2.2 }],
+  city_tower_b: [{ x: 0, y: 6.7, z: 0, hx: 2.3, hy: 6.7, hz: 2.3 }],
+  // Playa
+  beach_water: [{ x: 0, y: 0.9, z: 0, hx: 3.0, hy: 0.9, hz: 3.0 }],
+  beach_umbrella: [{ x: 0, y: 1.1, z: 0, hx: 0.12, hy: 1.1, hz: 0.12 }],
+  palm_tree: [{ x: 0, y: 1.8, z: 0, hx: 0.22, hy: 1.8, hz: 0.22 }],
 };
 
 /** Datos de una pieza: modelo, colisiones locales, sombras y variantes de color por instancia. */
@@ -161,13 +181,19 @@ const def = (id: PieceId, castShadow: boolean, tintPalette?: readonly string[]):
 });
 
 /** Pieza que se dibuja con su greybox a propósito (sin `.glb`). */
-const greybox = (id: PieceId, castShadow: boolean): PieceDef => ({
+const greybox = (id: PieceId, castShadow: boolean, tintPalette?: readonly string[]): PieceDef => ({
   colliders: PIECE_BOXES[id] ?? [],
   castShadow,
+  ...(tintPalette ? { tintPalette } : {}),
 });
 
 /** Paredes pastel de la casa, una por variante (`HOUSE_VARIANTS`). */
 export const HOUSE_WALL_COLORS: readonly string[] = ['#f7d6c9', '#cfe8ef', '#f6e7a8'];
+export const CROP_COLORS: readonly string[] = ['#e8c668', '#8fc47a'];
+export const COTTAGE_COLORS: readonly string[] = ['#f5e3c3', '#f2d3c4', '#dcead0'];
+export const INDUSTRIAL_COLORS: readonly string[] = ['#d6cdc2', '#c1cfd6', '#dfd0b8'];
+export const TOWER_COLORS: readonly string[] = ['#d8e2ec', '#f2dcd4', '#e3dcf0', '#d6eadf'];
+export const BEACH_COLORS: readonly string[] = ['#f28c7d', '#7cc9b8', '#f7d56e', '#8ecae6'];
 
 export const CITY_PIECES: Record<PieceId, PieceDef> = {
   road_straight: def('road_straight', false),
@@ -182,4 +208,25 @@ export const CITY_PIECES: Record<PieceId, PieceDef> = {
   street_lamp: def('street_lamp', true),
   bench: greybox('bench', true),
   playground: greybox('playground', true),
+  // Granja
+  farm_barn: greybox('farm_barn', true),
+  farm_crop: greybox('farm_crop', false, CROP_COLORS),
+  farm_cottage: greybox('farm_cottage', true, COTTAGE_COLORS),
+  farm_windmill: greybox('farm_windmill', true),
+  farm_pasture: greybox('farm_pasture', true),
+  farm_fence: greybox('farm_fence', true),
+  // Industrial
+  ind_ground: greybox('ind_ground', false),
+  ind_factory: greybox('ind_factory', true, INDUSTRIAL_COLORS),
+  ind_silo: greybox('ind_silo', true),
+  ind_yard: greybox('ind_yard', true, BEACH_COLORS),
+  // Ciudad
+  city_tower_a: greybox('city_tower_a', true, TOWER_COLORS),
+  city_tower_b: greybox('city_tower_b', true, TOWER_COLORS),
+  // Playa
+  beach_sand: greybox('beach_sand', false),
+  beach_water: greybox('beach_water', false),
+  beach_umbrella: greybox('beach_umbrella', true, BEACH_COLORS),
+  beach_towel: greybox('beach_towel', false, BEACH_COLORS),
+  palm_tree: greybox('palm_tree', true),
 };

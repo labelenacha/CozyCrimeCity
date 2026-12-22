@@ -448,12 +448,29 @@ export class CityLife {
         halfWidth: v.spec.width / 2,
         yaw: v.yaw,
       }));
-    this.projectileHits = this.projectiles.step(dt, { peds, vehicles, blocked: this.rayBlocked });
+    this.projectileHits = this.projectiles.step(dt, {
+      peds,
+      vehicles,
+      player: this.lastPlayer?.onFoot ? { x: this.lastPlayer.x, z: this.lastPlayer.z } : null,
+      blocked: this.rayBlocked,
+    });
     const ctx = { time: this.time, emit: (inc: Parameters<IncidentBus['emit']>[0]) => this.incidents.emit(inc) };
     for (const hit of this.projectileHits) {
       // Desde un poco atrás del impacto: el empujón sale hacia afuera del estallido.
       const fromX = hit.x - hit.dirX * 0.3;
       const fromZ = hit.z - hit.dirZ * 0.3;
+      if (hit.hitPlayer) {
+        this.incidents.emit({
+          type: 'player_hit',
+          x: hit.x,
+          z: hit.z,
+          time: this.time,
+          actor: 'npc-shot',
+          dirX: hit.dirX,
+          dirZ: hit.dirZ,
+          detail: hit.weapon,
+        });
+      }
       for (const id of hit.targets) this.peds.shoot(id, fromX, fromZ, hit.weapon, ctx);
       for (const id of hit.vehicles) {
         const v = this.vehicles.find((o) => o.id === id);
@@ -534,6 +551,24 @@ export class CityLife {
       vehicles: pedVehicles,
       canCross: (cell, ax, az, bx, bz) => this.canCross(cell, (ax + bx) / 2, (az + bz) / 2, pedVehicles),
       emit: (inc) => this.incidents.emit(inc),
+      npcShoot: (ped, dirX, dirZ) => {
+        if (!ped.weapon) return;
+        const spec = WEAPONS[ped.weapon];
+        const npcSpec = { ...spec, speed: Math.min(spec.speed, 19) };
+        const mx = ped.x + dirX * MUZZLE_FORWARD;
+        const mz = ped.z + dirZ * MUZZLE_FORWARD;
+        this.projectiles.fire(npcSpec, mx, ped.y + MUZZLE_HEIGHT, mz, dirX, dirZ, 'npc');
+        this.incidents.emit({
+          type: 'shot_fired',
+          x: ped.x,
+          z: ped.z,
+          time: this.time,
+          actor: ped.id,
+          dirX,
+          dirZ,
+          detail: ped.weapon,
+        });
+      },
     });
 
     // Proyectiles (H6).

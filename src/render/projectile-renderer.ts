@@ -4,26 +4,27 @@ import type { Pickup } from '../systems/pickups';
 import type { Projectile } from '../systems/projectiles';
 import { toonMaterial } from './materials';
 
-const MAX_PICKUPS = 16;
-
 /**
- * Proyectiles de balas trazadoras y cajitas de munición (rediseño H6), con `InstancedMesh`
- * (2 draw calls en total).
+ * Proyectiles de balas trazadoras y armas flotantes girando para recoger (con munición nueva).
  */
 export class ProjectileRenderer {
   readonly root = new THREE.Group();
   private readonly shots: Record<WeaponId, THREE.InstancedMesh>;
-  private readonly boxes: THREE.InstancedMesh;
+  private readonly pickupRoot = new THREE.Group();
+  private readonly pickupVisuals = new Map<string, { group: THREE.Group; weapon: THREE.Object3D; ring: THREE.Mesh }>();
+  private readonly ringGeo = new THREE.RingGeometry(0.34, 0.5, 20);
+  private readonly templates: Partial<Record<WeaponId, THREE.Object3D>>;
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly e = new THREE.Euler();
   private readonly v = new THREE.Vector3();
   private readonly s = new THREE.Vector3();
-  private readonly color = new THREE.Color();
   private time = 0;
 
-  constructor(capacity: number) {
+  constructor(capacity: number, weaponModels: Partial<Record<WeaponId, THREE.Object3D>> = {}) {
     this.root.name = 'weapons_projectiles';
+    this.templates = weaponModels;
+    this.ringGeo.rotateX(-Math.PI / 2);
     // Bala trazadora alargada a lo largo de +Z para que se vea veloz e inconfundible en vista isométrica.
     const bulletGeo = new THREE.CapsuleGeometry(0.028, 0.34, 4, 8).rotateX(Math.PI / 2);
     const bulletMat = new THREE.MeshBasicMaterial({ color: '#ffd966' });
@@ -42,8 +43,38 @@ export class ProjectileRenderer {
       ak47: this.add('ak47_bullet', bulletGeo, bulletMat, capacity),
       bazooka: this.add('bazooka_rocket', rocketGeo, rocketMat, capacity),
     };
-    this.boxes = this.add('pickups', new THREE.BoxGeometry(0.46, 0.34, 0.36), toonMaterial('#ffffff'), MAX_PICKUPS);
-    this.boxes.castShadow = true;
+    this.pickupRoot.name = 'weapon_pickups';
+    this.root.add(this.pickupRoot);
+  }
+
+  private createPickupVisual(weaponId: WeaponId): { group: THREE.Group; weapon: THREE.Object3D; ring: THREE.Mesh } {
+    const group = new THREE.Group();
+    const tpl = this.templates[weaponId];
+    let weapon: THREE.Object3D;
+    if (tpl) {
+      weapon = tpl.clone(true);
+      weapon.scale.setScalar(1.3);
+    } else {
+      weapon = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.16, 0.72),
+        toonMaterial(WEAPONS[weaponId].color),
+      );
+    }
+    group.add(weapon);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: weaponId === 'bazooka' ? '#ff9f43' : '#ffd966',
+      transparent: true,
+      opacity: 0.7,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(this.ringGeo, ringMat);
+    ring.position.y = 0.04;
+    group.add(ring);
+
+    this.pickupRoot.add(group);
+    return { group, weapon, ring };
   }
 
   private add(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, n: number): THREE.InstancedMesh {
@@ -72,20 +103,23 @@ export class ProjectileRenderer {
       this.shots[id].instanceMatrix.needsUpdate = true;
     }
 
-    let b = 0;
-    for (const box of pickups) {
-      if (box.respawnIn > 0 || b >= MAX_PICKUPS) continue;
-      const bob = Math.sin(this.time * 2.5 + b) * 0.08;
-      this.q.setFromEuler(this.e.set(0, this.time * 1.4 + b, 0));
-      this.v.set(box.x, groundY(box.x, box.z) + 0.4 + bob, box.z);
-      this.s.setScalar(box.kind === 'weapon' ? 1.25 : 1);
-      this.m.compose(this.v, this.q, this.s);
-      this.boxes.setMatrixAt(b, this.m);
-      this.boxes.setColorAt(b, this.color.set(WEAPONS[box.weapon].color));
-      b++;
+    for (let i = 0; i < pickups.length; i++) {
+      const p = pickups[i]!;
+      let entry = this.pickupVisuals.get(p.id);
+      if (!entry) {
+        entry = this.createPickupVisual(p.weapon);
+        this.pickupVisuals.set(p.id, entry);
+      }
+      const available = p.respawnIn <= 0;
+      entry.group.visible = available;
+      if (!available) continue;
+      const gy = groundY(p.x, p.z);
+      const bob = Math.sin(this.time * 3.2 + i * 1.1) * 0.09;
+      entry.group.position.set(p.x, gy, p.z);
+      entry.weapon.position.y = 0.56 + bob;
+      entry.weapon.rotation.set(0.28, this.time * 1.9 + i, 0.14);
+      const pulse = 0.88 + Math.sin(this.time * 5 + i) * 0.14;
+      entry.ring.scale.setScalar(pulse);
     }
-    this.boxes.count = b;
-    this.boxes.instanceMatrix.needsUpdate = true;
-    if (this.boxes.instanceColor) this.boxes.instanceColor.needsUpdate = true;
   }
 }

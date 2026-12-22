@@ -92,7 +92,9 @@ export function slabColliders(grid: CityGrid): ColliderBox[] {
   for (let row = 0; row < grid.rows; row++) {
     for (let col = 0; col < grid.cols; col++) {
       const { x, z } = cellCenter(grid, col, row);
-      if (grid.kinds[row * grid.cols + col] !== 'road') {
+      const kind = grid.kinds[row * grid.cols + col];
+      if (kind === 'water') continue;
+      if (kind !== 'road') {
         box(x, z, cell / 2, cell / 2);
         continue;
       }
@@ -180,9 +182,10 @@ function localColliders(piece: PieceId): ColliderBox[] {
 }
 
 /** Cajas de colisión de las piezas colocadas: locales rotadas por `rotY` y trasladadas a la instancia. */
-export function pieceColliders(layout: CityLayout): ColliderBox[] {
+export function pieceColliders(layout: CityLayout, exclude?: ReadonlySet<PieceId>): ColliderBox[] {
   const out: ColliderBox[] = [];
   for (const inst of layout.instances) {
+    if (exclude?.has(inst.piece)) continue;
     const local = localColliders(inst.piece);
     if (local.length === 0) continue;
     const c = Math.cos(inst.rotY);

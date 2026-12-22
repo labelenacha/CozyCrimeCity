@@ -207,6 +207,284 @@ function playgroundParts(): PiecePart[] {
   return toParts(layers);
 }
 
+// --- Granja ---
+
+function farmBarnParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const red = layer(layers, PALETTE.barnRed);
+  const roof = layer(layers, PALETTE.barnRoof);
+  const trim = layer(layers, PALETTE.trim);
+  // Cuerpo del granero
+  red.push(box(0, 0, 4.6, 4.2, 2.6));
+  // Techo a dos aguas estilo granero
+  const peak = new THREE.ConeGeometry(3.45, 1.7, 4);
+  peak.rotateY(Math.PI / 4);
+  peak.scale(1.04, 1, 0.96);
+  peak.translate(0, 2.6 + 0.85, 0);
+  roof.push(peak);
+  // Puerta doble con marco blanco (+Z) y ventana del pajar
+  trim.push(
+    box(0, 2.13, 1.8, 0.08, 1.8, 0),
+    box(0, 2.15, 0.14, 0.1, 1.8, 0),
+    box(0, 2.15, 1.8, 0.1, 0.14, 0.85),
+    box(0, 2.13, 0.85, 0.08, 0.65, 2.0),
+    box(-2.26, 2.06, 0.14, 0.14, 2.6, 0),
+    box(2.26, 2.06, 0.14, 0.14, 2.6, 0),
+  );
+  return toParts(layers);
+}
+
+function farmCropParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const trough = layer(layers, '#9b714d');
+  const soil = layer(layers, PALETTE.soil);
+  const wood = layer(layers, PALETTE.benchWood);
+  // Base de tierra arada (surcos hundidos)
+  trough.push(box(0, 0, 5.45, 5.45, 0.07));
+  // 5 caballones/lomos redondeados de tierra labrada
+  for (let i = -2; i <= 2; i++) {
+    const x = i * 1.05;
+    const ridge = new THREE.CylinderGeometry(0.28, 0.36, 4.95, 6);
+    ridge.rotateX(Math.PI / 2);
+    ridge.scale(1.08, 0.56, 1);
+    ridge.translate(x, 0.12, 0);
+    soil.push(ridge);
+  }
+  // Bordes bajos de madera rústica delimitando la parcela
+  wood.push(
+    box(0, -2.74, 5.42, 0.1, 0.14),
+    box(0, 2.74, 5.42, 0.1, 0.14),
+    box(-2.74, 0, 0.1, 5.42, 0.14),
+    box(2.74, 0, 0.1, 5.42, 0.14),
+  );
+  // Postes esquineros redondeados con tope cónico
+  for (const sx of [-2.74, 2.74]) {
+    for (const sz of [-2.74, 2.74]) {
+      const post = new THREE.CylinderGeometry(0.068, 0.08, 0.54, 7);
+      post.translate(sx, 0.27, sz);
+      const cap = new THREE.ConeGeometry(0.072, 0.11, 7);
+      cap.translate(sx, 0.595, sz);
+      wood.push(post, cap);
+    }
+  }
+  return toParts(layers);
+}
+
+function farmCottageParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const walls = layer(layers, PALETTE.white, true);
+  const roof = layer(layers, PALETTE.roof);
+  const wood = layer(layers, PALETTE.benchWood);
+  walls.push(box(0, 0, 3.2, 3.2, 1.75));
+  const r = new THREE.ConeGeometry(2.65, 1.35, 4);
+  r.rotateY(Math.PI / 4);
+  r.translate(0, 1.75 + 0.675, 0);
+  roof.push(r, box(0.95, -0.7, 0.42, 0.42, 1.1, 2.1));
+  // Puerta y ventanita
+  wood.push(box(0, 1.63, 0.72, 0.08, 1.25), box(-0.95, 1.63, 0.55, 0.08, 0.55, 0.75));
+  return toParts(layers);
+}
+
+function farmWindmillParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const stone = layer(layers, PALETTE.windmillStone);
+  const roof = layer(layers, PALETTE.roof);
+  const wood = layer(layers, PALETTE.benchWood);
+  const tower = new THREE.CylinderGeometry(0.92, 1.38, 4.6, 8);
+  tower.translate(0, 2.3, 0);
+  stone.push(tower);
+  const cap = new THREE.ConeGeometry(1.18, 1.25, 8);
+  cap.translate(0, 4.6 + 0.625, 0);
+  roof.push(cap);
+  // Puerta y eje frontal donde giran las aspas animadas
+  wood.push(box(0, 1.28, 0.75, 0.18, 1.35), box(0, 1.05, 0.35, 0.45, 0.35, 3.95));
+  return toParts(layers);
+}
+
+function farmPastureParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const wood = layer(layers, PALETTE.benchWood);
+  const hay = layer(layers, PALETTE.hay);
+  const water = layer(layers, PALETTE.oceanWater);
+  // Fardos de heno y bebedero en una esquina (la cerca perimetral se instancia aparte con `farm_fence`)
+  hay.push(box(-1.85, -1.85, 0.9, 0.65, 0.55), box(-1.2, -2.05, 0.65, 0.85, 0.5));
+  wood.push(box(1.8, -2.15, 1.2, 0.55, 0.36));
+  water.push(box(1.8, -2.15, 1.0, 0.38, 0.06, 0.32));
+  return toParts(layers);
+}
+
+function farmFenceParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const wood = layer(layers, PALETTE.benchWood);
+  // Tramo de cerca/valla de madera (2,85 m de ancho) con dos rieles horizontales y tres postes
+  wood.push(box(0, 0, 2.85, 0.08, 0.1, 0.35), box(0, 0, 2.85, 0.08, 0.1, 0.68));
+  for (const px of [-1.38, 0, 1.38]) {
+    wood.push(box(px, 0, 0.14, 0.14, 0.88));
+  }
+  return toParts(layers);
+}
+
+// --- Industrial ---
+
+function indGroundParts(): PiecePart[] {
+  return [{ geometry: merge([box(0, 0, CELL, CELL, CURB)]), material: toonMaterial(PALETTE.indConcrete), tint: false }];
+}
+
+function indFactoryParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const walls = layer(layers, PALETTE.white, true);
+  const steel = layer(layers, PALETTE.indSteel);
+  const chimney = layer(layers, PALETTE.indChimney);
+  // Nave industrial
+  walls.push(box(0, 0, 4.8, 4.6, 3.2));
+  // Techo diente de sierra (3 crestas)
+  for (const z of [-1.4, 0, 1.4]) {
+    steel.push(wedge(0, z, 4.85, 1.35, 0.95));
+  }
+  // Portón metálico de carga (+Z) y ventana lateral
+  steel.push(box(0.5, 2.33, 2.0, 0.08, 2.1), box(-1.3, 2.33, 1.1, 0.08, 0.8, 1.4));
+  // Chimenea alta
+  const stack = new THREE.CylinderGeometry(0.32, 0.44, 6.8, 8);
+  stack.translate(-1.7, 3.4, -1.55);
+  chimney.push(stack);
+  return toParts(layers);
+}
+
+function indSiloParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const steel = layer(layers, PALETTE.indSteel);
+  const accent = layer(layers, PALETTE.indAccent);
+  for (const sx of [-1.15, 1.15]) {
+    const cyl = new THREE.CylinderGeometry(0.95, 0.95, 4.8, 10);
+    cyl.translate(sx, 2.4, -0.65);
+    const dome = new THREE.SphereGeometry(0.95, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+    dome.translate(sx, 4.8, -0.65);
+    steel.push(cyl, dome);
+  }
+  // Pasarela superior y tanque horizontal frontal
+  accent.push(box(0, -0.65, 2.5, 0.45, 0.16, 4.65));
+  const tank = new THREE.CylinderGeometry(0.62, 0.62, 3.2, 10);
+  tank.rotateZ(Math.PI / 2);
+  tank.translate(0, 0.85, 1.45);
+  accent.push(tank);
+  steel.push(box(-1.0, 1.45, 0.25, 0.8, 0.5), box(1.0, 1.45, 0.25, 0.8, 0.5));
+  return toParts(layers);
+}
+
+function indYardParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const container = layer(layers, PALETTE.white, true);
+  const wood = layer(layers, PALETTE.benchWood);
+  // Contenedor de carga principal y otro más chico encima
+  container.push(box(0, 0, 4.2, 1.85, 1.8), box(-0.7, 0, 2.4, 1.7, 1.5, 1.8));
+  // Cajas de madera
+  wood.push(box(1.5, 1.65, 0.9, 0.9, 0.85), box(0.45, 1.7, 0.75, 0.75, 0.65));
+  return toParts(layers);
+}
+
+// --- Ciudad (Torres) ---
+
+function cityTowerAParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const body = layer(layers, PALETTE.white, true);
+  const glass = layer(layers, PALETTE.windowGlass);
+  const roof = layer(layers, PALETTE.towerRoof);
+  body.push(box(0, 0, 4.4, 4.4, 10.4));
+  // Franjas de ventanas en todos los pisos
+  for (let y = 1.6; y <= 9.0; y += 1.45) {
+    glass.push(box(0, 0, 4.48, 3.6, 0.72, y), box(0, 0, 3.6, 4.48, 0.72, y));
+  }
+  // Entrada en planta baja y caseta de azotea
+  glass.push(box(0, 2.23, 1.6, 0.08, 1.35));
+  roof.push(box(0, 0, 4.6, 4.6, 0.3, 10.4), box(-0.6, -0.6, 1.6, 1.4, 0.9, 10.7));
+  return toParts(layers);
+}
+
+function cityTowerBParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const body = layer(layers, PALETTE.white, true);
+  const glass = layer(layers, PALETTE.windowGlass);
+  const roof = layer(layers, PALETTE.towerRoof);
+  // Torre escalonada más alta (13,4 m + antena)
+  body.push(box(0, 0, 4.6, 4.6, 7.6), box(0, 0, 3.4, 3.4, 5.8, 7.6));
+  for (let y = 1.5; y <= 6.4; y += 1.5) {
+    glass.push(box(0, 0, 4.68, 3.8, 0.75, y), box(0, 0, 3.8, 4.68, 0.75, y));
+  }
+  for (let y = 8.4; y <= 12.2; y += 1.5) {
+    glass.push(box(0, 0, 3.48, 2.7, 0.72, y), box(0, 0, 2.7, 3.48, 0.72, y));
+  }
+  roof.push(box(0, 0, 3.6, 3.6, 0.28, 13.4));
+  const spire = new THREE.CylinderGeometry(0.05, 0.12, 2.4, 6);
+  spire.translate(0, 13.68 + 1.2, 0);
+  roof.push(spire);
+  return toParts(layers);
+}
+
+// --- Playa ---
+
+function beachSandParts(): PiecePart[] {
+  return [{ geometry: merge([box(0, 0, CELL, CELL, CURB)]), material: toonMaterial(PALETTE.beachSand), tint: false }];
+}
+
+function beachWaterParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  layer(layers, PALETTE.oceanWater).push(plane(0, 0, CELL, CELL, 0.03));
+  // Pequeña línea de espuma decorativa en el lado norte (orilla)
+  layer(layers, PALETTE.oceanFoam).push(plane(0, -HALF + 0.35, CELL, 0.55, 0.045));
+  return toParts(layers);
+}
+
+function beachUmbrellaParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const wood = layer(layers, PALETTE.benchWood);
+  const canopy = layer(layers, PALETTE.white, true);
+  const pole = new THREE.CylinderGeometry(0.05, 0.06, 2.15, 6);
+  pole.translate(0, 1.075, 0);
+  wood.push(pole);
+  const top = new THREE.ConeGeometry(1.15, 0.52, 8);
+  top.translate(0, 2.12, 0);
+  canopy.push(top);
+  return toParts(layers);
+}
+
+function beachTowelParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const towel = layer(layers, PALETTE.white, true);
+  const trim = layer(layers, PALETTE.white);
+  towel.push(box(0, 0, 0.95, 1.75, 0.035));
+  trim.push(box(0, -0.72, 0.95, 0.16, 0.045), box(0, 0.72, 0.95, 0.16, 0.045));
+  return toParts(layers);
+}
+
+function palmTreeParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const trunk = layer(layers, PALETTE.trunk);
+  const leaves = layer(layers, PALETTE.palmLeaf);
+  // Tronco curvo en 3 segmentos
+  const segs: readonly [number, number, number, number][] = [
+    [0, 0.6, 0.18, 0.15],
+    [0.12, 1.75, 0.15, 0.13],
+    [0.28, 2.85, 0.13, 0.1],
+  ];
+  for (const [ox, oy, rb, rt] of segs) {
+    const c = new THREE.CylinderGeometry(rt, rb, 1.25, 6);
+    c.rotateZ(-0.12);
+    c.translate(ox, oy, 0);
+    trunk.push(c);
+  }
+  // 6 hojas de palmera en abanico
+  for (let i = 0; i < 6; i++) {
+    const angle = (i * Math.PI) / 3;
+    const frond = new THREE.BoxGeometry(0.45, 0.09, 1.65);
+    frond.rotateX(0.32);
+    frond.translate(0, 0, 0.78);
+    frond.rotateY(angle);
+    frond.translate(0.34, 3.45, 0);
+    leaves.push(frond);
+  }
+  return toParts(layers);
+}
+
 /** Geometría greybox de una pieza, en coordenadas locales (base en y = 0, centrada en X/Z, frente +Z). */
 export function greyboxParts(id: PieceId): PiecePart[] {
   switch (id) {
@@ -234,5 +512,39 @@ export function greyboxParts(id: PieceId): PiecePart[] {
       return benchParts();
     case 'playground':
       return playgroundParts();
+    case 'farm_barn':
+      return farmBarnParts();
+    case 'farm_crop':
+      return farmCropParts();
+    case 'farm_cottage':
+      return farmCottageParts();
+    case 'farm_windmill':
+      return farmWindmillParts();
+    case 'farm_pasture':
+      return farmPastureParts();
+    case 'farm_fence':
+      return farmFenceParts();
+    case 'ind_ground':
+      return indGroundParts();
+    case 'ind_factory':
+      return indFactoryParts();
+    case 'ind_silo':
+      return indSiloParts();
+    case 'ind_yard':
+      return indYardParts();
+    case 'city_tower_a':
+      return cityTowerAParts();
+    case 'city_tower_b':
+      return cityTowerBParts();
+    case 'beach_sand':
+      return beachSandParts();
+    case 'beach_water':
+      return beachWaterParts();
+    case 'beach_umbrella':
+      return beachUmbrellaParts();
+    case 'beach_towel':
+      return beachTowelParts();
+    case 'palm_tree':
+      return palmTreeParts();
   }
 }

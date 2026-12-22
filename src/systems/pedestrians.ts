@@ -129,6 +129,12 @@ export interface Pedestrian {
   lastHit: number;
   /** Al terminar el mareo devuelve el empujón (solo valientes). */
   retaliate: boolean;
+  /** Arma que porta el NPC (algunos civiles llevan AK-47 y disparan si los provocan). */
+  weapon: WeaponId | null;
+  /** Si está en modo hostil contra el jugador (lo persigue para golpear o disparar). */
+  hostile: boolean;
+  /** Enfriamiento entre golpes o disparos del NPC (s). */
+  attackCooldown: number;
   /** Último aviso a la policía (s de juego). */
   lastPoliceCall: number;
   /** Salud actual y máxima (rediseño H6: daño y heridas por disparo). */
@@ -178,6 +184,8 @@ export interface PedContext {
   /** ¿Se puede cruzar ahora la calle de la celda `cell` entre esos dos puntos? */
   canCross(cell: string, ax: number, az: number, bx: number, bz: number): boolean;
   emit(incident: Incident): void;
+  /** Disparo de un NPC armado hacia el jugador. */
+  npcShoot?: (ped: Pedestrian, dirX: number, dirZ: number) => void;
 }
 
 const ARRIVE = 0.2;
@@ -200,6 +208,8 @@ export class PedestrianSystem {
   private readonly benchTaken: (string | null)[];
   private readonly windows: { node: string; x: number; z: number }[];
   private readonly walkIds: string[];
+  private readonly boundX: number;
+  private readonly boundZ: number;
   private nextId = 0;
 
   constructor(
@@ -210,6 +220,14 @@ export class PedestrianSystem {
     this.benchTaken = benches.map(() => null);
     this.windows = walk.windowSpots();
     this.walkIds = walk.walkableIds();
+    let maxX = 0;
+    let maxZ = 0;
+    for (const n of walk.nodes.values()) {
+      if (Math.abs(n.x) > maxX) maxX = Math.abs(n.x);
+      if (Math.abs(n.z) > maxZ) maxZ = Math.abs(n.z);
+    }
+    this.boundX = Math.max(RUN_OVER.bounds, maxX + 3);
+    this.boundZ = Math.max(RUN_OVER.bounds, maxZ + 3);
   }
 
   /** Crea hasta `count` peatones en nodos a distancia [minR, maxR] del punto. Devuelve cuántos. */
@@ -317,6 +335,13 @@ export class PedestrianSystem {
     for (const p of this.peds) {
       if (p.id === inc.target || p.role === 'police' || DOWN.has(p.reaction)) continue;
       if (Math.hypot(p.x - inc.x, p.z - inc.z) > WITNESS.radius) continue;
+      // Los valientes (armados o a puño limpio) que presencian violencia se vuelven hostiles y contraatacan.
+      if (mischief && p.personality.id === 'brave') {
+        p.hostile = true;
+        if (p.activity === 'sit') this.standUp(p);
+        p.activity = 'idle';
+        continue;
+      }
       const mode = p.personality.onCrime;
       if (mode === 'ignore') continue;
       if (mode === 'look') {
@@ -539,11 +564,12 @@ export class PedestrianSystem {
     p.groundY = p.y;
   }
 
-  /** Mareado con pajaritos; los valientes pueden devolver el empujón al terminar. */
+  /** Mareado con pajaritos; los valientes contraatacan al terminar (a golpes o disparos). */
   private daze(p: Pedestrian): void {
     p.reaction = 'dizzy';
     p.reactTimer = KO.dizzyTime;
-    p.retaliate = p.role === 'civilian' && p.personality.id === 'brave' && this.rng() < RETALIATE.chance;
+    p.retaliate = p.role === 'civilian' && p.personality.id === 'brave' && (p.weapon !== null || this.rng() < RETALIATE.chance);
+    if (p.retaliate) p.hostile = true;
   }
 
   private knockOut(p: Pedestrian, ctx: Pick<PedContext, 'time' | 'emit'>, actor: string): void {
@@ -877,6 +903,46 @@ export class PedestrianSystem {
       return;
     }
 
+    if (p.hostile && p.role === 'civilian') {
+      p.attackCooldown = Math.max(0, p.attackCooldown - dt);
+      if (!ctx.player.onFoot) {
+        p.hostile = false;
+      } else {
+        const dx = ctx.player.x - p.x;
+        const dz = ctx.player.z - p.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 18) {
+          p.hostile = false;
+        } else if (dist > 0.01) {
+          const nx = dx / dist;
+          const nz = dz / dist;
+          this.turnTowards(p, Math.atan2(nx, nz), dt);
+          if (p.weapon !== null) {
+            if (dist <= 11) {
+              p.activity = 'idle';
+              if (p.attackCooldown <= 0) {
+                ctx.npcShoot?.(p, nx, nz);
+                p.attackCooldown = 1.25 + this.rng() * 0.55;
+              }
+            } else {
+              p.activity = 'walk';
+              p.plan = 'flee';
+              this.move(p, nx * 2.4, nz * 2.4, dt, false);
+            }
+          } else if (dist <= RETALIATE.reach && p.attackCooldown <= 0) {
+            p.reaction = 'shove';
+            p.reactTimer = RETALIATE.windup;
+            p.attackCooldown = 1.4;
+          } else {
+            p.activity = 'walk';
+            p.plan = 'flee';
+            this.move(p, nx * 2.6, nz * 2.6, dt, false);
+          }
+          return;
+        }
+      }
+    }
+
     switch (p.activity) {
       case 'sit':
       case 'window':
@@ -913,7 +979,8 @@ export class PedestrianSystem {
 
   /** Mareo, K.O., vuelo, capó, aplastado, levantarse, empujón y *puff*. */
   private actDown(p: Pedestrian, dt: number, ctx: PedContext): void {
-    const b = RUN_OVER.bounds;
+    const bx = this.boundX;
+    const bz = this.boundZ;
     if (p.reaction === 'hood') {
       p.reactTimer -= dt;
       const u = 1 - Math.max(0, p.reactTimer) / RUN_OVER.hoodTime;
@@ -927,15 +994,15 @@ export class PedestrianSystem {
         const side = p.hoodLateral === 0 ? 1 : Math.sign(p.hoodLateral);
         p.hoodAlong -= 0.7 * dt;
         p.hoodLateral += side * 0.9 * dt;
-        p.x = Math.max(-b, Math.min(b, v.x + fx * p.hoodAlong + fz * p.hoodLateral));
-        p.z = Math.max(-b, Math.min(b, v.z + fz * p.hoodAlong - fx * p.hoodLateral));
+        p.x = Math.max(-bx, Math.min(bx, v.x + fx * p.hoodAlong + fz * p.hoodLateral));
+        p.z = Math.max(-bz, Math.min(bz, v.z + fz * p.hoodAlong - fx * p.hoodLateral));
         const carry = Math.min(v.speed * RUN_OVER.carry, RUN_OVER.maxCarry);
         p.pushX = fx * carry + fz * side * 1.4;
         p.pushZ = fz * carry - fx * side * 1.4;
         p.facing = Math.atan2(-fx, -fz);
       } else {
-        p.x = Math.max(-b, Math.min(b, p.x + p.pushX * dt));
-        p.z = Math.max(-b, Math.min(b, p.z + p.pushZ * dt));
+        p.x = Math.max(-bx, Math.min(bx, p.x + p.pushX * dt));
+        p.z = Math.max(-bz, Math.min(bz, p.z + p.pushZ * dt));
         p.reactTimer = 0;
       }
       if (p.reactTimer <= 0) {
@@ -949,8 +1016,8 @@ export class PedestrianSystem {
     }
 
     if (p.reaction === 'airborne') {
-      p.x = Math.max(-b, Math.min(b, p.x + p.pushX * dt));
-      p.z = Math.max(-b, Math.min(b, p.z + p.pushZ * dt));
+      p.x = Math.max(-bx, Math.min(bx, p.x + p.pushX * dt));
+      p.z = Math.max(-bz, Math.min(bz, p.z + p.pushZ * dt));
       p.vy += RUN_OVER.gravity * dt;
       p.y += p.vy * dt;
       p.facing = wrapAngle(p.facing + 9 * dt);
@@ -980,8 +1047,8 @@ export class PedestrianSystem {
 
     // Empujón del golpe, que se frena enseguida.
     if (p.pushX !== 0 || p.pushZ !== 0) {
-      p.x = Math.max(-b, Math.min(b, p.x + p.pushX * dt));
-      p.z = Math.max(-b, Math.min(b, p.z + p.pushZ * dt));
+      p.x = Math.max(-bx, Math.min(bx, p.x + p.pushX * dt));
+      p.z = Math.max(-bz, Math.min(bz, p.z + p.pushZ * dt));
       const k = Math.exp(-8 * dt);
       p.pushX *= k;
       p.pushZ *= k;
@@ -1404,6 +1471,9 @@ export class PedestrianSystem {
       pushZ: 0,
       lastHit: -Infinity,
       retaliate: false,
+      weapon: !police && personality.id === 'brave' && rng() < 0.55 ? 'ak47' : null,
+      hostile: false,
+      attackCooldown: 0,
       lastPoliceCall: -Infinity,
       hp: WOUND.maxHp,
       maxHp: WOUND.maxHp,

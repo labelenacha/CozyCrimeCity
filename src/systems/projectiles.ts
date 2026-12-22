@@ -8,6 +8,8 @@ import { WEAPON_ORDER, type WeaponDef, type WeaponId } from '../data/weapons';
 export interface Projectile {
   active: boolean;
   weapon: WeaponId;
+  /** Quién disparó el proyectil (el jugador o un NPC armado). */
+  owner: 'player' | 'npc';
   x: number;
   y: number;
   z: number;
@@ -22,6 +24,7 @@ export interface Projectile {
 
 export interface ProjectileHit {
   weapon: WeaponId;
+  owner?: 'player' | 'npc';
   /** Punto del impacto o estallido. */
   x: number;
   z: number;
@@ -32,6 +35,8 @@ export interface ProjectileHit {
   targets: string[];
   /** Autos afectados. */
   vehicles: string[];
+  /** Si impactó al jugador (solo proyectiles de NPCs). */
+  hitPlayer?: boolean;
 }
 
 export interface ProjectileVehicle {
@@ -47,6 +52,8 @@ export interface ProjectileVehicle {
 export interface ProjectileWorld {
   peds: readonly { id: string; x: number; z: number }[];
   vehicles: readonly ProjectileVehicle[];
+  /** Posición del jugador a pie (para proyectiles disparados por NPCs). */
+  player?: { x: number; z: number } | null;
   /** Fracción 0..1 del tramo a→b (a la altura `y`) donde choca con el mundo, o `null`. */
   blocked(ax: number, az: number, bx: number, bz: number, y: number): number | null;
 }
@@ -65,7 +72,7 @@ export class ProjectilePool {
   constructor(capacity = 32) {
     const def = WEAPON_ORDER[0]!;
     for (let i = 0; i < capacity; i++) {
-      this.pool.push({ active: false, weapon: def, x: 0, y: 0, z: 0, dx: 0, dz: 1, traveled: 0, seq: 0 });
+      this.pool.push({ active: false, weapon: def, owner: 'player', x: 0, y: 0, z: 0, dx: 0, dz: 1, traveled: 0, seq: 0 });
     }
   }
 
@@ -80,12 +87,13 @@ export class ProjectilePool {
   }
 
   /** Dispara desde (x, y, z) en la dirección (dirX, dirZ); si el pool está lleno recicla el más viejo. */
-  fire(weapon: WeaponDef, x: number, y: number, z: number, dirX: number, dirZ: number): void {
+  fire(weapon: WeaponDef, x: number, y: number, z: number, dirX: number, dirZ: number, owner: 'player' | 'npc' = 'player'): void {
     let p = this.pool.find((o) => !o.active);
     if (!p) p = this.pool.reduce((a, b) => (b.seq < a.seq ? b : a));
     const len = Math.hypot(dirX, dirZ) || 1;
     p.active = true;
     p.weapon = weapon.id;
+    p.owner = owner;
     p.x = x;
     p.y = y;
     p.z = z;
@@ -114,12 +122,23 @@ export class ProjectilePool {
       let best = wallD;
       let ped: string | null = null;
       let car: string | null = null;
-      for (const o of world.peds) {
-        const d = circleEntry(p.x, p.z, p.dx, p.dz, len, o.x, o.z, PED_RADIUS + w.projectileRadius);
-        if (d !== null && d < best) {
-          best = d;
-          ped = o.id;
-          car = null;
+      let hitPlayer = false;
+      if (p.owner === 'npc') {
+        if (world.player) {
+          const d = circleEntry(p.x, p.z, p.dx, p.dz, len, world.player.x, world.player.z, PED_RADIUS + w.projectileRadius);
+          if (d !== null && d < best) {
+            best = d;
+            hitPlayer = true;
+          }
+        }
+      } else {
+        for (const o of world.peds) {
+          const d = circleEntry(p.x, p.z, p.dx, p.dz, len, o.x, o.z, PED_RADIUS + w.projectileRadius);
+          if (d !== null && d < best) {
+            best = d;
+            ped = o.id;
+            car = null;
+          }
         }
       }
       for (const v of world.vehicles) {
@@ -128,6 +147,7 @@ export class ProjectilePool {
           best = d;
           car = v.id;
           ped = null;
+          hitPlayer = false;
         }
       }
 
@@ -138,7 +158,7 @@ export class ProjectilePool {
         if (p.traveled >= w.range - 1e-6) {
           p.active = false;
           // Al final del alcance solo estalla lo que estalla en área.
-          if (w.burstRadius > 0) hits.push(this.burst(w, p, world, null, null));
+          if (w.burstRadius > 0) hits.push(this.burst(w, p, world, null, null, false));
         }
         continue;
       }
@@ -147,20 +167,29 @@ export class ProjectilePool {
       p.z += p.dz * best;
       p.traveled += best;
       p.active = false;
-      hits.push(this.burst(w, p, world, ped, car));
+      hits.push(this.burst(w, p, world, ped, car, hitPlayer));
     }
     return hits;
   }
 
-  private burst(w: WeaponDef, p: Projectile, world: ProjectileWorld, ped: string | null, car: string | null): ProjectileHit {
+  private burst(
+    w: WeaponDef,
+    p: Projectile,
+    world: ProjectileWorld,
+    ped: string | null,
+    car: string | null,
+    hitPlayer: boolean,
+  ): ProjectileHit {
     const hit: ProjectileHit = {
       weapon: w.id,
+      owner: p.owner,
       x: p.x,
       z: p.z,
       dirX: p.dx,
       dirZ: p.dz,
       targets: ped ? [ped] : [],
       vehicles: car ? [car] : [],
+      ...(hitPlayer ? { hitPlayer: true } : {}),
     };
     if (w.burstRadius <= 0) return hit;
     for (const o of world.peds) {
