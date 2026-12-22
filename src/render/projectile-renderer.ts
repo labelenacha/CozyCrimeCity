@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { WEAPONS, type WeaponId } from '../data/weapons';
+import { WEAPONS, WEAPON_ORDER, type WeaponId } from '../data/weapons';
 import type { Pickup } from '../systems/pickups';
 import type { Projectile } from '../systems/projectiles';
-import { toonGradient, toonMaterial } from './materials';
+import { toonMaterial } from './materials';
 
 const MAX_PICKUPS = 16;
 
 /**
- * Proyectiles y cajitas de las armas de juguete (H6), con un `InstancedMesh` por tipo:
- * burbujas translúcidas, bolas de confeti y cajitas de pegatina flotando (3 draw calls en total).
+ * Proyectiles de balas trazadoras y cajitas de munición (rediseño H6), con `InstancedMesh`
+ * (2 draw calls en total).
  */
 export class ProjectileRenderer {
   readonly root = new THREE.Group();
@@ -23,24 +23,26 @@ export class ProjectileRenderer {
   private time = 0;
 
   constructor(capacity: number) {
-    this.root.name = 'toy_weapons';
-    const bubbleMat = new THREE.MeshToonMaterial({
-      color: WEAPONS.bubble.color,
-      gradientMap: toonGradient(),
-      transparent: true,
-      opacity: 0.6,
-      depthWrite: false,
-    });
+    this.root.name = 'weapons_projectiles';
+    // Bala trazadora alargada a lo largo de +Z para que se vea veloz e inconfundible en vista isométrica.
+    const bulletGeo = new THREE.CapsuleGeometry(0.028, 0.34, 4, 8).rotateX(Math.PI / 2);
+    const bulletMat = new THREE.MeshBasicMaterial({ color: '#ffd966' });
+    // Cohete PG-7V bicónico orientado hacia +Z con tono naranja encendido para destacarse en vuelo.
+    const rocketProfile = [
+      new THREE.Vector2(0.001, -0.26),
+      new THREE.Vector2(0.045, -0.22),
+      new THREE.Vector2(0.035, -0.08),
+      new THREE.Vector2(0.085, 0.05),
+      new THREE.Vector2(0.025, 0.24),
+      new THREE.Vector2(0.001, 0.28),
+    ];
+    const rocketGeo = new THREE.LatheGeometry(rocketProfile, 10).rotateX(Math.PI / 2);
+    const rocketMat = new THREE.MeshBasicMaterial({ color: '#ff8a3d' });
     this.shots = {
-      bubble: this.add('bubble', new THREE.SphereGeometry(WEAPONS.bubble.projectileRadius, 14, 10), bubbleMat, capacity),
-      confetti: this.add(
-        'confetti',
-        new THREE.IcosahedronGeometry(WEAPONS.confetti.projectileRadius, 0),
-        toonMaterial(WEAPONS.confetti.color),
-        capacity,
-      ),
+      ak47: this.add('ak47_bullet', bulletGeo, bulletMat, capacity),
+      bazooka: this.add('bazooka_rocket', rocketGeo, rocketMat, capacity),
     };
-    this.boxes = this.add('pickups', new THREE.BoxGeometry(0.42, 0.42, 0.42), toonMaterial('#ffffff'), MAX_PICKUPS);
+    this.boxes = this.add('pickups', new THREE.BoxGeometry(0.46, 0.34, 0.36), toonMaterial('#ffffff'), MAX_PICKUPS);
     this.boxes.castShadow = true;
   }
 
@@ -55,19 +57,17 @@ export class ProjectileRenderer {
 
   update(projectiles: readonly Projectile[], pickups: readonly Pickup[], groundY: (x: number, z: number) => number, dt: number): void {
     this.time += dt;
-    const n: Record<WeaponId, number> = { bubble: 0, confetti: 0 };
+    const n = Object.fromEntries(WEAPON_ORDER.map((id) => [id, 0])) as Record<WeaponId, number>;
     for (const p of projectiles) {
       if (!p.active) continue;
-      // La burbuja se bambolea un poquito; el confeti gira.
-      const wobble = p.weapon === 'bubble' ? Math.sin(this.time * 14 + p.seq) * 0.05 : 0;
-      this.e.set(this.time * 9, this.time * 7, 0);
-      this.q.setFromEuler(p.weapon === 'confetti' ? this.e : this.e.set(0, 0, 0));
-      this.v.set(p.x, p.y + wobble, p.z);
-      this.s.setScalar(1 + wobble);
+      const yaw = Math.atan2(p.dx, p.dz);
+      this.q.setFromEuler(this.e.set(0, yaw, 0));
+      this.v.set(p.x, p.y, p.z);
+      this.s.setScalar(1);
       this.m.compose(this.v, this.q, this.s);
       this.shots[p.weapon].setMatrixAt(n[p.weapon]++, this.m);
     }
-    for (const id of Object.keys(n) as WeaponId[]) {
+    for (const id of WEAPON_ORDER) {
       this.shots[id].count = n[id];
       this.shots[id].instanceMatrix.needsUpdate = true;
     }
@@ -76,9 +76,8 @@ export class ProjectileRenderer {
     for (const box of pickups) {
       if (box.respawnIn > 0 || b >= MAX_PICKUPS) continue;
       const bob = Math.sin(this.time * 2.5 + b) * 0.08;
-      this.q.setFromEuler(this.e.set(0, this.time * 1.6 + b, 0));
-      this.v.set(box.x, groundY(box.x, box.z) + 0.45 + bob, box.z);
-      // El cañón de regalo es más grande que la munición.
+      this.q.setFromEuler(this.e.set(0, this.time * 1.4 + b, 0));
+      this.v.set(box.x, groundY(box.x, box.z) + 0.4 + bob, box.z);
       this.s.setScalar(box.kind === 'weapon' ? 1.25 : 1);
       this.m.compose(this.v, this.q, this.s);
       this.boxes.setMatrixAt(b, this.m);

@@ -180,4 +180,80 @@ describe('PoliceSystem', () => {
     expect(police.officers().length).toBe(3);
     expect(traffic.cars.get('police-0')!.startled).toBe(POLICE.deployStop);
   });
+
+  it('un policía a pie baja y detiene al gatito si está en un vehículo casi detenido (incluso en nivel 1)', () => {
+    const { peds, police } = world();
+    const cop = peds.spawnOfficer(SPOT.x, SPOT.z);
+    cop.x = SPOT.x + 1.6;
+    cop.z = SPOT.z;
+    let caught = 0;
+    for (let i = 0; i < 60; i++) {
+      for (const e of police.step(DT, pctx({ time: i * DT, level: 1, player: { x: SPOT.x, z: SPOT.z, onFoot: false, speed: 0.5 } }))) {
+        if (e.type === 'caught') caught++;
+      }
+      cop.x = SPOT.x + 1.6;
+      cop.z = SPOT.z;
+    }
+    expect(caught).toBe(1);
+  });
+
+  it('un policía a pie no atrapa al gatito si va rápido en vehículo', () => {
+    const { peds, police } = world();
+    const cop = peds.spawnOfficer(SPOT.x, SPOT.z);
+    cop.x = SPOT.x + 1.4;
+    cop.z = SPOT.z;
+    let caught = 0;
+    for (let i = 0; i < 60; i++) {
+      for (const e of police.step(DT, pctx({ time: i * DT, level: 1, player: { x: SPOT.x, z: SPOT.z, onFoot: false, speed: POLICE.carCatchSpeed + 1 } }))) {
+        if (e.type === 'caught') caught++;
+      }
+      cop.x = SPOT.x + 1.4;
+      cop.z = SPOT.z;
+    }
+    expect(caught).toBe(0);
+  });
+
+  it('los policías en persecución no se quedan pegados en una esquina con gente ni esperando un cruce', () => {
+    const { peds, police } = world();
+    // Encontramos una esquina con cruce peatonal hacia otra esquina.
+    const corner = [...walk.nodes.values()].find((n) => n.kind === 'corner' && n.links.some((l) => l.crosswalk))!;
+    const crossLink = corner.links.find((l) => l.crosswalk)!;
+    const across = walk.nodes.get(crossLink.to)!;
+
+    // Ponemos civiles parados en la misma esquina y dos policías persiguiendo al otro lado del cruce.
+    peds.spawnAround(corner.x, corner.z, 3, 0, 100);
+    for (const civ of peds.peds) {
+      civ.x = corner.x + 0.05;
+      civ.z = corner.z - 0.05;
+      civ.activity = 'wait';
+    }
+    const cop1 = peds.spawnOfficer(corner.x, corner.z);
+    const cop2 = peds.spawnOfficer(corner.x, corner.z);
+    cop1.x = corner.x - 0.2;
+    cop1.z = corner.z;
+    cop2.x = corner.x - 0.25;
+    cop2.z = corner.z + 0.1;
+
+    const target = { x: across.x, z: across.z };
+    for (let i = 0; i < 300; i++) {
+      police.step(DT, pctx({ time: i * DT, level: 2, player: { ...target, onFoot: false, speed: 0 }, seen: true }));
+      // Aunque canCross sea false, los policías en persecución cruzan igual y no quedan trabados en la esquina.
+      peds.step(DT, { ...pedCtx(target, i * DT), canCross: () => false });
+    }
+    expect(Math.hypot(cop1.x - target.x, cop1.z - target.z)).toBeLessThan(1.5);
+    expect(Math.hypot(cop2.x - target.x, cop2.z - target.z)).toBeLessThan(1.5);
+  });
+
+  it('un policía persiguiendo un objetivo en la calle (mismo nodo cercano) no vuelve a la esquina al replanificar', () => {
+    const { peds } = world();
+    const corner = [...walk.nodes.values()].find((n) => n.kind === 'corner')!;
+    const cop = peds.spawnOfficer(corner.x, corner.z);
+    // Objetivo a 3.4 m (mayor que directRadius = 3) pero aún más cerca de `corner` o sin nodos intermedios.
+    const target = { x: corner.x + 1.5, z: corner.z + 3.1 };
+    peds.setChase(cop, target, 3.8);
+    for (let i = 0; i < 180; i++) {
+      peds.step(DT, pedCtx(target, i * DT));
+    }
+    expect(Math.hypot(cop.x - target.x, cop.z - target.z)).toBeLessThan(0.5);
+  });
 });

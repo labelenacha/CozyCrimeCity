@@ -30,21 +30,36 @@ export const KO = {
   poofTime: 0.35,
 } as const;
 
-/** Atropello (m/s, m, m/s²). */
+/** Resultado del atropello según la velocidad del vehículo. */
+export type RunOverOutcome = 'hood' | 'squashed' | 'shattered';
+
+/** Atropello (m/s, m, m/s², s). */
 export const RUN_OVER = {
   /** Por debajo de esta velocidad el vehículo solo lo asusta. */
   minSpeed: 3,
+  /** A partir de esta velocidad lo aplasta contra el pavimento (por debajo: lo empuja arriba del capó). */
+  squashSpeed: 6.5,
+  /** A partir de esta velocidad lo destruye y despedaza en miles de pedacitos. */
+  shatterSpeed: 10,
   /** Margen alrededor del rectángulo del vehículo. */
   margin: 0.3,
-  /** Velocidad vertical de salida, de lento a rápido. */
-  launchUp: [3, 7],
+  /** Tiempo que viaja/se desliza sobre el capó antes de caer rodando (s). */
+  hoodTime: 0.55,
+  /** Daño al ser empujado arriba del capó. */
+  hoodDamage: 25,
+  /** Tiempo que queda aplastado en el suelo antes de desaparecer (s). */
+  squashedTime: 6.0,
+  /** Duración del desvanecimiento final del NPC aplastado (s). */
+  squashedFadeOut: 0.6,
+  /** Velocidad vertical de salida al caer del capó o salir despedido. */
+  launchUp: [2.2, 4.0],
   /** Fracción de la velocidad del vehículo que se lleva el peatón. */
   carry: 0.55,
   /** Tope de la velocidad horizontal del vuelo. */
   maxCarry: 6,
   gravity: -18,
   /** Rebote al tocar el suelo (fracción de la velocidad vertical). */
-  bounce: 0.35,
+  bounce: 0.3,
   /** Límite del vuelo respecto del centro del mapa (m). */
   bounds: 24,
 } as const;
@@ -71,17 +86,18 @@ export const WITNESS = {
   policeCooldown: 8,
 } as const;
 
-/** Burbuja del lanzaburbujas (H6): flota envuelto y al reventar queda mareado. */
-export const BUBBLE = {
-  /** Tiempo flotando dentro de la burbuja (s). */
-  floatTime: 1.2,
-  /** Altura a la que flota sobre su suelo (m). */
-  floatHeight: 0.6,
-  /** Velocidad con que sube (m/s). */
-  riseSpeed: 2,
-  /** Empujoncito del impacto (m/s). */
-  push: 1,
+/** Daño por armas de fuego, sangrado y heridas de los NPCs (rediseño H6). */
+export const WOUND = {
+  /** Salud máxima de cada peatón/policía. */
+  maxHp: 100,
+  /** Pausa breve de retroceso/dolor al recibir un balazo (s). */
+  flinchTime: 0.28,
+  /** Factor de velocidad al huir o caminar herido (cojea). */
+  limpFactor: 0.52,
+  /** Cada cuántos segundos gotea sangre un NPC herido (s). */
+  bleedInterval: 0.65,
+  /** Tiempo que queda tirado herido sangrando tras llegar a 0 HP antes de desaparecer (s). */
+  downedTime: 6.0,
+  /** Duración del desvanecimiento final tras quedar derribado (s). */
+  fadeOutTime: 0.6,
 } as const;
-
-/** Empujón del estallido de confeti (m/s). */
-export const CONFETTI_PUSH = 4;

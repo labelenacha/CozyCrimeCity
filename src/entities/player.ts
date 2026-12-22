@@ -63,7 +63,7 @@ export class Player {
     this.previousFacing = this.currentFacing = this.loco.facing;
   }
 
-  update(input: Input, cameraYaw: number, dt: number): void {
+  update(input: Input, cameraYaw: number, dt: number, speedMult = 1): void {
     const frame = input.read();
     const jumpPressed = input.consumePressed('jump');
     // Mareado: no responde al input y el empujón lo lleva.
@@ -72,14 +72,22 @@ export class Player {
       ? { dir: { x: 0, z: 0 }, run: false, jumpPressed: false, jumpHeld: false }
       : { dir: screenToGround(frame.move, cameraYaw), run: frame.run, jumpPressed, jumpHeld: input.isHeld('jump') };
 
-    const desired = planMovement(this.loco, locoInput, dt, PLAYER_LOCOMOTION);
+    const params =
+      speedMult === 1
+        ? PLAYER_LOCOMOTION
+        : {
+            ...PLAYER_LOCOMOTION,
+            walkSpeed: PLAYER_LOCOMOTION.walkSpeed * speedMult,
+            runSpeed: PLAYER_LOCOMOTION.runSpeed * speedMult,
+          };
+    const desired = planMovement(this.loco, locoInput, dt, params);
     const shove = stepStun(this.stun, dt);
     desired.x += shove.x;
     desired.z += shove.z;
     this.controller.computeColliderMovement(this.collider, desired);
     const actual = this.controller.computedMovement();
     const grounded = this.controller.computedGrounded();
-    resolveMovement(this.loco, desired, actual, grounded, dt, PLAYER_LOCOMOTION);
+    resolveMovement(this.loco, desired, actual, grounded, dt, params);
 
     const t = this.body.translation();
     this.body.setNextKinematicTranslation({ x: t.x + actual.x, y: t.y + actual.y, z: t.z + actual.z });

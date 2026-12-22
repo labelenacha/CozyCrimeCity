@@ -32,6 +32,7 @@ export class PoliceSystem {
   private reinforceAt = 0;
   private footCatch = 0;
   private carCatch = 0;
+  private catchCooldown = 0;
   /** Policías que bajaron de una patrulla (no cuentan para la dotación a pie). */
   private readonly deployed = new Set<string>();
   /** Policías que ya revisaron la última posición vista (pasean por ahí). */
@@ -66,6 +67,7 @@ export class PoliceSystem {
     this.lastSeen = null;
     this.footCatch = 0;
     this.carCatch = 0;
+    this.catchCooldown = 0;
     this.deployed.clear();
     this.searched.clear();
     this.deployReady.clear();
@@ -140,8 +142,8 @@ export class PoliceSystem {
       for (const id of this.cars) this.traffic.setChase(id, target, def.carSpeed);
     }
 
-    // La patrulla baja un perrito si el gatito anda a pie cerca.
-    if (player.onFoot) {
+    // La patrulla baja un perrito si el gatito anda a pie cerca o detenido en un vehículo.
+    if (player.onFoot || player.speed < POLICE.carCatchSpeed) {
       for (const id of this.cars) {
         const car = this.traffic.cars.get(id)!;
         const pose = this.traffic.pose(car);
@@ -156,25 +158,37 @@ export class PoliceSystem {
       }
     }
 
-    // Atrapar: un toque sostenido a pie, o encerrado en el auto.
-    if (player.onFoot) {
+    // Atrapar: un toque sostenido a pie, un policía junto al vehículo casi detenido, o encerrado por patrulla.
+    if (this.catchCooldown > 0) {
+      this.catchCooldown = Math.max(0, this.catchCooldown - dt);
+      this.footCatch = 0;
+      this.carCatch = 0;
+    } else if (player.onFoot) {
       this.carCatch = 0;
       const near = this.officers().some(
         (p) => !isDown(p) && Math.hypot(p.x - player.x, p.z - player.z) <= POLICE.catchRadius,
       );
       this.footCatch = near ? this.footCatch + dt : Math.max(0, this.footCatch - dt);
     } else {
-      this.footCatch = 0;
-      let near = false;
+      const slow = player.speed < POLICE.carCatchSpeed;
+      const copNear =
+        slow &&
+        this.officers().some(
+          (p) => !isDown(p) && Math.hypot(p.x - player.x, p.z - player.z) <= POLICE.vehicleCatchRadius,
+        );
+      this.footCatch = copNear ? this.footCatch + dt : Math.max(0, this.footCatch - dt);
+      let carNear = false;
       for (const id of this.cars) {
         const pose = this.traffic.pose(this.traffic.cars.get(id)!);
-        if (Math.hypot(pose.x - player.x, pose.z - player.z) <= POLICE.carCatchRadius) near = true;
+        if (Math.hypot(pose.x - player.x, pose.z - player.z) <= POLICE.carCatchRadius) carNear = true;
       }
-      this.carCatch = near && player.speed < POLICE.carCatchSpeed ? this.carCatch + dt : 0;
+      this.carCatch = carNear && slow ? this.carCatch + dt : 0;
     }
-    if (this.footCatch >= POLICE.catchTime - 1e-6 || this.carCatch >= POLICE.carCatchTime - 1e-6) {
+    const footLimit = player.onFoot ? POLICE.catchTime : POLICE.vehicleCatchTime;
+    if (this.footCatch >= footLimit - 1e-6 || this.carCatch >= POLICE.carCatchTime - 1e-6) {
       this.footCatch = 0;
       this.carCatch = 0;
+      this.catchCooldown = POLICE.caughtFreeze;
       events.push({ type: 'caught' });
     }
     return events;

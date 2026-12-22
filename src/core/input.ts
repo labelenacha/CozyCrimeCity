@@ -14,7 +14,14 @@ export type ButtonAction =
   | 'brake'
   | 'shoot'
   | 'reload'
-  | 'switchWeapon';
+  | 'switchWeapon'
+  | 'throwWeapon'
+  | 'execute'
+  | 'lookAhead'
+  | 'mask'
+  | 'hotlineMode'
+  | 'restart'
+  | 'muteAudio';
 
 export interface InputFrame {
   /** Dirección de movimiento en pantalla (x = derecha, y = arriba), magnitud 0..1. */
@@ -37,6 +44,13 @@ export const KEY_BINDINGS: Record<ButtonAction | 'up' | 'down' | 'left' | 'right
   shoot: ['KeyK'],
   reload: ['KeyR'],
   switchWeapon: ['KeyQ'],
+  throwWeapon: ['KeyG'],
+  execute: ['KeyX'],
+  lookAhead: ['KeyC', 'AltLeft', 'AltRight'],
+  mask: ['KeyM', 'Tab'],
+  hotlineMode: ['KeyH'],
+  restart: ['Backspace'],
+  muteAudio: ['KeyV'],
 };
 
 /** Botones de un gamepad con mapeo "standard" (A, B/Y, X, RB, RT/LT y cruceta). */
@@ -50,6 +64,13 @@ export const GAMEPAD_BUTTONS: Record<ButtonAction, readonly number[]> = {
   shoot: [7],
   reload: [13],
   switchWeapon: [14, 15],
+  throwWeapon: [4],
+  execute: [3],
+  lookAhead: [6],
+  mask: [8],
+  hotlineMode: [],
+  restart: [9],
+  muteAudio: [],
 };
 
 const STICK_DEADZONE = 0.18;
@@ -96,6 +117,7 @@ export class Input {
     target.addEventListener('blur', this.onBlur);
     pointerTarget?.addEventListener('pointermove', this.onPointerMove);
     pointerTarget?.addEventListener('pointerdown', this.onPointerDown);
+    pointerTarget?.addEventListener('contextmenu', this.onContextMenu);
     target.addEventListener('pointerup', this.onPointerUp);
     pointerTarget?.addEventListener('pointerup', this.onPointerUp);
   }
@@ -106,6 +128,7 @@ export class Input {
     this.target.removeEventListener('blur', this.onBlur);
     this.pointerTarget?.removeEventListener('pointermove', this.onPointerMove);
     this.pointerTarget?.removeEventListener('pointerdown', this.onPointerDown);
+    this.pointerTarget?.removeEventListener('contextmenu', this.onContextMenu);
     this.target.removeEventListener('pointerup', this.onPointerUp);
     this.pointerTarget?.removeEventListener('pointerup', this.onPointerUp);
   }
@@ -206,10 +229,18 @@ export class Input {
 
   private readonly onPointerDown = (e: Event): void => {
     const p = e as PointerEvent;
-    if (p.pointerType !== 'mouse' || p.button !== 0) return;
+    if (p.pointerType !== 'mouse') return;
     this.onPointerMove(e);
-    if (!this.mouseShoot) this.pressedLatch.add('shoot');
-    this.mouseShoot = true;
+    if (p.button === 0) {
+      if (!this.mouseShoot) this.pressedLatch.add('shoot');
+      this.mouseShoot = true;
+    } else if (p.button === 2) {
+      this.pressedLatch.add('throwWeapon');
+    }
+  };
+
+  private readonly onContextMenu = (e: Event): void => {
+    e.preventDefault();
   };
 
   private readonly onPointerUp = (e: Event): void => {

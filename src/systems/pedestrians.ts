@@ -1,9 +1,9 @@
 import { wrapAngle } from '../core/math';
-import { BUBBLE, CONFETTI_PUSH, KO, PLAYER_ATTACK, RETALIATE, RUN_OVER, WITNESS } from '../data/combat';
-import { PERSONALITIES, POPULATION, SPECIES, type PersonalityDef, type SpeciesDef } from '../data/npcs';
+import { KO, PLAYER_ATTACK, RETALIATE, RUN_OVER, WITNESS, WOUND, type RunOverOutcome } from '../data/combat';
+import { PERSONALITIES, POLICE_SPECIES, POPULATION, SPECIES, type PersonalityDef, type SpeciesDef } from '../data/npcs';
 import { POLICE } from '../data/wanted';
 import { walkHeight, type Bench, type WalkGraph } from '../world/city/walk';
-import type { WeaponId } from '../data/weapons';
+import { WEAPONS, type WeaponId } from '../data/weapons';
 import type { Incident } from './incidents';
 
 /**
@@ -27,8 +27,11 @@ export type PedAnim =
   | 'dizzy'
   | 'knocked'
   | 'airborne'
+  | 'hood'
+  | 'squashed'
   | 'getup'
-  | 'bubbled';
+  | 'wounded_hit'
+  | 'downed';
 type Activity = 'walk' | 'wait' | 'sit' | 'window' | 'chat' | 'idle';
 type Reaction =
   | 'none'
@@ -40,19 +43,35 @@ type Reaction =
   | 'dizzy'
   | 'knocked'
   | 'airborne'
+  | 'hood'
+  | 'squashed'
+  | 'shattered'
   | 'getup'
   | 'shove'
   | 'poof'
-  | 'bubbled';
+  | 'wounded_hit'
+  | 'downed';
 
-/** Reacciones de travesura: mientras dura una, el peatón no hace caso a nada más. */
-const DOWN: ReadonlySet<Reaction> = new Set(['dizzy', 'knocked', 'airborne', 'getup', 'shove', 'poof', 'bubbled']);
-/** ¿Está mareado, K.O., volando o en una burbuja (no puede hacer nada más)? */
+/** Reacciones de combate/herida: mientras dura una, el peatón no hace caso a nada más. */
+const DOWN: ReadonlySet<Reaction> = new Set([
+  'dizzy',
+  'knocked',
+  'airborne',
+  'hood',
+  'squashed',
+  'shattered',
+  'getup',
+  'shove',
+  'poof',
+  'wounded_hit',
+  'downed',
+]);
+/** ¿Está incapacitado, mareado, volando o caído (no puede hacer nada más)? */
 export function isDown(p: Pick<Pedestrian, 'reaction'>): boolean {
   return DOWN.has(p.reaction);
 }
 /** En estas no se lo puede volver a atropellar. */
-const GROUNDED_KO: ReadonlySet<Reaction> = new Set(['knocked', 'airborne', 'getup', 'poof']);
+const GROUNDED_KO: ReadonlySet<Reaction> = new Set(['knocked', 'airborne', 'hood', 'squashed', 'shattered', 'getup', 'poof', 'downed']);
 type Plan = 'stroll' | 'bench' | 'window' | 'flee' | 'chase';
 /** Civil o perrito policía (H7). */
 export type PedRole = 'civilian' | 'police';
@@ -112,12 +131,26 @@ export interface Pedestrian {
   retaliate: boolean;
   /** Último aviso a la policía (s de juego). */
   lastPoliceCall: number;
-  /** Terminó su *puff*: se quita en este paso. */
+  /** Salud actual y máxima (rediseño H6: daño y heridas por disparo). */
+  hp: number;
+  readonly maxHp: number;
+  /** Recibió al menos un disparo (cojea, muestra manchas de sangre y gotea). */
+  wounded: boolean;
+  /** Temporizador de goteo de sangre (s). */
+  bleedTimer: number;
+  /** Destello rojo breve al recibir daño (0..1). */
+  hitFlash: number;
+  /** Terminó su *puff* o tiempo derribado: se quita en este paso. */
   gone: boolean;
   /** Policía (H7): hacia dónde persigue (`null` = no persigue), a qué velocidad y cuándo replanifica. */
   chase: { x: number; z: number } | null;
   chaseSpeed: number;
   chaseReplan: number;
+  /** Seguimiento temporal cuando viaja sobre el capó de un vehículo tras un atropello lento. */
+  hoodVehicleId: string | null;
+  hoodAlong: number;
+  hoodLateral: number;
+  hoodHeight: number;
 }
 
 export interface PedVehicle {
@@ -132,6 +165,10 @@ export interface PedVehicle {
   /** Medio largo y medio ancho de la carrocería (m); por defecto, los del auto compacto. */
   halfLength?: number;
   halfWidth?: number;
+  /** Altura aproximada del capó sobre el suelo (m). */
+  hoodHeight?: number;
+  /** Orientación del vehículo en radianes (0 = +Z, +PI/2 = +X). */
+  yaw?: number;
 }
 
 export interface PedContext {
@@ -144,6 +181,8 @@ export interface PedContext {
 }
 
 const ARRIVE = 0.2;
+/** Radio de paso por esquinas del grafo (más holgado para no trabarse si hay varios juntos). */
+const WAYPOINT_ARRIVE = 0.45;
 const TURN_RATE = 8;
 const RUN_FACTOR = 2.3;
 const HOP_SPEED = 4.5;
@@ -238,7 +277,9 @@ export class PedestrianSystem {
         p.path = [];
         p.finalTarget = null;
         p.chaseReplan = 0;
-        if (p.activity !== 'walk' && p.activity !== 'wait') p.activity = 'walk';
+        p.activity = 'walk';
+      } else if (p.activity === 'wait') {
+        p.activity = 'walk';
       }
       return;
     }
@@ -299,15 +340,27 @@ export class PedestrianSystem {
    * El gatito le pega a un peatón desde (fromX, fromZ). Devuelve en qué quedó, o `null` si no
    * existe o no se le puede pegar (vuela o ya hace *puff*).
    */
+  /** Un golpe cuerpo a cuerpo del gatito (`combo`: 1 "¡poc!", 2 "¡bonk!"). Con `lethal` (máscara Tony) derriba al instante. */
   hit(
     id: string,
     fromX: number,
     fromZ: number,
     combo: 1 | 2,
     ctx: Pick<PedContext, 'time' | 'emit'>,
+    lethal = false,
   ): 'dizzy' | 'knocked' | 'poof' | null {
     const p = this.peds.find((o) => o.id === id);
-    if (!p || p.reaction === 'airborne' || p.reaction === 'poof') return null;
+    if (
+      !p ||
+      p.reaction === 'airborne' ||
+      p.reaction === 'hood' ||
+      p.reaction === 'squashed' ||
+      p.reaction === 'shattered' ||
+      p.reaction === 'poof' ||
+      p.reaction === 'downed'
+    ) {
+      return null;
+    }
     ctx.emit({
       type: 'npc_hit',
       x: p.x,
@@ -315,11 +368,11 @@ export class PedestrianSystem {
       time: ctx.time,
       actor: 'player',
       target: p.id,
-      detail: combo === 2 ? 'bonk' : 'poc',
+      detail: lethal || combo === 2 ? 'bonk' : 'poc',
     });
     if (p.reaction === 'knocked' || p.reaction === 'getup') return this.poof(p, ctx);
-    const ko = combo === 2 || ctx.time - p.lastHit <= KO.hitMemory;
-    this.strike(p, fromX, fromZ, PLAYER_ATTACK.push[combo - 1]!, ctx.time);
+    const ko = lethal || combo === 2 || ctx.time - p.lastHit <= KO.hitMemory;
+    this.strike(p, fromX, fromZ, PLAYER_ATTACK.push[lethal ? 1 : combo - 1]!, ctx.time);
     if (ko) {
       this.knockOut(p, ctx, 'player');
       return 'knocked';
@@ -328,9 +381,95 @@ export class PedestrianSystem {
     return 'dizzy';
   }
 
+  /** Derriba a un peatón al recibir el impacto de un arma lanzada (Hotline Miami). */
+  knockdownFromThrow(
+    id: string,
+    fromX: number,
+    fromZ: number,
+    ctx: Pick<PedContext, 'time' | 'emit'>,
+  ): boolean {
+    const p = this.peds.find((o) => o.id === id);
+    if (!p || p.gone || isDown(p)) return false;
+    this.strike(p, fromX, fromZ, 4.8, ctx.time);
+    p.hitFlash = 1;
+    this.knockOut(p, ctx, 'player');
+    return true;
+  }
+
+  /** Busca el NPC caído o mareado más cercano dentro de `reach` m que puede ser ejecutado en el suelo. */
+  findExecutable(x: number, z: number, reach: number): Pedestrian | null {
+    let best: Pedestrian | null = null;
+    let bestD = Infinity;
+    for (const p of this.peds) {
+      if (p.gone) continue;
+      if (p.reaction !== 'knocked' && p.reaction !== 'dizzy' && p.reaction !== 'getup' && p.reaction !== 'downed') continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d <= reach && d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  /** Ejecución en el suelo estilo Hotline Miami sobre un NPC derribado o mareado. */
+  execute(
+    id: string,
+    fromX: number,
+    fromZ: number,
+    ctx: Pick<PedContext, 'time' | 'emit'>,
+  ): boolean {
+    const p = this.peds.find((o) => o.id === id);
+    if (!p || p.gone) return false;
+    if (p.reaction !== 'knocked' && p.reaction !== 'dizzy' && p.reaction !== 'getup' && p.reaction !== 'downed') return false;
+    const dx = p.x - fromX;
+    const dz = p.z - fromZ;
+    const len = Math.hypot(dx, dz) || 1;
+    p.hp = 0;
+    p.wounded = true;
+    p.hitFlash = 1;
+    p.retaliate = false;
+    p.reaction = 'poof';
+    p.reactTimer = KO.poofTime;
+    p.pushX = p.pushZ = 0;
+    this.freeBench(p);
+    ctx.emit({
+      type: 'npc_executed',
+      x: p.x,
+      z: p.z,
+      time: ctx.time,
+      actor: 'player',
+      target: p.id,
+      dirX: dx / len,
+      dirZ: dz / len,
+    });
+    return true;
+  }
+
   /**
-   * Un proyectil del gatito alcanza a un peatón (disparado desde fromX, fromZ). La burbuja lo
-   * envuelve y flota; el confeti, o una burbuja estando mareado, lo deja K.O.; estando K.O., *puff*.
+   * Cebo acústico (Hotline Miami): el sonido de un disparo alerta a policías y civiles valientes
+   * dentro del radio para que acudan a investigar el origen del ruido.
+   */
+  investigateSound(sx: number, sz: number, radius: number, speed = 4.2): number {
+    let alerted = 0;
+    for (const p of this.peds) {
+      if (p.gone || isDown(p)) continue;
+      const d = Math.hypot(p.x - sx, p.z - sz);
+      if (d > radius) continue;
+      if (p.role === 'police') {
+        this.setChase(p, { x: sx, z: sz }, Math.max(p.chaseSpeed, speed));
+        alerted++;
+      } else if (p.personality.id === 'brave' && p.plan !== 'flee') {
+        this.setChase(p, { x: sx, z: sz }, Math.max(p.walkSpeed * 1.9, 3.2));
+        alerted++;
+      }
+    }
+    return alerted;
+  }
+
+  /**
+   * Un disparo real alcanza a un peatón (desde fromX, fromZ): resta vida, hace sangrar y lo deja
+   * herido (cojeando y huyendo) o derribado sangrando en el suelo si su vida llega a 0.
    */
   shoot(
     id: string,
@@ -338,22 +477,43 @@ export class PedestrianSystem {
     fromZ: number,
     weapon: WeaponId,
     ctx: Pick<PedContext, 'time' | 'emit'>,
-  ): 'bubbled' | 'dizzy' | 'knocked' | 'poof' | null {
+  ): 'wounded' | 'downed' | null {
     const p = this.peds.find((o) => o.id === id);
-    if (!p || p.reaction === 'airborne' || p.reaction === 'poof') return null;
-    ctx.emit({ type: 'npc_shot', x: p.x, z: p.z, time: ctx.time, actor: 'player', target: p.id, detail: weapon });
-    if (p.reaction === 'knocked' || p.reaction === 'getup') return this.poof(p, ctx);
-    const wasDown = p.reaction === 'bubbled' || p.reaction === 'dizzy';
-    const ko = weapon === 'confetti' || wasDown || ctx.time - p.lastHit <= KO.hitMemory;
-    this.strike(p, fromX, fromZ, weapon === 'confetti' ? CONFETTI_PUSH : BUBBLE.push, ctx.time);
-    if (ko) {
-      this.knockOut(p, ctx, 'player');
-      return 'knocked';
+    if (!p || p.reaction === 'airborne' || p.reaction === 'hood' || p.reaction === 'shattered' || p.reaction === 'poof') return null;
+    const dx = p.x - fromX;
+    const dz = p.z - fromZ;
+    const len = Math.hypot(dx, dz) || 1;
+    const dirX = dx / len;
+    const dirZ = dz / len;
+    ctx.emit({ type: 'npc_shot', x: p.x, z: p.z, time: ctx.time, actor: 'player', target: p.id, detail: weapon, dirX, dirZ });
+
+    if (p.reaction === 'downed' || p.reaction === 'squashed') {
+      p.hitFlash = 1;
+      ctx.emit({ type: 'npc_bleed', x: p.x, z: p.z, time: ctx.time, target: p.id, dirX, dirZ });
+      return 'downed';
     }
-    p.reaction = 'bubbled';
-    p.reactTimer = BUBBLE.floatTime;
-    p.retaliate = p.role === 'civilian' && p.personality.id === 'brave' && this.rng() < RETALIATE.chance;
-    return 'bubbled';
+
+    const spec = WEAPONS[weapon];
+    p.hp = Math.max(0, p.hp - spec.damage);
+    p.wounded = true;
+    p.hitFlash = 1;
+    p.bleedTimer = WOUND.bleedInterval;
+    this.strike(p, fromX, fromZ, spec.knockback, ctx.time);
+    p.retaliate = false;
+
+    if (p.hp <= 0) {
+      p.reaction = 'downed';
+      p.reactTimer = WOUND.downedTime;
+      p.vy = 0;
+      this.freeBench(p);
+      ctx.emit({ type: 'npc_downed', x: p.x, z: p.z, time: ctx.time, actor: 'player', target: p.id, detail: weapon, dirX, dirZ });
+      return 'downed';
+    }
+
+    p.reaction = 'wounded_hit';
+    p.reactTimer = WOUND.flinchTime;
+    ctx.emit({ type: 'npc_wounded', x: p.x, z: p.z, time: ctx.time, actor: 'player', target: p.id, detail: String(p.hp), dirX, dirZ });
+    return 'wounded';
   }
 
   /** Pegarle a alguien en el suelo: desaparece en un *puff* (nunca queda tirado). */
@@ -368,7 +528,6 @@ export class PedestrianSystem {
 
   /** Interrumpe lo que hacía y lo empuja lejos de (fromX, fromZ). */
   private strike(p: Pedestrian, fromX: number, fromZ: number, push: number, time: number): void {
-    this.settle(p);
     if (p.activity === 'sit') this.standUp(p);
     if (p.activity === 'chat' || p.activity === 'window' || p.activity === 'wait') p.activity = 'idle';
     p.lastHit = time;
@@ -378,11 +537,6 @@ export class PedestrianSystem {
     p.lookX = fromX;
     p.lookZ = fromZ;
     p.groundY = p.y;
-  }
-
-  /** Si flotaba en su burbuja, vuelve a su suelo de antes (nunca queda K.O. en el aire). */
-  private settle(p: Pedestrian): void {
-    if (p.reaction === 'bubbled') p.y = p.groundY;
   }
 
   /** Mareado con pajaritos; los valientes pueden devolver el empujón al terminar. */
@@ -400,29 +554,75 @@ export class PedestrianSystem {
     ctx.emit({ type: 'npc_knocked', x: p.x, z: p.z, time: ctx.time, actor, target: p.id });
   }
 
-  /** Un vehículo rápido se lo llevó por delante: sale volando en arco. */
-  private launch(p: Pedestrian, v: PedVehicle, lateral: number, ctx: PedContext): void {
+  /**
+   * Un vehículo pasa sobre un peatón: el resultado depende de la velocidad del vehículo.
+   * - Baja (`minSpeed..squashSpeed`): lo empuja arriba del capó y luego cae rodando.
+   * - Media (`squashSpeed..shatterSpeed`): lo aplasta contra el pavimento.
+   * - Alta (`>= shatterSpeed`): lo destruye y despedaza en miles de pedacitos.
+   */
+  private runOver(p: Pedestrian, v: PedVehicle, along: number, lateral: number, ctx: PedContext): void {
     if (p.activity === 'sit') this.standUp(p);
     if (p.activity === 'chat' || p.activity === 'window' || p.activity === 'wait') p.activity = 'idle';
     const dx = v.vx / v.speed;
     const dz = v.vz / v.speed;
-    const carry = Math.min(v.speed * RUN_OVER.carry, RUN_OVER.maxCarry);
-    // Un empujoncito hacia el costado donde estaba, para que no caiga justo delante del auto.
-    const side = lateral === 0 ? 0 : Math.sign(lateral);
-    p.pushX = dx * carry + dz * side;
-    p.pushZ = dz * carry - dx * side;
-    const k = Math.min(1, v.speed / 12);
-    const [lo, hi] = RUN_OVER.launchUp;
-    p.vy = lo + (hi - lo) * k;
-    p.bounced = false;
-    this.settle(p);
-    p.groundY = p.y;
-    p.reaction = 'airborne';
-    p.reactTimer = 0;
+    const outcome: RunOverOutcome =
+      v.speed >= RUN_OVER.shatterSpeed ? 'shattered' : v.speed >= RUN_OVER.squashSpeed ? 'squashed' : 'hood';
+
     p.retaliate = false;
     p.lookX = v.x;
     p.lookZ = v.z;
-    ctx.emit({ type: 'npc_run_over', x: p.x, z: p.z, time: ctx.time, actor: v.id, target: p.id });
+    p.groundY = p.y;
+    p.wounded = true;
+    p.hitFlash = 1;
+    p.bleedTimer = WOUND.bleedInterval;
+
+    if (outcome === 'shattered') {
+      p.hp = 0;
+      p.vy = 0;
+      p.pushX = p.pushZ = 0;
+      p.reaction = 'shattered';
+      p.reactTimer = 0;
+      p.gone = true;
+      this.freeBench(p);
+    } else if (outcome === 'squashed') {
+      p.hp = 0;
+      p.vy = 0;
+      const skid = Math.min(v.speed * 0.22, 1.8);
+      p.pushX = dx * skid;
+      p.pushZ = dz * skid;
+      p.reaction = 'squashed';
+      p.reactTimer = RUN_OVER.squashedTime;
+      this.freeBench(p);
+    } else {
+      const hl = v.halfLength ?? 1.1;
+      const hw = v.halfWidth ?? 0.6;
+      const side = lateral === 0 ? 1 : Math.sign(lateral);
+      const carry = Math.min(v.speed * RUN_OVER.carry, RUN_OVER.maxCarry);
+      p.hp = Math.max(0, p.hp - RUN_OVER.hoodDamage);
+      p.vy = 0;
+      p.bounced = false;
+      p.reaction = 'hood';
+      p.reactTimer = RUN_OVER.hoodTime;
+      p.hoodVehicleId = v.id;
+      p.hoodAlong = Math.max(-hl * 0.4, Math.min(hl * 0.75, along));
+      p.hoodLateral = Math.max(-hw * 0.75, Math.min(hw * 0.75, lateral));
+      p.hoodHeight = v.hoodHeight ?? 0.85;
+      p.pushX = dx * carry + dz * side * 1.4;
+      p.pushZ = dz * carry - dx * side * 1.4;
+      p.facing = Math.atan2(-dx, -dz);
+    }
+
+    ctx.emit({
+      type: 'npc_run_over',
+      x: p.x,
+      z: p.z,
+      time: ctx.time,
+      actor: v.id,
+      target: p.id,
+      detail: outcome,
+      dirX: dx,
+      dirZ: dz,
+    });
   }
 
   step(dt: number, ctx: PedContext): void {
@@ -440,7 +640,15 @@ export class PedestrianSystem {
       p.greetCooldown = Math.max(0, p.greetCooldown - h);
       p.chatCooldown = Math.max(0, p.chatCooldown - h);
       p.scareCooldown = Math.max(0, p.scareCooldown - h);
+      p.hitFlash = Math.max(0, p.hitFlash - h * 3.5);
       p.animTime += h;
+      if (p.wounded && !p.gone) {
+        p.bleedTimer -= h;
+        if (p.bleedTimer <= 0) {
+          p.bleedTimer = WOUND.bleedInterval * (p.reaction === 'downed' || p.reaction === 'squashed' ? 1.5 : 1);
+          ctx.emit({ type: 'npc_bleed', x: p.x, z: p.z, time: ctx.time, target: p.id });
+        }
+      }
       if (!far) this.react(p, ctx);
       this.act(p, h, ctx, far);
     }
@@ -465,10 +673,18 @@ export class PedestrianSystem {
         return 'knocked';
       case 'airborne':
         return 'airborne';
+      case 'hood':
+        return 'hood';
+      case 'squashed':
+        return 'squashed';
+      case 'shattered':
+        return 'downed';
       case 'getup':
         return 'getup';
-      case 'bubbled':
-        return 'bubbled';
+      case 'wounded_hit':
+        return 'wounded_hit';
+      case 'downed':
+        return 'downed';
       case 'shove':
         return 'wave';
       case 'greet':
@@ -511,7 +727,7 @@ export class PedestrianSystem {
         const hl = (v.halfLength ?? 1.1) + RUN_OVER.margin;
         const hw = (v.halfWidth ?? 0.6) + RUN_OVER.margin;
         if (Math.abs(along) <= hl && Math.abs(lateral) <= hw) {
-          this.launch(p, v, lateral, ctx);
+          this.runOver(p, v, along, lateral, ctx);
           return;
         }
       }
@@ -656,7 +872,7 @@ export class PedestrianSystem {
       return;
     }
 
-    if (p.plan === 'chase' && p.chase && p.activity !== 'wait') {
+    if (p.plan === 'chase' && p.chase) {
       this.chaseStep(p, dt, ctx, far);
       return;
     }
@@ -695,9 +911,43 @@ export class PedestrianSystem {
     }
   }
 
-  /** Mareo, K.O., vuelo, levantarse, empujón y *puff*. */
+  /** Mareo, K.O., vuelo, capó, aplastado, levantarse, empujón y *puff*. */
   private actDown(p: Pedestrian, dt: number, ctx: PedContext): void {
     const b = RUN_OVER.bounds;
+    if (p.reaction === 'hood') {
+      p.reactTimer -= dt;
+      const u = 1 - Math.max(0, p.reactTimer) / RUN_OVER.hoodTime;
+      const liftK = Math.min(1, u / 0.28);
+      p.y = p.groundY + (p.hoodHeight - p.groundY) * liftK;
+      const v = p.hoodVehicleId ? ctx.vehicles.find((o) => o.id === p.hoodVehicleId) : undefined;
+      if (v) {
+        const hasVel = v.speed > 0.2;
+        const fx = hasVel ? v.vx / v.speed : v.yaw !== undefined ? Math.sin(v.yaw) : 0;
+        const fz = hasVel ? v.vz / v.speed : v.yaw !== undefined ? Math.cos(v.yaw) : 1;
+        const side = p.hoodLateral === 0 ? 1 : Math.sign(p.hoodLateral);
+        p.hoodAlong -= 0.7 * dt;
+        p.hoodLateral += side * 0.9 * dt;
+        p.x = Math.max(-b, Math.min(b, v.x + fx * p.hoodAlong + fz * p.hoodLateral));
+        p.z = Math.max(-b, Math.min(b, v.z + fz * p.hoodAlong - fx * p.hoodLateral));
+        const carry = Math.min(v.speed * RUN_OVER.carry, RUN_OVER.maxCarry);
+        p.pushX = fx * carry + fz * side * 1.4;
+        p.pushZ = fz * carry - fx * side * 1.4;
+        p.facing = Math.atan2(-fx, -fz);
+      } else {
+        p.x = Math.max(-b, Math.min(b, p.x + p.pushX * dt));
+        p.z = Math.max(-b, Math.min(b, p.z + p.pushZ * dt));
+        p.reactTimer = 0;
+      }
+      if (p.reactTimer <= 0) {
+        p.hoodVehicleId = null;
+        p.reaction = 'airborne';
+        p.vy = RUN_OVER.launchUp[0];
+        p.bounced = false;
+        p.reactTimer = 0;
+      }
+      return;
+    }
+
     if (p.reaction === 'airborne') {
       p.x = Math.max(-b, Math.min(b, p.x + p.pushX * dt));
       p.z = Math.max(-b, Math.min(b, p.z + p.pushZ * dt));
@@ -714,7 +964,15 @@ export class PedestrianSystem {
         } else {
           p.pushX *= 0.3;
           p.pushZ *= 0.3;
-          this.knockOut(p, ctx, 'landing');
+          if (p.hp <= 0) {
+            p.reaction = 'downed';
+            p.reactTimer = WOUND.downedTime;
+            p.vy = 0;
+            this.freeBench(p);
+            ctx.emit({ type: 'npc_downed', x: p.x, z: p.z, time: ctx.time, actor: 'landing', target: p.id });
+          } else {
+            this.knockOut(p, ctx, 'landing');
+          }
         }
       }
       return;
@@ -732,16 +990,16 @@ export class PedestrianSystem {
     p.reactTimer -= dt;
 
     switch (p.reaction) {
-      case 'bubbled':
-        if (p.reactTimer > 0) {
-          p.y = Math.min(p.groundY + BUBBLE.floatHeight, p.y + BUBBLE.riseSpeed * dt);
-          return;
-        }
-        // Revienta: vuelve a su suelo, mareado.
-        p.y = p.groundY;
-        ctx.emit({ type: 'bubble_popped', x: p.x, z: p.z, time: ctx.time, target: p.id });
-        p.reaction = 'dizzy';
-        p.reactTimer = KO.dizzyTime;
+      case 'wounded_hit':
+        if (p.reactTimer > 0) return;
+        this.recover(p);
+        return;
+      case 'downed':
+      case 'squashed':
+        if (p.reactTimer <= 0) p.gone = true;
+        return;
+      case 'shattered':
+        p.gone = true;
         return;
       case 'dizzy':
         if (p.reactTimer > 0) return;
@@ -797,7 +1055,7 @@ export class PedestrianSystem {
       p.chaseReplan = 0;
       return;
     }
-    if (p.personality.onCrime === 'flee') this.planFlee(p, p.lookX, p.lookZ);
+    if (p.wounded || p.personality.onCrime === 'flee') this.planFlee(p, p.lookX, p.lookZ);
     else this.resumePath(p);
   }
 
@@ -809,12 +1067,15 @@ export class PedestrianSystem {
       if (!p.crossing) {
         const link = this.walk.link(p.node, nextId);
         if (link?.crosswalk) {
-          // Llegó a la esquina: a cruzar solo si no viene nadie.
-          const a = this.walk.nodes.get(p.node)!;
-          const b = this.walk.nodes.get(nextId)!;
-          if (Math.hypot(p.x - a.x, p.z - a.z) < 0.5 && link.cell && !ctx.canCross(link.cell, a.x, a.z, b.x, b.z)) {
-            p.activity = 'wait';
-            return;
+          // Los policías en persecución cruzan sin quedarse esperando en la esquina.
+          if (p.plan !== 'chase') {
+            // Llegó a la esquina: a cruzar solo si no viene nadie.
+            const a = this.walk.nodes.get(p.node)!;
+            const b = this.walk.nodes.get(nextId)!;
+            if (Math.hypot(p.x - a.x, p.z - a.z) < 0.5 && link.cell && !ctx.canCross(link.cell, a.x, a.z, b.x, b.z)) {
+              p.activity = 'wait';
+              return;
+            }
           }
           p.crossing = true;
         }
@@ -833,8 +1094,10 @@ export class PedestrianSystem {
     const dx = tx - p.x;
     const dz = tz - p.z;
     const dist = Math.hypot(dx, dz);
-    const speed = p.plan === 'chase' ? p.chaseSpeed : p.walkSpeed * (p.plan === 'flee' ? RUN_FACTOR : 1);
-    if (dist < ARRIVE) {
+    const baseSpeed = p.plan === 'chase' ? p.chaseSpeed : p.walkSpeed * (p.plan === 'flee' ? RUN_FACTOR : 1);
+    const speed = p.wounded ? baseSpeed * WOUND.limpFactor : baseSpeed;
+    const arrive = nextId ? WAYPOINT_ARRIVE : ARRIVE;
+    if (dist < arrive) {
       if (nextId) {
         p.path.shift();
         p.node = nextId;
@@ -844,8 +1107,11 @@ export class PedestrianSystem {
       }
       return;
     }
-    let vx = (dx / dist) * Math.min(speed, dist / dt);
-    let vz = (dz / dist) * Math.min(speed, dist / dt);
+    const dirX = dx / dist;
+    const dirZ = dz / dist;
+    const moveSpeed = Math.min(speed, dist / dt);
+    let vx = dirX * moveSpeed;
+    let vz = dirZ * moveSpeed;
 
     if (!far) {
       // Se aparta del gatito a pie (según su personalidad) y de los otros peatones.
@@ -860,6 +1126,8 @@ export class PedestrianSystem {
         vz += (pdz / pd) * k;
       }
       if (!p.crossing) {
+        let sepX = 0;
+        let sepZ = 0;
         for (const o of this.peds) {
           if (o === p) continue;
           const ox = p.x - o.x;
@@ -867,10 +1135,26 @@ export class PedestrianSystem {
           const od = Math.hypot(ox, oz);
           if (od < SEPARATION && od > 1e-3) {
             const k = ((SEPARATION - od) / SEPARATION) * speed * 0.8;
-            vx += (ox / od) * k;
-            vz += (oz / od) * k;
+            sepX += (ox / od) * k;
+            sepZ += (oz / od) * k;
           }
         }
+        // La separación desvía lateralmente pero nunca frena ni empuja hacia atrás en una esquina.
+        const sepAlong = sepX * dirX + sepZ * dirZ;
+        const minAlong = -moveSpeed * 0.6;
+        if (sepAlong < minAlong) {
+          const fix = minAlong - sepAlong;
+          sepX += dirX * fix;
+          sepZ += dirZ * fix;
+        }
+        const sepLen = Math.hypot(sepX, sepZ);
+        const maxSep = speed * 0.9;
+        if (sepLen > maxSep) {
+          sepX = (sepX / sepLen) * maxSep;
+          sepZ = (sepZ / sepLen) * maxSep;
+        }
+        vx += sepX;
+        vz += sepZ;
       }
     }
     this.move(p, vx, vz, dt, true);
@@ -913,10 +1197,15 @@ export class PedestrianSystem {
       const goal = this.walk.nearest(t.x, t.z);
       const path = this.walk.path(start.id, goal.id) ?? [];
       p.node = start.id;
-      // Sin volver atrás: si ya va pasado el nodo más cercano rumbo al siguiente, lo saltea.
-      const next = path[0] ? this.walk.nodes.get(path[0])! : null;
-      const past = next !== null && Math.hypot(p.x - next.x, p.z - next.z) < Math.hypot(start.x - next.x, start.z - next.z);
-      p.path = past || Math.hypot(p.x - start.x, p.z - start.z) <= 0.5 ? path : [start.id, ...path];
+      // Si ya está en el mismo nodo más cercano que el objetivo, ir directo a `finalTarget` sin volver a la esquina.
+      if (path.length === 0) {
+        p.path = [];
+      } else {
+        // Sin volver atrás: si ya va pasado el nodo más cercano rumbo al siguiente, lo saltea.
+        const next = this.walk.nodes.get(path[0]!)!;
+        const past = Math.hypot(p.x - next.x, p.z - next.z) < Math.hypot(start.x - next.x, start.z - next.z);
+        p.path = past || Math.hypot(p.x - start.x, p.z - start.z) <= 0.5 ? path : [start.id, ...path];
+      }
     }
     // Después de los nodos, recto hacia el objetivo.
     p.finalTarget = { x: t.x, z: t.z };
@@ -1071,7 +1360,7 @@ export class PedestrianSystem {
   private create(nodeId: string, role: PedRole = 'civilian'): Pedestrian {
     const rng = this.rng;
     const police = role === 'police';
-    const species = police ? SPECIES.find((sp) => sp.id === 'puppy')! : SPECIES[Math.floor(rng() * SPECIES.length)]!;
+    const species = police ? POLICE_SPECIES : SPECIES[Math.floor(rng() * SPECIES.length)]!;
     const personality = police ? PERSONALITIES.brave : pickWeighted(Object.values(PERSONALITIES), rng);
     const n = this.walk.nodes.get(nodeId)!;
     const [lo, hi] = species.walkSpeed;
@@ -1116,10 +1405,19 @@ export class PedestrianSystem {
       lastHit: -Infinity,
       retaliate: false,
       lastPoliceCall: -Infinity,
+      hp: WOUND.maxHp,
+      maxHp: WOUND.maxHp,
+      wounded: false,
+      bleedTimer: 0,
+      hitFlash: 0,
       gone: false,
       chase: null,
       chaseSpeed: 0,
       chaseReplan: 0,
+      hoodVehicleId: null,
+      hoodAlong: 0,
+      hoodLateral: 0,
+      hoodHeight: 0.85,
     };
     return p;
   }

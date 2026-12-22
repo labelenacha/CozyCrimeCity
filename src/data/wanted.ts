@@ -8,6 +8,7 @@ export const CRIME_POINTS: Partial<Record<IncidentType, number>> = {
   npc_shot: 1,
   vehicle_stolen: 2,
   npc_run_over: 3,
+  npc_downed: 3,
   npc_poofed: 3,
 };
 
@@ -60,9 +61,12 @@ export const POLICE = {
   catchRadius: 0.9,
   /** Segundos acumulados a esa distancia para atraparlo. */
   catchTime: 0.5,
+  /** Un policía a pie junto al vehículo del gatito (casi detenido) lo baja y lo detiene. */
+  vehicleCatchRadius: 2.2,
+  vehicleCatchTime: 0.6,
   /** Una patrulla a esta distancia del auto del gatito, casi detenido, lo encierra. */
   carCatchRadius: 5,
-  carCatchSpeed: 1.5,
+  carCatchSpeed: 2.2,
   carCatchTime: 1.5,
   /** Con el gatito a pie a esta distancia, la patrulla frena y baja un perrito. */
   deployRadius: 8,

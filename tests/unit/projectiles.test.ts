@@ -15,74 +15,46 @@ function runFor(pool: ProjectilePool, seconds: number, w: ProjectileWorld): Proj
 }
 
 describe('ProjectilePool', () => {
-  it('la burbuja avanza en línea recta y se apaga al llegar al alcance sin estallar', () => {
+  it('la bala del AK-47 avanza en línea recta y se apaga al llegar al alcance', () => {
     const pool = new ProjectilePool();
-    const b = WEAPONS.bubble;
-    pool.fire(b, 0, 0.8, 0, 0, 1);
-    runFor(pool, 0.3, world());
+    const w = WEAPONS.ak47;
+    pool.fire(w, 0, 0.62, 0, 0, 1);
+    runFor(pool, 0.2, world());
     const p = pool.items.find((x) => x.active)!;
     expect(p.x).toBeCloseTo(0, 5);
-    expect(p.z).toBeCloseTo(b.speed * 0.3, 1);
-    const hits = runFor(pool, b.range / b.speed, world());
+    expect(p.z).toBeCloseTo(w.speed * 0.2, 1);
+    const hits = runFor(pool, w.range / w.speed, world());
     expect(pool.activeCount()).toBe(0);
     expect(hits).toEqual([]);
   });
 
-  it('el confeti estalla al final del alcance', () => {
+  it('una bala impacta solo al primer peatón en su camino', () => {
     const pool = new ProjectilePool();
-    const c = WEAPONS.confetti;
-    pool.fire(c, 0, 0.8, 0, 1, 0);
-    const hits = runFor(pool, c.range / c.speed + 0.1, world());
-    expect(hits).toHaveLength(1);
-    expect(hits[0]!.x).toBeCloseTo(c.range, 1);
-    expect(hits[0]!.targets).toEqual([]);
-    expect(pool.activeCount()).toBe(0);
-  });
-
-  it('la burbuja toca solo al primer peatón en su camino', () => {
-    const pool = new ProjectilePool();
-    pool.fire(WEAPONS.bubble, 0, 0.8, 0, 0, 1);
-    const w = world({ peds: [{ id: 'b', x: 0, z: 5 }, { id: 'a', x: 0.2, z: 3 }] });
-    const hits = runFor(pool, 1, w);
+    pool.fire(WEAPONS.ak47, 0, 0.62, 0, 0, 1);
+    const w = world({ peds: [{ id: 'b', x: 0, z: 7 }, { id: 'a', x: 0.2, z: 4 }] });
+    const hits = runFor(pool, 0.5, w);
     expect(hits).toHaveLength(1);
     expect(hits[0]!.targets).toEqual(['a']);
-    expect(hits[0]!.weapon).toBe('bubble');
+    expect(hits[0]!.weapon).toBe('ak47');
     expect(hits[0]!.dirZ).toBeCloseTo(1, 5);
-  });
-
-  it('el confeti estalla en área al tocar a un peatón', () => {
-    const pool = new ProjectilePool();
-    const c = WEAPONS.confetti;
-    pool.fire(c, 0, 0.8, 0, 1, 0);
-    const w = world({
-      peds: [
-        { id: 'blanco', x: 6, z: 0 },
-        { id: 'vecino', x: 6.4, z: 1.2 },
-        { id: 'lejos', x: 6, z: 2.5 + c.burstRadius },
-      ],
-    });
-    const hits = runFor(pool, 1, w);
-    expect(hits).toHaveLength(1);
-    expect(hits[0]!.targets.sort()).toEqual(['blanco', 'vecino']);
   });
 
   it('choca con un auto (rectángulo rotado)', () => {
     const pool = new ProjectilePool();
-    pool.fire(WEAPONS.bubble, 0, 0.8, 0, 0, 1);
-    // Auto girado 90°: largo a lo ancho del camino de la burbuja.
-    const w = world({ vehicles: [{ id: 'car', x: 0.8, z: 4, halfLength: 1.2, halfWidth: 0.6, yaw: Math.PI / 2 }] });
-    const hits = runFor(pool, 1, w);
+    pool.fire(WEAPONS.ak47, 0, 0.62, 0, 0, 1);
+    const w = world({ vehicles: [{ id: 'car', x: 0.8, z: 6, halfLength: 1.2, halfWidth: 0.6, yaw: Math.PI / 2 }] });
+    const hits = runFor(pool, 0.5, w);
     expect(hits).toHaveLength(1);
     expect(hits[0]!.vehicles).toEqual(['car']);
-    expect(hits[0]!.z).toBeLessThan(4);
-    expect(hits[0]!.z).toBeGreaterThan(3);
+    expect(hits[0]!.z).toBeLessThan(6);
+    expect(hits[0]!.z).toBeGreaterThan(5);
   });
 
-  it('pegado a una pared estalla en el origen y no la atraviesa', () => {
+  it('pegado a una pared impacta en el origen y no la atraviesa', () => {
     const pool = new ProjectilePool();
-    pool.fire(WEAPONS.bubble, 0, 0.8, 0, 0, 1);
+    pool.fire(WEAPONS.ak47, 0, 0.62, 0, 0, 1);
     const w = world({ blocked: () => 0, peds: [{ id: 'detras', x: 0, z: 0.1 }] });
-    const hits = runFor(pool, 0.5, w);
+    const hits = runFor(pool, 0.2, w);
     expect(hits).toHaveLength(1);
     expect(hits[0]!.z).toBeCloseTo(0, 5);
     expect(hits[0]!.targets).toEqual([]);
@@ -91,11 +63,10 @@ describe('ProjectilePool', () => {
 
   it('una pared en medio frena antes del peatón', () => {
     const pool = new ProjectilePool();
-    pool.fire(WEAPONS.bubble, 0, 0.8, 0, 0, 1);
-    // Pared en z = 2.
+    pool.fire(WEAPONS.ak47, 0, 0.62, 0, 0, 1);
     const blocked = (_ax: number, az: number, _bx: number, bz: number) =>
       az < 2 && bz >= 2 ? (2 - az) / (bz - az) : null;
-    const hits = runFor(pool, 1, world({ blocked, peds: [{ id: 'a', x: 0, z: 3 }] }));
+    const hits = runFor(pool, 0.5, world({ blocked, peds: [{ id: 'a', x: 0, z: 4 }] }));
     expect(hits).toHaveLength(1);
     expect(hits[0]!.targets).toEqual([]);
     expect(hits[0]!.z).toBeCloseTo(2, 3);
@@ -103,7 +74,7 @@ describe('ProjectilePool', () => {
 
   it('el pool reutiliza los proyectiles más viejos', () => {
     const pool = new ProjectilePool(32);
-    for (let i = 0; i < 40; i++) pool.fire(WEAPONS.bubble, 0, 0.8, i, 1, 0);
+    for (let i = 0; i < 40; i++) pool.fire(WEAPONS.ak47, 0, 0.62, i, 1, 0);
     expect(pool.activeCount()).toBe(32);
     expect(pool.items.filter((p) => p.active).some((p) => p.z === 0)).toBe(false);
     expect(pool.items.filter((p) => p.active).some((p) => p.z === 39)).toBe(true);
@@ -118,5 +89,23 @@ describe('ProjectilePool', () => {
     expect(a).toHaveLength(0);
     expect(b).toBe(a);
     expect(rays).toBe(0);
+  });
+
+  it('el cohete de la bazuca estalla en área y alcanza a varios peatones y autos cercanos', () => {
+    const pool = new ProjectilePool();
+    pool.fire(WEAPONS.bazooka, 0, 0.68, 0, 0, 1);
+    const w = world({
+      peds: [
+        { id: 'directo', x: 0, z: 5 },
+        { id: 'cerca', x: 2.2, z: 5.5 },
+        { id: 'lejos', x: 6, z: 5 },
+      ],
+      vehicles: [{ id: 'car', x: -2.0, z: 5.2, halfLength: 1.2, halfWidth: 0.6, yaw: 0 }],
+    });
+    const hits = runFor(pool, 0.5, w);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]!.weapon).toBe('bazooka');
+    expect(hits[0]!.targets).toEqual(['directo', 'cerca']);
+    expect(hits[0]!.vehicles).toEqual(['car']);
   });
 });

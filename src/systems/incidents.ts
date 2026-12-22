@@ -14,7 +14,7 @@ export type IncidentType =
   | 'npc_hit'
   /** Un peatón quedó K.O. (por un golpe o al aterrizar tras un atropello). */
   | 'npc_knocked'
-  /** Un vehículo atropelló a un peatón y lo mandó a volar. */
+  /** Un vehículo atropelló a un peatón (`detail`: `hood` | `squashed` | `shattered`). */
   | 'npc_run_over'
   /** Un peatón K.O. recibió otro golpe y desapareció en un *puff*. */
   | 'npc_poofed'
@@ -24,11 +24,15 @@ export type IncidentType =
   | 'player_hit'
   /** El gatito disparó (`detail`: id del arma). */
   | 'shot_fired'
-  /** Un proyectil alcanzó a un peatón (`detail`: `bubble` o `confetti`). */
+  /** Una bala alcanzó a un peatón (`detail`: id del arma; `dirX`/`dirZ`: dirección del tiro). */
   | 'npc_shot'
-  /** La burbuja de un peatón reventó (queda mareado). */
-  | 'bubble_popped'
-  /** Un proyectil alcanzó a un auto (`detail`: id del arma). */
+  /** Un peatón quedó dañado/herido por disparo (`detail`: HP restante). */
+  | 'npc_wounded'
+  /** Un peatón llegó a 0 HP y cayó herido sangrando en el suelo (`detail`: id del arma). */
+  | 'npc_downed'
+  /** Un peatón herido o caído gotea sangre en el suelo. */
+  | 'npc_bleed'
+  /** Una bala alcanzó a un auto (`detail`: id del arma). */
   | 'vehicle_shot'
   /** El gatito tomó una cajita (`detail`: id del arma). */
   | 'pickup_taken'
@@ -37,7 +41,13 @@ export type IncidentType =
   /** La policía atrapó al gatito (H7). */
   | 'player_caught'
   /** Una patrulla frenó y bajó un perrito policía (`actor`: patrulla, `target`: policía) (H7). */
-  | 'police_deployed';
+  | 'police_deployed'
+  /** El gatito lanzó su arma al estilo Hotline Miami (`detail`: id del arma). */
+  | 'weapon_thrown'
+  /** El gatito realizó una ejecución en el suelo sobre un NPC derribado (`detail`: método/máscara). */
+  | 'npc_executed'
+  /** Un disparo generó una onda acústica que alerta a amenazas cercanas (`detail`: radio en m). */
+  | 'sound_alert';
 
 export interface Incident {
   type: IncidentType;

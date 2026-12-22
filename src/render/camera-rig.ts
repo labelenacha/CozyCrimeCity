@@ -10,6 +10,10 @@ export class IsoCameraRig {
   readonly yaw = ISO_YAW;
   private readonly pitch = ISO_PITCH;
   private readonly focus = new THREE.Vector3();
+  private readonly lookOffset = new THREE.Vector3();
+  private readonly targetLookOffset = new THREE.Vector3();
+  private readonly shakeOffset = new THREE.Vector3();
+  private readonly renderFocus = new THREE.Vector3();
   private readonly offset: THREE.Vector3;
   private targetViewHeight: number;
   private lastWidth = 1;
@@ -56,15 +60,35 @@ export class IsoCameraRig {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Desplazamiento de cámara hacia el punto de mira (look-ahead estilo Hotline Miami). */
+  setLookOffset(x: number, z: number): void {
+    this.targetLookOffset.set(x, 0, z);
+  }
+
+  /** Sacudida instantánea de cámara (screen shake) en metros de mundo. */
+  setShakeOffset(x: number, z: number): void {
+    this.shakeOffset.set(x, 0, z);
+  }
+
+  /** Desplazamiento actual de look-ahead (para depuración/tests). */
+  get currentLookOffset(): { x: number; z: number } {
+    return { x: this.lookOffset.x, z: this.lookOffset.z };
+  }
+
   /** Coloca la cámara directamente sobre el objetivo (sin suavizado). */
   snapTo(target: THREE.Vector3): void {
     this.focus.copy(target);
+    this.lookOffset.set(0, 0, 0);
+    this.targetLookOffset.set(0, 0, 0);
+    this.shakeOffset.set(0, 0, 0);
     this.apply();
   }
 
   follow(target: THREE.Vector3, dt: number): void {
     const k = 1 - Math.exp(-this.followRate * dt);
     this.focus.lerp(target, k);
+    const lk = 1 - Math.exp(-9 * dt);
+    this.lookOffset.lerp(this.targetLookOffset, lk);
     if (Math.abs(this.viewHeight - this.targetViewHeight) > 0.005) {
       const zk = 1 - Math.exp(-4.5 * dt);
       this.viewHeight += (this.targetViewHeight - this.viewHeight) * zk;
@@ -74,7 +98,8 @@ export class IsoCameraRig {
   }
 
   private apply(): void {
-    this.camera.position.copy(this.focus).add(this.offset);
-    this.camera.lookAt(this.focus);
+    this.renderFocus.copy(this.focus).add(this.lookOffset).add(this.shakeOffset);
+    this.camera.position.copy(this.renderFocus).add(this.offset);
+    this.camera.lookAt(this.renderFocus);
   }
 }

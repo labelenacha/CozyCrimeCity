@@ -25,8 +25,9 @@ export interface ArsenalInput {
 export function createArsenal(): Arsenal {
   const ammo = {} as Arsenal['ammo'];
   for (const id of WEAPON_ORDER) ammo[id] = { mag: 0, reserve: 0 };
-  ammo.bubble = { mag: WEAPONS.bubble.magazine, reserve: WEAPONS.bubble.startReserve };
-  return { owned: ['bubble'], current: 'bubble', ammo, cooldown: 0, reloading: 0 };
+  const start = WEAPON_ORDER[0]!;
+  ammo[start] = { mag: WEAPONS[start].magazine, reserve: WEAPONS[start].startReserve };
+  return { owned: [start], current: start, ammo, cooldown: 0, reloading: 0 };
 }
 
 /** Da un arma (sin duplicar). Si es nueva llega con el cargador lleno y su reserva inicial. */

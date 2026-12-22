@@ -1,5 +1,6 @@
+import { ACOUSTIC, EXECUTION } from '../data/hotline';
 import { PLAYER_ATTACK } from '../data/combat';
-import { AIM, type WeaponDef } from '../data/weapons';
+import { AIM, WEAPONS, type WeaponDef, type WeaponId } from '../data/weapons';
 import { POPULATION, TRAFFIC, TRAFFIC_DRIVER_COLORS } from '../data/npcs';
 import { CAR_KINDS, MOTORCYCLE_KINDS, VEHICLES, type VehicleKind, type VehicleSpawnDef } from '../data/vehicles';
 import type { Vehicle } from '../entities/vehicle';
@@ -7,6 +8,7 @@ import { pickTarget } from '../systems/combat';
 import { IncidentBus } from '../systems/incidents';
 import { PedestrianSystem, type PedVehicle } from '../systems/pedestrians';
 import { ProjectilePool, type ProjectileHit, type ProjectileWorld } from '../systems/projectiles';
+import { ThrowableSystem } from '../systems/throwables';
 import { pickAimTarget } from '../systems/weapons';
 import { TrafficSystem, type Obstacle } from '../systems/traffic';
 import { CRIME_POINTS, POLICE, POLICE_LEVELS, POLICE_VICTIM_BONUS, WANTED } from '../data/wanted';
@@ -48,12 +50,14 @@ const VELOCITY_SMOOTHING = 0.07;
 /** Cada cuánto corre el spawner (s). */
 const SPAWN_PERIOD = 0.5;
 /** Altura de los proyectiles sobre los pies del gatito y distancia a la que salen del cuerpo (m). */
-const MUZZLE_HEIGHT = 0.8;
-const MUZZLE_FORWARD = 0.4;
-/** Un auto del tráfico frena del susto este tiempo ante el confeti (s). */
+const MUZZLE_HEIGHT = 0.62;
+const MUZZLE_FORWARD = 0.56;
+/** Un auto del tráfico frena del susto este tiempo ante un disparo (s). */
 const STARTLE_TIME = 1.2;
-/** Empujón del confeti a un auto con física (m/s). */
-const CONFETTI_NUDGE = 4;
+/** Pequeño sacudón al impactar una bala en un auto estacionado (m/s). */
+const BULLET_CAR_NUDGE = 1.2;
+/** Empujón fuerte al estallar un cohete cerca de un auto estacionado (m/s). */
+const EXPLOSION_CAR_NUDGE = 7.5;
 /** Lista vacía compartida de impactos (sin proyectiles en vuelo). */
 const NO_HITS: readonly ProjectileHit[] = [];
 
@@ -76,8 +80,12 @@ export class CityLife {
   private readonly owned = new Set<Vehicle>();
   private readonly lastPos = new Map<Vehicle, { x: number; z: number }>();
   private readonly velocities = new Map<Vehicle, { vx: number; vz: number }>();
-  /** Proyectiles de las armas de juguete (H6). */
+  /** Proyectiles de las armas de fuego (H6). */
   readonly projectiles = new ProjectilePool();
+  /** Armas lanzadas estilo Hotline Miami (en vuelo o en el suelo). */
+  readonly throwables = new ThrowableSystem();
+  /** Radio extra de aturdimiento al lanzar un arma (máscara Don Juan). */
+  throwSplashRadius = 0;
   /** Impactos del último paso (para los efectos). */
   projectileHits: readonly ProjectileHit[] = NO_HITS;
   /** Rayo contra el mundo estático para los proyectiles (lo pone el juego, con Rapier). */
@@ -301,11 +309,74 @@ export class CityLife {
    * El gatito pega al frente: elige al peatón más cercano en el arco y le aplica el golpe.
    * Devuelve el id del peatón golpeado, o `null` si no había nadie al alcance.
    */
-  punch(o: { x: number; z: number; facing: number }, combo: 1 | 2): string | null {
-    const targets = this.peds.peds.filter((p) => p.reaction !== 'airborne' && p.reaction !== 'poof');
-    const id = pickTarget(o, targets, PLAYER_ATTACK.reach, PLAYER_ATTACK.arcDeg);
+  punch(
+    o: { x: number; z: number; facing: number },
+    combo: 1 | 2,
+    opts?: { reachMult?: number; lethal?: boolean },
+  ): string | null {
+    const targets = this.peds.peds.filter(
+      (p) => p.reaction !== 'airborne' && p.reaction !== 'hood' && p.reaction !== 'squashed' && p.reaction !== 'shattered' && p.reaction !== 'poof',
+    );
+    const reach = PLAYER_ATTACK.reach * (opts?.reachMult ?? 1);
+    const id = pickTarget(o, targets, reach, PLAYER_ATTACK.arcDeg);
     if (!id) return null;
-    return this.peds.hit(id, o.x, o.z, combo, { time: this.time, emit: (inc) => this.incidents.emit(inc) }) ? id : null;
+    return this.peds.hit(
+      id,
+      o.x,
+      o.z,
+      combo,
+      { time: this.time, emit: (inc) => this.incidents.emit(inc) },
+      opts?.lethal ?? false,
+    )
+      ? id
+      : null;
+  }
+
+  /** Ejecuta al NPC caído/mareado más cercano dentro del alcance (Hotline Miami). */
+  executeNear(o: { x: number; z: number }, reach = EXECUTION.reach): string | null {
+    const target = this.peds.findExecutable(o.x, o.z, reach);
+    if (!target) return null;
+    const ok = this.peds.execute(target.id, o.x, o.z, { time: this.time, emit: (inc) => this.incidents.emit(inc) });
+    return ok ? target.id : null;
+  }
+
+  /** Lanza el arma equipada girando hacia el punto de mira para derribar enemigos a distancia. */
+  throwWeapon(
+    o: { x: number; y: number; z: number; facing: number },
+    weaponId: WeaponId,
+    aim: { x: number; z: number } | null,
+    ammo: { mag: number; reserve: number },
+  ): { dirX: number; dirZ: number } {
+    let dirX = aim ? aim.x - o.x : Math.sin(o.facing);
+    let dirZ = aim ? aim.z - o.z : Math.cos(o.facing);
+    const len = Math.hypot(dirX, dirZ);
+    if (len < 1e-3) {
+      dirX = Math.sin(o.facing);
+      dirZ = Math.cos(o.facing);
+    } else {
+      dirX /= len;
+      dirZ /= len;
+    }
+    this.throwables.spawn(weaponId, o, dirX, dirZ, ammo);
+    this.incidents.emit({
+      type: 'weapon_thrown',
+      x: o.x,
+      z: o.z,
+      time: this.time,
+      actor: 'player',
+      detail: weaponId,
+      dirX,
+      dirZ,
+    });
+    return { dirX, dirZ };
+  }
+
+  /** Reinicio instantáneo de amenazas, proyectiles y armas lanzadas para el ciclo Hotline. */
+  resetForRestart(): void {
+    this.resetPolice();
+    this.throwables.clear();
+    for (const p of this.projectiles.items) p.active = false;
+    this.projectileHits = NO_HITS;
   }
 
   /**
@@ -319,7 +390,15 @@ export class CityLife {
       tx = aim.x;
       tz = aim.z;
     } else {
-      const targets = this.peds.peds.filter((p) => p.reaction !== 'airborne' && p.reaction !== 'poof');
+      const targets = this.peds.peds.filter(
+        (p) =>
+          p.reaction !== 'airborne' &&
+          p.reaction !== 'hood' &&
+          p.reaction !== 'squashed' &&
+          p.reaction !== 'shattered' &&
+          p.reaction !== 'poof' &&
+          p.reaction !== 'downed',
+      );
       const id = pickAimTarget(o, targets, weapon.range, AIM.coneDeg);
       const t = id ? targets.find((p) => p.id === id)! : null;
       tx = t ? t.x : o.x + Math.sin(o.facing);
@@ -337,6 +416,10 @@ export class CityLife {
     }
     this.projectiles.fire(weapon, o.x + dirX * MUZZLE_FORWARD, o.y + MUZZLE_HEIGHT, o.z + dirZ * MUZZLE_FORWARD, dirX, dirZ);
     this.incidents.emit({ type: 'shot_fired', x: o.x, z: o.z, time: this.time, actor: 'player', detail: weapon.id, dirX, dirZ });
+    // Cebo acústico: las armas de fuego atraen a policías y valientes cercanos hacia el disparo.
+    const acousticRadius = weapon.id === 'bazooka' ? ACOUSTIC.bazookaRadius : ACOUSTIC.ak47Radius;
+    this.peds.investigateSound(o.x, o.z, acousticRadius);
+    this.incidents.emit({ type: 'sound_alert', x: o.x, z: o.z, time: this.time, actor: 'player', detail: String(acousticRadius) });
     return { dirX, dirZ };
   }
 
@@ -347,7 +430,9 @@ export class CityLife {
       this.projectileHits = NO_HITS;
       return;
     }
-    const peds = this.peds.peds.filter((p) => p.reaction !== 'airborne' && p.reaction !== 'poof');
+    const peds = this.peds.peds.filter(
+      (p) => p.reaction !== 'airborne' && p.reaction !== 'hood' && p.reaction !== 'shattered' && p.reaction !== 'poof',
+    );
     const vehicles = this.vehicles
       .filter((v) => v.active)
       .map((v) => ({
@@ -368,15 +453,15 @@ export class CityLife {
       for (const id of hit.vehicles) {
         const v = this.vehicles.find((o) => o.id === id);
         if (!v) continue;
+        const isBlast = WEAPONS[hit.weapon].burstRadius > 0;
         this.incidents.emit({ type: 'vehicle_shot', x: v.currentPos.x, z: v.currentPos.z, time: this.time, actor: 'player', target: id, detail: hit.weapon });
-        if (hit.weapon !== 'confetti') continue;
         if (this.isTraffic(v)) {
-          this.traffic.startle(id, STARTLE_TIME);
+          this.traffic.startle(id, isBlast ? STARTLE_TIME * 2 : STARTLE_TIME);
         } else {
           const dx = v.currentPos.x - fromX;
           const dz = v.currentPos.z - fromZ;
           const len = Math.hypot(dx, dz) || 1;
-          v.nudge(dx / len, dz / len, CONFETTI_NUDGE);
+          v.nudge(dx / len, dz / len, isBlast ? EXPLOSION_CAR_NUDGE : BULLET_CAR_NUDGE);
         }
       }
     }
@@ -434,6 +519,8 @@ export class CityLife {
         ai: this.isTraffic(v),
         halfLength: v.spec.length / 2,
         halfWidth: v.spec.width / 2,
+        hoodHeight: v.spec.groundClearance + v.spec.height * 0.85,
+        yaw: v.yaw,
       });
     }
     this.peds.step(dt, {
@@ -446,6 +533,23 @@ export class CityLife {
 
     // Proyectiles (H6).
     this.stepProjectiles(dt);
+
+    // Armas lanzadas (Hotline Miami).
+    if (this.throwables.items.length > 0) {
+      const throwTargets = this.peds.peds.map((p) => ({
+        id: p.id,
+        x: p.x,
+        z: p.z,
+        down: p.gone || isDown(p),
+      }));
+      const throwHits = this.throwables.step(dt, throwTargets, this.rayBlocked, this.throwSplashRadius);
+      const ctx = { time: this.time, emit: (inc: Parameters<IncidentBus['emit']>[0]) => this.incidents.emit(inc) };
+      for (const hit of throwHits) {
+        for (const id of hit.targets) {
+          this.peds.knockdownFromThrow(id, hit.x - hit.dirX, hit.z - hit.dirZ, ctx);
+        }
+      }
+    }
 
     // Búsqueda y policía (H7).
     this.stepPolice(dt, player);

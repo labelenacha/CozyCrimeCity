@@ -17,7 +17,7 @@
 3. **Lógica testeable.** Toda regla de juego (vida, búsqueda, munición, IA) vive en `src/systems/`
    sin depender de Three.js y se cubre con Vitest.
 4. **Móvil desde el día uno.** Cada demo se prueba también en un teléfono (viewport horizontal, controles táctiles).
-5. **Siempre cozy.** Ninguna demo muestra sangre ni muerte: K.O., estrellitas, *puff*.
+5. **Contraste cozy + armas reales.** La ciudad y los animalitos mantienen la estética cozy pastel, pero las armas son de fuego reales y los disparos producen sangre y dejan a los NPCs dañados y heridos (actualizado 21 dic 2026).
 
 ### Dos pistas en paralelo
 - **Pista Código:** los hitos de abajo.
@@ -36,7 +36,7 @@
 | **H3** | ¡Al volante! | Entrar, conducir y salir de autos; robar un auto con conductor. |
 | **H4** | Ciudad viva | Peatones con rutinas y tráfico que circula. |
 | **H5** | Travesuras de contacto | Golpear y atropellar con K.O. caricaturesco. |
-| **H6** | Armas de juguete | Disparar con munición, cambiar de arma. |
+| **H6** | Armas reales (rediseño) | Disparar arma de fuego real (AK-47 3D), sangre y NPCs dañados/heridos. |
 | **H7** | ¡Te buscan! | Nivel de búsqueda 1–5 y policía que persigue. |
 | **H8** | Ciclo de juego completo | Vida, caída y reaparición, HUD, minimapa, pausa. |
 | **H9** | Arte y encanto | Modelos finales, animaciones, VFX, sonido y música. |
@@ -172,26 +172,26 @@ Diseño y plan en `docs/superpowers/`.
 
 ---
 
-## H6 — Armas de juguete
+## H6 — Armas reales (rediseño del 21 dic 2026)
 
-**Objetivo:** disparar a distancia con armas caricaturescas.
+**Objetivo:** disparar a distancia con **armas de fuego reales** modeladas en 3D (empezando por el AK-47), con impactos que sacan **sangre** y dejan a los NPCs **dañados y heridos**.
 
-- [x] Definir el tipo de armas: **lanzaburbujas** y **cañón de confeti** (15 dic 2026).
-- [x] Datos en `src/data/weapons` (cadencia, alcance, munición, efecto, proyectil).
-- [x] Apuntado asistido para vista isométrica (auto-apuntar al objetivo más cercano en el cono de mira; en PC, mouse).
-- [x] Proyectiles con pool, impactos con VFX (burbujas que revientan, confeti, salpicaduras).
-- [x] Munición, recarga y cambio de arma (rueda/botones).
-- [x] Recoger armas y munición en el mundo. Disparar desde el vehículo: **pospuesto** (opcional en el MVP).
+> **Nota histórica (15 dic 2026):** la primera versión de H6 implementó el sistema base de disparo, apuntado, munición, recarga, cajitas y HUD usando armas de juguete (lanzaburbujas y cañón de confeti). El 21 dic 2026 se decidió reemplazarlas por armas reales con sangre y daño visible a NPCs.
 
-**Definición de hecho:** se puede disparar a NPCs y autos con al menos 2 armas, en PC y móvil, con apuntado cómodo en ambas.
+### Base reutilizable ya construida (15 dic 2026)
+- [x] Arquitectura data-driven en `src/data/weapons.ts` y lógica en `src/systems/weapons.ts`, `projectiles.ts`, `pickups.ts`.
+- [x] Apuntado asistido para vista isométrica (cono de 40° + apuntado con mouse en PC).
+- [x] Munición, recarga, cajitas en el mapa y HUD de arma en PC, mando y táctil.
 
-**Resultado:** el gatito empieza con el lanzaburbujas (12 por cargador, ~5 tiros/s, 7 m): la burbuja envuelve al
-peatón, que flota 1,2 s y al reventar ("¡plop!") queda mareado; una segunda burbuja lo deja K.O. El cañón de confeti
-(3 por cargador, 14 m) se recoge en una cajita de la plaza y su estallido ("¡paf!") deja K.O. a todos en 1,8 m, empuja a los
-autos estacionados y hace frenar del susto al tráfico. Recarga sola al vaciar el cargador (o con `R`), "¡clic!" sin munición,
-cajitas de munición que reaparecen a los 30 s y HUD tipo pegatina arriba a la derecha. En PC se apunta con el mouse; en
-táctil y mando, auto-apuntado en un cono de 40° (botones "¡Fiu!" y "Cambiar"). Los testigos reaccionan a los disparos igual
-que a los golpes. +4 draw calls (68 en la prueba). Diseño y plan en `docs/superpowers/`.
+### Rediseño completado (21 dic 2026) — Arma real (AK-47), sangre y heridas
+- [x] Diseño base del arma entregado y guardado en `art/references/weapons/ak47_ref.jpg` (AK-47; prompt documentado en `art/references/weapons/ak47/PROMPTS.md`).
+- [x] Construir el modelo 3D del AK-47 en Blender (`art/blender/weapons/ak47/`) y exportar `public/models/weapons/ak47.glb` (1 196 triángulos).
+- [x] Reemplazar lanzaburbujas y cañón de confeti por el AK-47 real (datos de cadencia, alcance, cargador 30/90, balas trazadoras, fogonazo, chispas y HUD con silueta SVG).
+- [x] Añadir salud/daño (`hp`/`maxHp`), estado **herido** (cojera, manchas de sangre, barra de vida y goteo de sangre al huir) y estado **derribado** sangrando en `src/systems/pedestrians.ts` y `src/render/pedestrian-renderer.ts`.
+- [x] Añadir VFX de **sangre** (salpicaduras direccionales, gotas y charcos de sangre persistentes en `src/render/effects.ts`) al impactar disparos sobre NPCs.
+- [x] Actualizar pruebas unitarias (Vitest) y e2e (Playwright).
+
+**Definición de hecho:** el gato equipa el modelo 3D del AK-47 y dispara balas reales en PC y móvil; al impactar en los NPCs sale sangre y quedan visiblemente dañados y heridos.
 
 ---
 
@@ -248,12 +248,12 @@ inicial. 65 draw calls sin policía y 78 como máximo a nivel 5 (4 perritos y 3 
 - [ ] Textura de paleta compartida (atlas) y materiales toon.
 - [ ] Animaciones con esqueleto compartido: `idle`, `walk`, `run`, `jump`, `fall`, `punch`, `shoot`, `knocked`, `getup`, `drive`.
 - [ ] Variedad de especies y colores para peatones y policía.
-- [ ] VFX pulidos (polvo al correr, humo de escape, confeti, *puffs*).
-- [ ] Sonido: pasos, motores, "bonks", sirenas tiernas; música ambiente relajada.
+- [ ] VFX pulidos (polvo al correr, humo de escape, fogonazos, sangre y marcas de heridas).
+- [ ] Sonido: pasos, motores, disparos reales, impactos, sirenas; música ambiente relajada.
 - [ ] Evaluar post-proceso "pixel art 3D" y contornos suaves.
 - [ ] Detalles de vida: cafés con terraza, muelles, agua, árboles otoñales.
 
-**Definición de hecho:** las capturas del juego transmiten "caos adorable" sin explicación.
+**Definición de hecho:** las capturas del juego transmiten de inmediato el contraste entre el diorama tierno y la acción con armas reales.
 
 **Decisiones a cerrar:** post-proceso pixelado sí/no.
 
@@ -299,7 +299,7 @@ Fuera del alcance actual según CLAUDE.md §3.6; se priorizarán tras el lanzami
 | ~~Especie~~ (gato) y proporciones del protagonista | H1 |
 | ~~Tamaño de celda, tamaño del mapa y barrios~~ (6 m, 8×8) · nombre de la ciudad pendiente | H2 |
 | Lista final de vehículos | H3 |
-| Tipo de armas y proyectiles | H6 |
+| ~~Tipo de armas y proyectiles~~ (arma real AK-47 con balas, sangre y NPCs heridos; rediseño 21 dic 2026) | H6 |
 | ~~Diseño de la policía y penalización~~ (perritos policía; comisaría y multa suave) | H7 |
 | Post-proceso pixelado | H9 |
 | Nombre del juego y de la ciudad | H10 |

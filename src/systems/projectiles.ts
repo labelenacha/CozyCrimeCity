@@ -1,7 +1,7 @@
-import type { WeaponDef, WeaponId } from '../data/weapons';
+import { WEAPON_ORDER, type WeaponDef, type WeaponId } from '../data/weapons';
 
 /**
- * Proyectiles de las armas de juguete (H6): avanzan en línea recta a paso fijo, chocan con peatones
+ * Proyectiles de las armas de fuego (H6): avanzan en línea recta a paso fijo, chocan con peatones
  * y autos por distancia y con el mundo mediante un rayo inyectado (`blocked`). Lógica pura.
  */
 
@@ -63,8 +63,9 @@ export class ProjectilePool {
   private seq = 0;
 
   constructor(capacity = 32) {
+    const def = WEAPON_ORDER[0]!;
     for (let i = 0; i < capacity; i++) {
-      this.pool.push({ active: false, weapon: 'bubble', x: 0, y: 0, z: 0, dx: 0, dz: 1, traveled: 0, seq: 0 });
+      this.pool.push({ active: false, weapon: def, x: 0, y: 0, z: 0, dx: 0, dz: 1, traveled: 0, seq: 0 });
     }
   }
 

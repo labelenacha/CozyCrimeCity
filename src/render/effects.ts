@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toonGradient } from './materials';
 import { PALETTE } from './palette';
 
 /** Onomatopeyas disponibles y su color de relleno (pastel, con borde marrón). */
@@ -6,22 +7,25 @@ const WORDS = {
   poc: { text: '¡poc!', fill: '#ffe29a' },
   bonk: { text: '¡bonk!', fill: '#f2b5a7' },
   bump: { text: '¡bump!', fill: '#a9d6e5' },
+  splat: { text: '¡splat!', fill: '#f28482' },
+  crac: { text: '¡crac!', fill: '#ff758f' },
   puff: { text: '¡puff!', fill: '#fff6ea' },
   ay: { text: '¡ay!', fill: '#d9c8f0' },
-  plop: { text: '¡plop!', fill: '#cdeaf3' },
-  paf: { text: '¡paf!', fill: '#f9d3e0' },
   click: { text: '¡clic!', fill: '#ece0cc' },
   alto: { text: '¡alto!', fill: '#bcd0f2' },
+  boom: { text: '¡bum!', fill: '#ff9b54' },
+  exec: { text: '¡ZAS!', fill: '#ff4f9a' },
+  ko: { text: '¡K.O.!', fill: '#7ce8ff' },
 } as const;
 export type EffectWord = keyof typeof WORDS;
 
 const OUTLINE = '#6b4a3a';
 const FONT = "800 72px ui-rounded, 'SF Pro Rounded', 'Nunito', 'Varela Round', system-ui, sans-serif";
 
-type Kind = 'word' | 'star' | 'dust' | 'puff' | 'confetti';
+type Kind = 'word' | 'star' | 'dust' | 'puff' | 'blood' | 'flash' | 'spark';
 
-/** Colores pastel del confeti. */
-const CONFETTI_COLORS = ['#f2b5a7', '#a9d6e5', '#f7d58b', '#a8e0b8', '#d9c8f0', '#f9d3e0'];
+/** Tonos carmesí/rojo oscuro de sangre estilizada. */
+const BLOOD_COLORS = ['#c41e24', '#9e1218', '#dc2626', '#7f0e14'];
 
 interface Particle {
   sprite: THREE.Sprite;
@@ -36,26 +40,78 @@ interface Particle {
   size: number;
 }
 
+interface BloodPool {
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+  age: number;
+  life: number;
+  targetSize: number;
+}
+
+interface SoundRing {
+  mesh: THREE.Mesh;
+  material: THREE.MeshBasicMaterial;
+  age: number;
+  life: number;
+  maxRadius: number;
+}
+
+/** Pedacito 3D que sale volando al despedazar un NPC a alta velocidad (InstancedMesh, 1 draw call). */
+interface GibPiece {
+  active: boolean;
+  age: number;
+  life: number;
+  x: number;
+  y: number;
+  z: number;
+  groundY: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  vrx: number;
+  vry: number;
+  vrz: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  color: THREE.Color;
+}
+
 /**
- * Efectos cozy de las travesuras (H5): onomatopeyas que suben y se desvanecen, estrellitas,
- * nubecitas de polvo y el *puff* de los que desaparecen. Todo sale de un pool fijo de sprites:
- * no se crean objetos por golpe y lo que no está activo no se dibuja.
+ * Efectos visuales de combate (H5/H6): onomatopeyas de golpes, estrellitas, polvo, *puff*,
+ * fogonazos del rifle, chispas en metal/muro, salpicaduras direccionales de **sangre**, charcos
+ * de sangre en el suelo y pedacitos 3D al despedazar un NPC. Todo sale de pools fijos.
  */
 export class CozyEffects {
   readonly root = new THREE.Group();
   private readonly pool: Particle[] = [];
+  private readonly pools: BloodPool[] = [];
+  private readonly rings: SoundRing[] = [];
+  private readonly gibs: GibPiece[] = [];
+  private readonly gibMesh: THREE.InstancedMesh;
+  private readonly tmpMat = new THREE.Matrix4();
+  private readonly tmpPos = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
+  private readonly tmpEuler = new THREE.Euler();
+  private readonly tmpScale = new THREE.Vector3();
   private readonly words = new Map<EffectWord, THREE.Texture>();
   private readonly starTex: THREE.Texture;
   private readonly cloudTex: THREE.Texture;
-  private readonly paperTex: THREE.Texture;
-  private readonly bubbleTex: THREE.Texture;
+  private readonly bloodDropTex: THREE.Texture;
+  private readonly bloodPoolTex: THREE.Texture;
+  private readonly flashTex: THREE.Texture;
 
-  constructor(capacity = 80) {
+  constructor(capacity = 220, poolCapacity = 64, gibCapacity = 320) {
     this.root.name = 'cozy_effects';
     this.starTex = canvasTexture(64, 64, drawStar);
     this.cloudTex = canvasTexture(64, 64, drawCloud);
-    this.paperTex = canvasTexture(32, 32, drawPaper);
-    this.bubbleTex = canvasTexture(64, 64, drawBubble);
+    this.bloodDropTex = canvasTexture(64, 64, drawBloodDrop);
+    this.bloodPoolTex = canvasTexture(128, 128, drawBloodPool);
+    this.flashTex = canvasTexture(64, 64, drawMuzzleFlash);
+
     for (let i = 0; i < capacity; i++) {
       const material = new THREE.SpriteMaterial({ transparent: true, depthWrite: false });
       const sprite = new THREE.Sprite(material);
@@ -64,11 +120,83 @@ export class CozyEffects {
       this.root.add(sprite);
       this.pool.push({ sprite, material, kind: 'star', age: 0, life: 0, vx: 0, vy: 0, vz: 0, spin: 0, size: 1 });
     }
+
+    const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    for (let i = 0; i < poolCapacity; i++) {
+      const material = new THREE.MeshBasicMaterial({
+        map: this.bloodPoolTex,
+        color: '#9e1218',
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+      });
+      const mesh = new THREE.Mesh(poolGeo, material);
+      mesh.visible = false;
+      mesh.renderOrder = 2;
+      this.root.add(mesh);
+      this.pools.push({ mesh, material, age: 0, life: 0, targetSize: 0.6 });
+    }
+
+    const ringGeo = new THREE.RingGeometry(0.92, 1, 32).rotateX(-Math.PI / 2);
+    for (let i = 0; i < 8; i++) {
+      const material = new THREE.MeshBasicMaterial({
+        color: '#00e5ff',
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(ringGeo, material);
+      mesh.visible = false;
+      mesh.renderOrder = 3;
+      this.root.add(mesh);
+      this.rings.push({ mesh, material, age: 0, life: 0.45, maxRadius: 8 });
+    }
+
+    const gibGeo = new THREE.DodecahedronGeometry(0.085, 0);
+    const gibMat = new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap: toonGradient() });
+    this.gibMesh = new THREE.InstancedMesh(gibGeo, gibMat, gibCapacity);
+    this.gibMesh.name = 'fx_gibs';
+    this.gibMesh.frustumCulled = false;
+    this.gibMesh.castShadow = false;
+    this.gibMesh.receiveShadow = true;
+    this.gibMesh.count = 0;
+    this.root.add(this.gibMesh);
+    for (let i = 0; i < gibCapacity; i++) {
+      this.gibs.push({
+        active: false,
+        age: 0,
+        life: 1,
+        x: 0,
+        y: 0,
+        z: 0,
+        groundY: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        vrx: 0,
+        vry: 0,
+        vrz: 0,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+        color: new THREE.Color('#c41e24'),
+      });
+    }
   }
 
   /** Efectos activos (para pruebas y el panel de depuración). */
   get active(): number {
-    return this.pool.reduce((n, p) => n + (p.sprite.visible ? 1 : 0), 0);
+    let n = 0;
+    for (const p of this.pool) if (p.sprite.visible) n++;
+    for (const b of this.pools) if (b.mesh.visible) n++;
+    for (const g of this.gibs) if (g.active) n++;
+    return n;
   }
 
   /** Onomatopeya que salta sobre el punto (x, y, z). */
@@ -120,33 +248,227 @@ export class CozyEffects {
     this.word('puff', x, y + 1.1, z);
   }
 
-  /** Burbuja que revienta: gotitas celestes en anillo y un "¡plop!". */
-  bubblePop(x: number, y: number, z: number, word = true): void {
-    for (let i = 0; i < 6; i++) {
-      const p = this.take('dust');
-      if (!p) return;
-      const a = (i / 6) * Math.PI * 2;
-      p.material.map = this.bubbleTex;
-      p.material.depthTest = true;
-      this.launch(p, x, y, z, Math.cos(a) * 1.6, 0.8, Math.sin(a) * 1.6, 0.35, 0.22);
+  /** Fogonazo luminoso + humito breve en la boca del rifle al disparar. */
+  muzzleFlash(x: number, y: number, z: number, dirX: number, dirZ: number): void {
+    const f = this.take('flash');
+    if (f) {
+      f.material.map = this.flashTex;
+      f.material.color.set('#fff0a8');
+      f.material.depthTest = true;
+      this.launch(f, x, y, z, dirX * 1.2, 0.1, dirZ * 1.2, 0.08, 0.44);
+      f.material.rotation = Math.random() * Math.PI * 2;
     }
-    if (word) this.word('plop', x, y + 0.5, z);
+    const smoke = this.take('dust');
+    if (smoke) {
+      smoke.material.map = this.cloudTex;
+      smoke.material.color.set('#d8d3ce');
+      smoke.material.depthTest = true;
+      this.launch(smoke, x, y + 0.03, z, dirX * 1.5 + (Math.random() - 0.5) * 0.5, 0.6, dirZ * 1.5 + (Math.random() - 0.5) * 0.5, 0.28, 0.22);
+    }
   }
 
-  /** Estallido de confeti de colores con un "¡paf!". */
-  confetti(x: number, y: number, z: number, n = 20): void {
-    for (let i = 0; i < n; i++) {
-      const p = this.take('confetti');
+  /** Fogonazo delantero + chorro de humo trasero (backblast) al disparar la bazuca. */
+  rocketBackblast(x: number, y: number, z: number, dirX: number, dirZ: number): void {
+    this.muzzleFlash(x, y, z, dirX, dirZ);
+    const bx = x - dirX * 1.1;
+    const bz = z - dirZ * 1.1;
+    for (let i = 0; i < 6; i++) {
+      const p = this.take('puff');
+      if (!p) break;
+      const spread = (Math.random() - 0.5) * 0.9;
+      p.material.map = this.cloudTex;
+      p.material.color.set(i < 2 ? '#ffae52' : '#cfc9c4');
+      p.material.depthTest = true;
+      this.launch(
+        p,
+        bx,
+        y + (Math.random() - 0.5) * 0.12,
+        bz,
+        -dirX * (2.2 + Math.random() * 1.6) + spread,
+        0.5 + Math.random() * 0.7,
+        -dirZ * (2.2 + Math.random() * 1.6) + spread,
+        0.45 + Math.random() * 0.2,
+        0.38 + Math.random() * 0.22,
+      );
+    }
+  }
+
+  /** Explosión estilizada del cohete de la bazuca: bola de fuego, humo, chispas y "¡bum!". */
+  explosion(x: number, y: number, z: number): void {
+    const core = this.take('flash');
+    if (core) {
+      core.material.map = this.flashTex;
+      core.material.color.set('#fff3a8');
+      core.material.depthTest = true;
+      this.launch(core, x, y + 0.15, z, 0, 0.3, 0, 0.24, 1.9);
+      core.material.rotation = Math.random() * Math.PI * 2;
+    }
+    const fireColors = ['#ff6b2b', '#ff9d3b', '#ffd166', '#5e5854', '#8a827d'];
+    for (let i = 0; i < 14; i++) {
+      const p = this.take('puff');
+      if (!p) break;
+      const a = (i / 14) * Math.PI * 2 + Math.random() * 0.3;
+      const spd = 1.6 + Math.random() * 3.4;
+      p.material.map = this.cloudTex;
+      p.material.color.set(fireColors[i % fireColors.length]!);
+      p.material.depthTest = true;
+      this.launch(
+        p,
+        x + Math.cos(a) * 0.2,
+        y + 0.1 + Math.random() * 0.3,
+        z + Math.sin(a) * 0.2,
+        Math.cos(a) * spd,
+        1.2 + Math.random() * 2.4,
+        Math.sin(a) * spd,
+        0.55 + Math.random() * 0.35,
+        0.75 + Math.random() * 0.55,
+      );
+    }
+    this.spark(x, y + 0.2, z);
+    this.word('boom', x, y + 1.5, z);
+  }
+
+  /** Onda acústica expansiva al disparar un arma ruidosa (muestra el alcance del cebo sonoro). */
+  soundWave(x: number, groundY: number, z: number, radius: number): void {
+    const r = this.rings.find((o) => !o.mesh.visible) ?? this.rings[0];
+    if (!r) return;
+    r.age = 0;
+    r.life = 0.48;
+    r.maxRadius = Math.min(radius, 18);
+    r.mesh.position.set(x, groundY + 0.06, z);
+    r.mesh.scale.setScalar(0.5);
+    r.material.opacity = 0.42;
+    r.mesh.visible = true;
+  }
+
+  /** Chispas al impactar una bala contra un muro o un auto. */
+  spark(x: number, y: number, z: number): void {
+    for (let i = 0; i < 5; i++) {
+      const p = this.take('spark');
       if (!p) return;
       const a = Math.random() * Math.PI * 2;
-      const r = 1.5 + Math.random() * 2.5;
-      p.material.map = this.paperTex;
-      p.material.color.set(CONFETTI_COLORS[i % CONFETTI_COLORS.length]!);
+      const spd = 1.6 + Math.random() * 2.4;
+      p.material.map = this.flashTex;
+      p.material.color.set(i % 2 ? '#ffe680' : '#ff9d42');
       p.material.depthTest = true;
-      this.launch(p, x, y, z, Math.cos(a) * r, 3 + Math.random() * 2.5, Math.sin(a) * r, 1.1, 0.22);
-      p.spin = (Math.random() - 0.5) * 16;
+      this.launch(p, x, y, z, Math.cos(a) * spd, 1.2 + Math.random() * 1.6, Math.sin(a) * spd, 0.22, 0.16);
     }
-    this.word('paf', x, y + 0.9, z);
+  }
+
+  /** Salpicadura direccional de sangre cuando una bala impacta a un NPC. */
+  bloodBurst(x: number, y: number, z: number, dirX = 0, dirZ = 0, intensity = 1): void {
+    const count = Math.round(11 * intensity);
+    const hasDir = Math.hypot(dirX, dirZ) > 0.1;
+    for (let i = 0; i < count; i++) {
+      const p = this.take('blood');
+      if (!p) return;
+      const a = Math.random() * Math.PI * 2;
+      const spread = 0.8 + Math.random() * 1.9 * intensity;
+      const push = hasDir ? 1.5 + Math.random() * 2.4 * intensity : 0;
+      p.material.map = this.bloodDropTex;
+      p.material.color.set(BLOOD_COLORS[i % BLOOD_COLORS.length]!);
+      p.material.depthTest = true;
+      this.launch(
+        p,
+        x + (Math.random() - 0.5) * 0.16,
+        y + (Math.random() - 0.5) * 0.18,
+        z + (Math.random() - 0.5) * 0.16,
+        dirX * push + Math.cos(a) * spread,
+        1.1 + Math.random() * 2.1 * intensity,
+        dirZ * push + Math.sin(a) * spread,
+        0.48 + Math.random() * 0.25,
+        0.13 + Math.random() * 0.12 * intensity,
+      );
+      p.spin = (Math.random() - 0.5) * 10;
+    }
+  }
+
+  /** Mancha/charco de sangre persistente sobre el suelo (crece al aparecer y se desvanece lento). */
+  bloodPool(x: number, groundY: number, z: number, size = 0.65): void {
+    let pick: BloodPool | null = null;
+    for (const b of this.pools) {
+      if (!b.mesh.visible) {
+        pick = b;
+        break;
+      }
+      if (!pick || b.age / b.life > pick.age / pick.life) pick = b;
+    }
+    if (!pick) return;
+    pick.age = 0;
+    pick.life = 15;
+    pick.targetSize = size * (0.88 + Math.random() * 0.28);
+    pick.mesh.position.set(x + (Math.random() - 0.5) * 0.25, groundY + 0.025, z + (Math.random() - 0.5) * 0.25);
+    pick.mesh.rotation.y = Math.random() * Math.PI * 2;
+    pick.mesh.scale.setScalar(pick.targetSize * 0.35);
+    pick.material.color.set(BLOOD_COLORS[Math.floor(Math.random() * 2)]!);
+    pick.material.opacity = 0.9;
+    pick.mesh.visible = true;
+  }
+
+  /** Pequeño goteo de sangre que deja un NPC herido al cojear o sangrar en el suelo. */
+  bloodDrip(x: number, groundY: number, z: number): void {
+    for (let i = 0; i < 3; i++) {
+      const p = this.take('blood');
+      if (!p) break;
+      const a = Math.random() * Math.PI * 2;
+      p.material.map = this.bloodDropTex;
+      p.material.color.set(BLOOD_COLORS[i % BLOOD_COLORS.length]!);
+      p.material.depthTest = true;
+      this.launch(p, x, groundY + 0.35, z, Math.cos(a) * 0.45, 0.35 + Math.random() * 0.3, Math.sin(a) * 0.45, 0.36, 0.11);
+    }
+    this.bloodPool(x, groundY, z, 0.32);
+  }
+
+  /** Aplastamiento por vehículo a velocidad media: salpicadura, charco grande de sangre, polvo y "¡splat!". */
+  squash(x: number, groundY: number, z: number, dirX = 0, dirZ = 0): void {
+    this.bloodBurst(x, groundY + 0.25, z, dirX, dirZ, 1.4);
+    this.bloodPool(x, groundY, z, 1.3);
+    this.dust(x, groundY, z);
+    this.word('splat', x, groundY + 1.15, z);
+  }
+
+  /**
+   * Impacto de alta velocidad: destruye y despedaza al NPC en decenas de pedacitos 3D que salen
+   * volando con el impulso del vehículo, rebotan en la calle y dejan salpicaduras de sangre.
+   */
+  shatter(x: number, groundY: number, z: number, dirX = 0, dirZ = 0, furColor = '#f2a699'): void {
+    const palette = [furColor, furColor, '#c41e24', '#9e1218', '#7f0e14', '#dc2626', '#f4e1d2'];
+    const count = 88;
+    const hasDir = Math.hypot(dirX, dirZ) > 0.1;
+    for (let i = 0; i < count; i++) {
+      const g = this.takeGib();
+      if (!g) break;
+      const a = Math.random() * Math.PI * 2;
+      const radial = 1.6 + Math.random() * 5.2;
+      const forward = hasDir ? 3.0 + Math.random() * 6.5 : 0;
+      g.active = true;
+      g.age = 0;
+      g.life = 4.5 + Math.random() * 3.0;
+      g.x = x + (Math.random() - 0.5) * 0.42;
+      g.y = groundY + 0.15 + Math.random() * 0.72;
+      g.z = z + (Math.random() - 0.5) * 0.42;
+      g.groundY = groundY;
+      g.vx = dirX * forward + Math.cos(a) * radial;
+      g.vy = 2.6 + Math.random() * 6.2;
+      g.vz = dirZ * forward + Math.sin(a) * radial;
+      g.rx = Math.random() * Math.PI * 2;
+      g.ry = Math.random() * Math.PI * 2;
+      g.rz = Math.random() * Math.PI * 2;
+      g.vrx = (Math.random() - 0.5) * 18;
+      g.vry = (Math.random() - 0.5) * 18;
+      g.vrz = (Math.random() - 0.5) * 18;
+      const base = 0.38 + Math.random() * 0.95;
+      g.sx = base * (0.7 + Math.random() * 0.65);
+      g.sy = base * (0.6 + Math.random() * 0.65);
+      g.sz = base * (0.7 + Math.random() * 0.65);
+      g.color.set(palette[i % palette.length]!);
+    }
+    this.bloodBurst(x, groundY + 0.5, z, dirX, dirZ, 2.3);
+    for (let i = 0; i < 4; i++) {
+      const dist = i * 0.65;
+      this.bloodPool(x + dirX * dist, groundY, z + dirZ * dist, 1.15 - i * 0.15);
+    }
+    this.word('crac', x, groundY + 1.5, z);
   }
 
   /** Nubecitas grises de enojo que suben (conductor asustado). */
@@ -177,19 +499,29 @@ export class CozyEffects {
       let scale = p.size;
       switch (p.kind) {
         case 'word':
-          // Pop: crece rápido, se asienta y sube frenando.
           scale *= t < 0.15 ? 0.5 + (t / 0.15) * 0.65 : 1.15 - Math.min(0.15, (t - 0.15) * 0.6);
           p.vy *= Math.exp(-3 * dt);
           p.material.opacity = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
           s.scale.set(scale, scale * 0.5, 1);
           continue;
-        case 'confetti':
-          // Cae despacito, frenado por el aire, girando.
-          p.vx *= Math.exp(-2.5 * dt);
-          p.vz *= Math.exp(-2.5 * dt);
-          p.vy = Math.max(-1.2, p.vy - 9 * dt);
+        case 'blood':
+          p.vx *= Math.exp(-2.2 * dt);
+          p.vz *= Math.exp(-2.2 * dt);
+          p.vy -= 12 * dt;
           p.material.rotation += p.spin * dt;
-          p.material.opacity = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+          scale *= 1 - t * 0.35;
+          p.material.opacity = t < 0.65 ? 0.95 : (1 - (t - 0.65) / 0.35) * 0.95;
+          break;
+        case 'flash':
+          scale *= 1.15 - t * 0.5;
+          p.material.opacity = 1 - t;
+          break;
+        case 'spark':
+          p.vx *= Math.exp(-3 * dt);
+          p.vz *= Math.exp(-3 * dt);
+          p.vy -= 10 * dt;
+          scale *= 1 - t * 0.5;
+          p.material.opacity = 1 - t;
           break;
         case 'star':
           p.vy -= 9 * dt;
@@ -207,10 +539,93 @@ export class CozyEffects {
       }
       s.scale.set(scale, scale, 1);
     }
+
+    for (const b of this.pools) {
+      if (!b.mesh.visible) continue;
+      b.age += dt;
+      const t = b.age / b.life;
+      if (t >= 1) {
+        b.mesh.visible = false;
+        continue;
+      }
+      const grow = Math.min(1, b.age / 0.35);
+      b.mesh.scale.setScalar(b.targetSize * (0.35 + 0.65 * grow));
+      b.material.opacity = t < 0.7 ? 0.88 : (1 - (t - 0.7) / 0.3) * 0.88;
+    }
+
+    for (const r of this.rings) {
+      if (!r.mesh.visible) continue;
+      r.age += dt;
+      const t = r.age / r.life;
+      if (t >= 1) {
+        r.mesh.visible = false;
+        continue;
+      }
+      const ease = 1 - (1 - t) * (1 - t);
+      r.mesh.scale.setScalar(0.5 + (r.maxRadius - 0.5) * ease);
+      r.material.opacity = (1 - t) * 0.4;
+    }
+
+    let gibCount = 0;
+    for (const g of this.gibs) {
+      if (!g.active) continue;
+      g.age += dt;
+      const t = g.age / g.life;
+      if (t >= 1) {
+        g.active = false;
+        continue;
+      }
+      g.vy -= 20 * dt;
+      g.x += g.vx * dt;
+      g.y += g.vy * dt;
+      g.z += g.vz * dt;
+      const floor = g.groundY + 0.04 * g.sy;
+      if (g.y <= floor) {
+        g.y = floor;
+        if (Math.abs(g.vy) > 1.0) {
+          g.vy = -g.vy * 0.32;
+          g.vx *= 0.62;
+          g.vz *= 0.62;
+          g.vrx *= 0.6;
+          g.vry *= 0.6;
+          g.vrz *= 0.6;
+        } else {
+          g.vy = 0;
+          const drag = Math.exp(-8 * dt);
+          g.vx *= drag;
+          g.vz *= drag;
+          g.vrx *= drag;
+          g.vry *= drag;
+          g.vrz *= drag;
+        }
+      }
+      g.rx += g.vrx * dt;
+      g.ry += g.vry * dt;
+      g.rz += g.vrz * dt;
+      const shrink = t < 0.8 ? 1 : Math.max(0.01, (1 - t) / 0.2);
+      this.tmpPos.set(g.x, g.y, g.z);
+      this.tmpQuat.setFromEuler(this.tmpEuler.set(g.rx, g.ry, g.rz));
+      this.tmpScale.set(g.sx * shrink, g.sy * shrink, g.sz * shrink);
+      this.tmpMat.compose(this.tmpPos, this.tmpQuat, this.tmpScale);
+      this.gibMesh.setMatrixAt(gibCount, this.tmpMat);
+      this.gibMesh.setColorAt(gibCount, g.color);
+      gibCount++;
+    }
+    this.gibMesh.count = gibCount;
+    this.gibMesh.instanceMatrix.needsUpdate = true;
+    if (this.gibMesh.instanceColor) this.gibMesh.instanceColor.needsUpdate = true;
+  }
+
+  private takeGib(): GibPiece | null {
+    let pick: GibPiece | null = null;
+    for (const g of this.gibs) {
+      if (!g.active) return g;
+      if (!pick || g.age / g.life > pick.age / pick.life) pick = g;
+    }
+    return pick;
   }
 
   private take(kind: Kind): Particle | null {
-    // Un pool lleno recicla el efecto más viejo: siempre se ve el golpe más reciente.
     let pick: Particle | null = null;
     for (const p of this.pool) {
       if (!p.sprite.visible) {
@@ -301,25 +716,48 @@ function drawCloud(ctx: CanvasRenderingContext2D): void {
   ctx.fill();
 }
 
-/** Papelito de confeti (se tiñe con el color del material). */
-function drawPaper(ctx: CanvasRenderingContext2D): void {
+/** Gota de sangre estilizada (blanca para teñirse en varios tonos carmesí). */
+function drawBloodDrop(ctx: CanvasRenderingContext2D): void {
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.roundRect(6, 10, 20, 12, 3);
+  ctx.arc(32, 35, 19, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(18, 28);
+  ctx.quadraticCurveTo(32, 4, 46, 28);
   ctx.fill();
 }
 
-/** Gotita de burbuja: aro celeste con brillo. */
-function drawBubble(ctx: CanvasRenderingContext2D): void {
-  ctx.lineWidth = 5;
-  ctx.strokeStyle = 'rgba(169, 214, 229, 0.95)';
-  ctx.fillStyle = 'rgba(234, 247, 252, 0.45)';
+/** Charco orgánico de sangre en el suelo con gotitas satélites. */
+function drawBloodPool(ctx: CanvasRenderingContext2D): void {
+  ctx.fillStyle = '#ffffff';
+  const blobs: [number, number, number][] = [
+    [64, 64, 34],
+    [48, 54, 20],
+    [82, 58, 22],
+    [56, 82, 18],
+    [78, 78, 16],
+    [32, 72, 9],
+    [98, 48, 8],
+    [70, 30, 7],
+    [95, 86, 6],
+  ];
+  for (const [cx, cy, r] of blobs) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** Destello en estrella para fogonazo del rifle y chispas. */
+function drawMuzzleFlash(ctx: CanvasRenderingContext2D): void {
+  ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.arc(32, 32, 24, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-  ctx.beginPath();
-  ctx.arc(24, 23, 6, 0, Math.PI * 2);
+  for (let i = 0; i < 12; i++) {
+    const r = i % 2 ? 9 : 29;
+    const a = (i * Math.PI) / 6;
+    ctx.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r);
+  }
+  ctx.closePath();
   ctx.fill();
 }

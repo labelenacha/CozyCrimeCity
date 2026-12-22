@@ -14,7 +14,7 @@ const FOOT_BUTTONS: readonly ButtonDef[] = [
   { action: 'run', label: 'Correr', className: 'btn-run' },
   { action: 'interact', label: 'Acción', className: 'btn-action' },
   { action: 'attack', label: '¡Poc!', className: 'btn-attack' },
-  { action: 'shoot', label: '¡Fiu!', className: 'btn-shoot' },
+  { action: 'shoot', label: 'Disparar', className: 'btn-shoot' },
   { action: 'switchWeapon', label: 'Cambiar', className: 'btn-switch' },
 ];
 

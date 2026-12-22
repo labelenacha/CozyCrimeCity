@@ -52,7 +52,7 @@ export interface TrafficCar {
   junctionWait: number;
   /** Segundos seguidos sin avanzar (para que la ciudad recicle autos atascados). */
   stuck: number;
-  /** Tiempo restante frenado del susto (s), p. ej. tras un estallido de confeti. */
+  /** Tiempo restante frenado del susto (s), p. ej. tras un disparo cercano. */
   startled: number;
   /** Objetivo de persecución (patrulla, H7): en cada cruce elige la salida que más lo acerca. */
   chase: { x: number; z: number } | null;

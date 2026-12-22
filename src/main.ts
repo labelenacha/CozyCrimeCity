@@ -1,7 +1,10 @@
 import * as THREE from 'three';
+import { HotlineAudio } from './core/audio';
 import { GameLoop } from './core/game-loop';
 import { Input } from './core/input';
 import { wrapAngle } from './core/math';
+import { EXECUTION, type ScoreRank } from './data/hotline';
+import { MASKS, nextMask, type MaskId } from './data/masks';
 import { BARRIO_1 } from './data/maps/barrio-1';
 import { PLAYER_ATTACK, RETALIATE } from './data/combat';
 import { POPULATION } from './data/npcs';
@@ -19,18 +22,23 @@ import { EjectedDriverVisual } from './render/ejected-driver';
 import { ModelLibrary } from './render/model-library';
 import { PedestrianRenderer } from './render/pedestrian-renderer';
 import { ProjectileRenderer } from './render/projectile-renderer';
+import { ThrownWeaponRenderer } from './render/thrown-renderer';
 import { buildNavDebug } from './render/nav-debug';
 import { createRenderer, createStage } from './render/stage';
 import { VehicleModel, VehicleModelLibrary } from './render/vehicle-model';
-import { createWeaponModel } from './render/weapon-models';
+import { loadWeaponModels } from './render/weapon-models';
 import { stepAttack, stunPlayer } from './systems/combat';
 import { buildDriveInput, createEjectedDriver, findNearestVehicle, stepEjectedDriver } from './systems/driving';
 import type { Incident } from './systems/incidents';
+import { addFlash, addHitstop, addShake, computeLookAhead, createJuiceState, resetJuice, stepJuice } from './systems/juice';
 import { createPickups, stepPickups } from './systems/pickups';
+import { createRunState, performInstantRestart, stepRunState, toggleHotlineMode, triggerPlayerDeath } from './systems/run-state';
+import { computeRank, createScoreState, registerScoreAction, resetScoreState, stepScore } from './systems/score';
 import { createArsenal, fineArsenal, giveWeapon, stepArsenal } from './systems/weapons';
 import { searching } from './systems/wanted';
 import { POLICE } from './data/wanted';
 import { buildStationSign } from './render/station-sign';
+import { HotlineHud } from './ui/hotline-hud';
 import { WantedHud } from './ui/wanted-hud';
 import { DebugPanel } from './ui/debug-panel';
 import { TouchControls } from './ui/touch-controls';
@@ -85,6 +93,9 @@ declare global {
         z: number;
         anim: string;
         reaction: string;
+        hp: number;
+        maxHp: number;
+        wounded: boolean;
       }>;
       traffic(): Array<{
         id: string;
@@ -128,6 +139,24 @@ declare global {
       caught(): number;
       /** Vereda frente a la comisaría. */
       station(): { x: number; y: number; z: number; yaw: number };
+      /** Sistemas estilo Hotline Miami: combo, rango, máscaras, modo letal, lanzamientos y look-ahead. */
+      hotline(): {
+        score: number;
+        combo: number;
+        maxCombo: number;
+        rank: ScoreRank;
+        mask: MaskId;
+        hotlineMode: boolean;
+        phase: 'playing' | 'dead';
+        restarts: number;
+        thrownCount: number;
+        disarmed: boolean;
+        muted: boolean;
+        lookOffset: { x: number; z: number };
+      };
+      setMask(mask: MaskId): void;
+      toggleHotlineMode(): boolean;
+      instantRestart(): void;
     };
   }
 }
@@ -170,10 +199,11 @@ async function boot(): Promise<void> {
   const input = new Input(window, renderer.domElement);
   const stage = createStage();
   const rig = new IsoCameraRig();
-  const [cat, city, vehicleLib] = await Promise.all([
+  const [cat, city, vehicleLib, weaponModels] = await Promise.all([
     CatModel.load(import.meta.env.BASE_URL + PLAYER_MODEL_URL, PLAYER_MODEL_HEIGHT),
     CityRenderer.build(layout, new ModelLibrary(import.meta.env.BASE_URL)),
     VehicleModelLibrary.loadAll(import.meta.env.BASE_URL),
+    loadWeaponModels(import.meta.env.BASE_URL),
   ]);
   const nav = buildNavGraph(grid);
   const navDebug = buildNavDebug(nav);
@@ -202,7 +232,7 @@ async function boot(): Promise<void> {
 
   // Ciudad viva (H4): tráfico, peatones, spawner y bus de incidentes.
   const life = new CityLife(layout, nav, mulberry32(grid.seed * 7919 + 17), vehicles, createVehicle);
-  const pedRenderer = new PedestrianRenderer(POPULATION.pedestrians + 24);
+  const pedRenderer = new PedestrianRenderer(POPULATION.pedestrians + 24, import.meta.env.BASE_URL);
   stage.scene.add(pedRenderer.root);
   let activeVehicle: Vehicle | null = null;
   let punches = 0;
@@ -221,12 +251,76 @@ async function boot(): Promise<void> {
     return hit ? hit.timeOfImpact / len : null;
   };
   const weaponRenderer = new ProjectileRenderer(life.projectiles.items.length);
-  stage.scene.add(weaponRenderer.root);
-  const weaponModels = { bubble: createWeaponModel('bubble'), confetti: createWeaponModel('confetti') };
+  const thrownRenderer = new ThrownWeaponRenderer(weaponModels);
+  stage.scene.add(weaponRenderer.root, thrownRenderer.root);
   const weaponHud = new WeaponHud();
   // Búsqueda y policía (H7): donitas, cartel de atrapado y letrero de la comisaría.
   const wantedHud = new WantedHud();
   stage.scene.add(buildStationSign(layout.station));
+
+  // Sistemas estilo Hotline Miami: Game Juice, Combo/Rango, Máscaras, Modo Letal, Audio Synthwave.
+  const juice = createJuiceState();
+  const score = createScoreState();
+  const run = createRunState();
+  const audio = new HotlineAudio();
+  let currentMask: MaskId = 'richard';
+  let disarmed = false;
+  let executeCooldown = 0;
+  let lastJuiceOut = stepJuice(juice, 0);
+
+  const unlockAudio = () => audio.unlock();
+  window.addEventListener('pointerdown', unlockAudio, { once: true, passive: true });
+  window.addEventListener('keydown', unlockAudio, { once: true, passive: true });
+
+  const applyMask = (mask: MaskId): void => {
+    currentMask = mask;
+    life.throwSplashRadius = MASKS[mask].throwSplashRadius;
+    audio.playMaskSwitch();
+  };
+  applyMask(currentMask);
+
+  const isExposed = (x: number, z: number, victim?: string): boolean =>
+    life.wanted.level > 0 || life.witnessed(x, z, victim);
+
+  const instantRestart = (): void => {
+    if (activeVehicle) {
+      activeVehicle.occupiedBy = 'none';
+      activeVehicle = null;
+      player.setDriving(false);
+      rig.setTargetViewHeight(FOOT_VIEW_HEIGHT);
+      touch.setMode('foot');
+    }
+    caughtTimer = 0;
+    disarmed = false;
+    executeCooldown = 0;
+    const fresh = createArsenal();
+    arsenal.owned = fresh.owned;
+    arsenal.current = fresh.current;
+    arsenal.ammo = fresh.ammo;
+    arsenal.cooldown = 0;
+    arsenal.reloading = 0;
+    player.stun.timer = 0;
+    player.teleport(layout.spawn);
+    life.resetForRestart();
+    performInstantRestart(run, score);
+    resetScoreState(score);
+    resetJuice(juice);
+    rig.snapTo(focus.set(layout.spawn.x, layout.spawn.y + PLAYER_CENTER_HEIGHT, layout.spawn.z));
+    audio.playRestart();
+  };
+
+  const hotlineHud = new HotlineHud({
+    onCycleMask: () => applyMask(nextMask(currentMask)),
+    onToggleHotlineMode: () => {
+      toggleHotlineMode(run);
+      audio.playMaskSwitch();
+    },
+    onToggleMute: () => {
+      audio.unlock();
+      audio.toggleMute();
+    },
+    onInstantRestart: instantRestart,
+  });
   /** Segundos que le quedan al gatito atrapado antes de ir a la comisaría (0 = libre). */
   let caughtTimer = 0;
   /** Altura del suelo bajo cada cajita (fija: se calcula una vez). */
@@ -250,43 +344,153 @@ async function boot(): Promise<void> {
   const pedHeight = (id: string | undefined): number => life.peds.peds.find((p) => p.id === id)?.y ?? player.current.y;
   life.incidents.on('npc_hit', (inc) => {
     const y = pedHeight(inc.target);
-    effects.word(inc.detail === 'bonk' ? 'bonk' : 'poc', inc.x, y + 1.25, inc.z);
-    effects.stars(inc.x, y + 0.8, inc.z, inc.detail === 'bonk' ? 7 : 4);
+    const heavy = inc.detail === 'bonk';
+    effects.word(heavy ? 'bonk' : 'poc', inc.x, y + 1.25, inc.z);
+    effects.stars(inc.x, y + 0.8, inc.z, heavy ? 7 : 4);
+    addShake(juice, heavy ? 0.34 : 0.18);
+    addHitstop(juice, heavy ? 0.038 : 0.018);
+    addFlash(juice, heavy ? 0.3 : 0.16, 'hit');
+    audio.playMelee(heavy);
   });
   life.incidents.on('npc_run_over', (inc) => {
-    const y = pedHeight(inc.target);
-    effects.word('bump', inc.x, y + 1.4, inc.z);
-    effects.stars(inc.x, y + 0.6, inc.z, 6);
+    const ped = life.peds.peds.find((p) => p.id === inc.target);
+    const y = ped?.y ?? player.current.y;
+    const dx = inc.dirX ?? 0;
+    const dz = inc.dirZ ?? 0;
+    if (inc.detail === 'shattered') {
+      effects.shatter(inc.x, y, inc.z, dx, dz, ped?.color ?? '#f2a699');
+    } else if (inc.detail === 'squashed') {
+      effects.squash(inc.x, y, inc.z, dx, dz);
+    } else {
+      effects.word('bump', inc.x, y + 1.4, inc.z);
+      effects.stars(inc.x, y + 0.9, inc.z, 5);
+      effects.bloodBurst(inc.x, y + 0.5, inc.z, dx, dz, 0.55);
+    }
+    addShake(juice, inc.detail === 'shattered' ? 0.55 : 0.38);
+    addHitstop(juice, inc.detail === 'shattered' ? 0.045 : 0.025);
+    const res = registerScoreAction(score, { method: 'vehicle', exposed: isExposed(inc.x, inc.z, inc.target), mask: currentMask });
+    audio.playCombo(res.combo);
   });
-  life.incidents.on('npc_knocked', (inc) => effects.dust(inc.x, pedHeight(inc.target), inc.z));
+  life.incidents.on('npc_knocked', (inc) => {
+    effects.dust(inc.x, pedHeight(inc.target), inc.z);
+    if (inc.actor === 'player') {
+      effects.word('ko', inc.x, pedHeight(inc.target) + 1.35, inc.z);
+      addHitstop(juice, 0.04);
+      addShake(juice, 0.36);
+      const fromThrow = life.throwables.items.some((t) => Math.hypot(t.x - inc.x, t.z - inc.z) < 2.5);
+      const res = registerScoreAction(score, {
+        method: fromThrow ? 'throw' : 'melee',
+        exposed: isExposed(inc.x, inc.z, inc.target),
+        mask: currentMask,
+      });
+      audio.playCombo(res.combo);
+    }
+  });
+  life.incidents.on('npc_executed', (inc) => {
+    const y = pedHeight(inc.target);
+    effects.word('exec', inc.x, y + 1.45, inc.z);
+    effects.bloodBurst(inc.x, y + 0.45, inc.z, inc.dirX ?? 0, inc.dirZ ?? 0, 2.2);
+    effects.bloodPool(inc.x, y, inc.z, 1.35);
+    addHitstop(juice, EXECUTION.hitstop);
+    addShake(juice, EXECUTION.shake, (inc.dirX ?? 0) * 0.2, (inc.dirZ ?? 0) * 0.2);
+    addFlash(juice, 0.65, 'kill');
+    const res = registerScoreAction(score, { method: 'execution', exposed: isExposed(inc.x, inc.z, inc.target), mask: currentMask });
+    audio.playExecution();
+    audio.playCombo(res.combo);
+  });
+  life.incidents.on('sound_alert', (inc) => {
+    const radius = Number(inc.detail ?? 16);
+    effects.soundWave(inc.x, player.current.y, inc.z, radius);
+  });
   life.incidents.on('npc_poofed', (inc) => effects.puff(inc.x, pedHeight(inc.target), inc.z));
   let stunStars = 0;
-  // Un peatón valiente devuelve el empujón: el gatito queda mareado (la vida llega en H8).
+  // Un peatón valiente devuelve el empujón: en Modo Hotline (1-Hit) es muerte instantánea.
   life.incidents.on('player_hit', (inc) => {
-    if (activeVehicle) return;
+    if (activeVehicle || run.phase === 'dead') return;
+    if (run.hotlineMode) {
+      triggerPlayerDeath(run, 'DERROTADO POR UN PEATÓN VALIENTE', score);
+      addShake(juice, 0.8);
+      addFlash(juice, 1, 'death');
+      audio.playDeath();
+      return;
+    }
     stunPlayer(player.stun, inc.dirX ?? 0, inc.dirZ ?? 0, RETALIATE.push, RETALIATE.stunTime);
     effects.word('ay', player.current.x, player.current.y + 1.4, player.current.z);
     effects.stars(player.current.x, player.current.y + 0.9, player.current.z, 5);
+    addShake(juice, 0.35);
+    addFlash(juice, 0.45, 'death');
   });
-  // Armas (H6): burbujas que revientan, confeti, autos asustados y cajitas.
-  life.incidents.on('bubble_popped', (inc) => effects.bubblePop(inc.x, pedHeight(inc.target) + 0.6, inc.z));
+  // Armas reales (H6): fogonazo, explosiones, sangre al impactar, charcos de sangre, goteo y vehículos asustados.
+  life.incidents.on('shot_fired', (inc) => {
+    const dx = inc.dirX ?? Math.sin(player.loco.facing);
+    const dz = inc.dirZ ?? Math.cos(player.loco.facing);
+    const isBazooka = inc.detail === 'bazooka';
+    if (isBazooka) {
+      effects.rocketBackblast(inc.x + dx * 0.65, player.current.y + 0.68, inc.z + dz * 0.65, dx, dz);
+      addShake(juice, 0.62, -dx * 0.28, -dz * 0.28);
+    } else {
+      effects.muzzleFlash(inc.x + dx * 0.58, player.current.y + 0.62, inc.z + dz * 0.58, dx, dz);
+      addShake(juice, 0.16, -dx * 0.08, -dz * 0.08);
+    }
+    audio.playShot(isBazooka ? 'bazooka' : 'ak47');
+  });
+  life.incidents.on('npc_shot', (inc) => {
+    const y = pedHeight(inc.target);
+    effects.bloodBurst(inc.x, y + 0.55, inc.z, inc.dirX ?? 0, inc.dirZ ?? 0, 1.0);
+    effects.bloodPool(inc.x, y, inc.z, 0.55);
+    addShake(juice, 0.14);
+  });
+  life.incidents.on('npc_downed', (inc) => {
+    const y = pedHeight(inc.target);
+    effects.bloodBurst(inc.x, y + 0.45, inc.z, inc.dirX ?? 0, inc.dirZ ?? 0, 1.8);
+    effects.bloodPool(inc.x, y, inc.z, 1.05);
+    addHitstop(juice, 0.032);
+    addShake(juice, 0.36);
+    addFlash(juice, 0.38, 'kill');
+    const res = registerScoreAction(score, { method: 'gun', exposed: isExposed(inc.x, inc.z, inc.target), mask: currentMask });
+    audio.playCombo(res.combo);
+  });
+  life.incidents.on('npc_bleed', (inc) => {
+    const y = pedHeight(inc.target);
+    effects.bloodDrip(inc.x, y, inc.z);
+  });
   life.incidents.on('vehicle_shot', (inc) => {
     const v = vehicles.find((o) => o.id === inc.target);
-    if (v && inc.detail === 'confetti' && life.isTraffic(v)) effects.anger(v.currentPos.x, v.currentPos.y + 1.3, v.currentPos.z);
+    if (v && life.isTraffic(v)) effects.anger(v.currentPos.x, v.currentPos.y + 1.3, v.currentPos.z);
   });
   life.incidents.on('pickup_taken', (inc) => {
     effects.stars(inc.x, player.current.y + 0.7, inc.z, 6);
   });
   const ejectedDrivers: EjectedDriverVisual[] = [];
+  /** Baja al jugador del vehículo actual dejándolo al costado (manual o sacado por la policía). */
+  const exitActiveVehicle = (): void => {
+    if (!activeVehicle) return;
+    const exit = pickExitPoint(activeVehicle);
+    activeVehicle.occupiedBy = 'none';
+    activeVehicle = null;
+    player.setDriving(false);
+    player.teleport(exit);
+    rig.setTargetViewHeight(FOOT_VIEW_HEIGHT);
+    touch.setMode('foot');
+  };
   // Policía (H7): "¡alto!" al bajar de la patrulla y al atrapar.
   life.incidents.on('police_deployed', (inc) => effects.word('alto', inc.x, 1.5, inc.z));
   life.incidents.on('player_caught', () => {
+    if (run.phase === 'dead') return;
+    if (activeVehicle) exitActiveVehicle();
+    if (run.hotlineMode) {
+      triggerPlayerDeath(run, 'ATRAPADO POR LA POLICÍA', score);
+      addShake(juice, 0.85);
+      addFlash(juice, 1, 'death');
+      audio.playDeath();
+      return;
+    }
     if (caughtTimer > 0) return;
     caughtTimer = POLICE.caughtFreeze;
     const c = player.current;
     effects.word('alto', c.x, c.y + 1.5, c.z);
     effects.stars(c.x, c.y + 0.9, c.z, 5);
-    if (!activeVehicle) stunPlayer(player.stun, 0, 0, 0, POLICE.caughtFreeze);
+    stunPlayer(player.stun, 0, 0, 0, POLICE.caughtFreeze);
   });
   /** Tras el "¡alto!": *puff*, a la comisaría, sin policías y con la multa. */
   const finishCaught = (): void => {
@@ -389,27 +593,113 @@ async function boot(): Promise<void> {
   let steps = 0;
   const loop = new GameLoop({
     update(dt) {
+      // Controles globales estilo Hotline Miami (siempre activos, incluso en muerte instantánea).
+      if (input.consumePressed('mask')) applyMask(nextMask(currentMask));
+      if (input.consumePressed('hotlineMode')) {
+        toggleHotlineMode(run);
+        audio.playMaskSwitch();
+      }
+      if (input.consumePressed('muteAudio')) {
+        audio.unlock();
+        audio.toggleMute();
+      }
+      const restartPressed = input.consumePressed('restart');
+      if (run.phase === 'dead') {
+        if (restartPressed || input.consumePressed('reload')) {
+          instantRestart();
+        }
+        lastJuiceOut = stepJuice(juice, dt);
+        audio.setMusicState(0, true);
+        return;
+      }
+      if (restartPressed) {
+        instantRestart();
+        return;
+      }
+
+      lastJuiceOut = stepJuice(juice, dt);
+      if (lastJuiceOut.frozen) {
+        // Hitstop: congela la simulación unos milisegundos para enfatizar el impacto.
+        return;
+      }
+
+      const banked = stepScore(score, dt);
+      if (banked.bankedCombo >= 2) addFlash(juice, 0.28, 'combo');
+      stepRunState(run, dt);
+      audio.setMusicState(score.combo, false);
+      executeCooldown = Math.max(0, executeCooldown - dt);
+
       world.timestep = dt;
       // Atrapado (H7): quieto hasta el *puff* que lo lleva a la comisaría.
       const frozen = caughtTimer > 0;
       const interactPressed = input.consumePressed('interact') && !frozen;
+      const executePressed = input.consumePressed('execute') && !activeVehicle && !player.isStunned && !frozen;
+      const throwPressed = input.consumePressed('throwWeapon') && !activeVehicle && !player.isStunned && !frozen;
       // Manejando no se pega: el toque se consume igual para que no quede guardado.
       const attackPressed = input.consumePressed('attack') && !activeVehicle && !player.isStunned && !frozen;
-      const combo = stepAttack(player.attack, attackPressed, dt);
-      if (combo) {
-        punches++;
-        life.punch({ x: player.current.x, z: player.current.z, facing: player.loco.facing }, combo);
+
+      // Ejecución en el suelo (X o J cerca de un NPC derribado/mareado).
+      let didExecute = false;
+      if ((executePressed || attackPressed) && executeCooldown <= 0) {
+        const execId = life.executeNear({ x: player.current.x, z: player.current.z }, EXECUTION.reach);
+        if (execId) {
+          didExecute = true;
+          executeCooldown = EXECUTION.cooldown;
+          punches++;
+        }
       }
 
-      // Armas (H6): manejando o mareado no se dispara (el toque se consume igual).
-      const canShoot = !activeVehicle && !player.isStunned && !frozen;
+      const combo = stepAttack(player.attack, attackPressed && !didExecute, dt);
+      if (combo) {
+        punches++;
+        const m = MASKS[currentMask];
+        life.punch(
+          { x: player.current.x, z: player.current.z, facing: player.loco.facing },
+          combo,
+          { reachMult: m.meleeReachMult, lethal: m.lethalMelee },
+        );
+      }
+
+      // Lanzamiento de arma (G / clic derecho): derriba a distancia y deja el arma en el suelo.
+      if (throwPressed && !disarmed) {
+        const c = player.current;
+        const aim = forcedAim ?? pointerOnGround(c.y);
+        const wId = arsenal.current;
+        const ammoSnap = { ...arsenal.ammo[wId] };
+        const dir = life.throwWeapon({ x: c.x, y: c.y, z: c.z, facing: player.loco.facing }, wId, aim, ammoSnap);
+        player.face(Math.atan2(dir.dirX, dir.dirZ));
+        audio.playThrow();
+        if (arsenal.owned.length > 1) {
+          arsenal.owned = arsenal.owned.filter((id) => id !== wId);
+          arsenal.current = arsenal.owned[0]!;
+          arsenal.reloading = 0;
+        } else {
+          disarmed = true;
+        }
+      }
+
+      // Recoger arma lanzada del suelo al pasar por encima.
+      if (!activeVehicle) {
+        const picked = life.throwables.tryPickup(player.current);
+        if (picked) {
+          if (!arsenal.owned.includes(picked.weapon)) giveWeapon(arsenal, picked.weapon);
+          arsenal.current = picked.weapon;
+          arsenal.ammo[picked.weapon] = { mag: picked.mag, reserve: picked.reserve };
+          arsenal.reloading = 0;
+          disarmed = false;
+          effects.stars(picked.x, player.current.y + 0.6, picked.z, 4);
+        }
+      }
+
+      // Armas (H6): manejando, mareado o desarmado no se dispara (el toque se consume igual).
+      const canShoot = !activeVehicle && !player.isStunned && !frozen && !disarmed;
       const shootPressed = input.consumePressed('shoot');
       const shot = stepArsenal(
         arsenal,
         {
           shoot: canShoot && (shootPressed || input.isHeld('shoot')),
-          reload: input.consumePressed('reload'),
-          switchWeapon: input.consumePressed('switchWeapon'),
+          reload: !disarmed && input.consumePressed('reload'),
+          switchWeapon: !disarmed && input.consumePressed('switchWeapon'),
         },
         dt,
       );
@@ -422,6 +712,7 @@ async function boot(): Promise<void> {
         effects.word('click', player.current.x, player.current.y + 1.3, player.current.z);
       }
       for (const box of stepPickups(pickups, activeVehicle ? null : player.current, arsenal, dt)) {
+        disarmed = false;
         life.incidents.emit({ type: 'pickup_taken', x: box.x, z: box.z, time: life.now, actor: 'player', target: box.id, detail: box.weapon });
       }
 
@@ -439,16 +730,15 @@ async function boot(): Promise<void> {
         ejectedDrivers.map((d) => ({ x: d.state.x, z: d.state.z })),
       );
 
-      // Impactos de los proyectiles de este paso (a la altura del disparo).
+      // Impactos de balas en muros o autos (chispas) y explosiones de la bazuca.
       for (const hit of life.projectileHits) {
-        const y = player.current.y + 0.8;
-        if (hit.weapon === 'confetti') effects.confetti(hit.x, y, hit.z);
-        else if (hit.targets.length === 0) effects.bubblePop(hit.x, y, hit.z, hit.vehicles.length > 0);
+        if (WEAPONS[hit.weapon].burstRadius > 0) effects.explosion(hit.x, player.current.y + 0.55, hit.z);
+        else if (hit.targets.length === 0) effects.spark(hit.x, player.current.y + 0.62, hit.z);
       }
 
       if (!activeVehicle) {
         const near = nearbyVehicle();
-        if (interactPressed && near) {
+        if (interactPressed && caughtTimer === 0 && near) {
           // Si tiene conductor NPC, lo sacamos con pataleo y nubecitas de enojo.
           if (near.occupiedBy === 'npc') {
             const exit = pickExitPoint(near);
@@ -473,18 +763,12 @@ async function boot(): Promise<void> {
           rig.setTargetViewHeight(DRIVE_VIEW_HEIGHT);
           touch.setMode('driving');
         } else {
-          player.update(input, rig.yaw, dt);
+          player.update(input, rig.yaw, dt, MASKS[currentMask].speedMult);
         }
         updateVehicles(dt, null, null);
       } else {
         if (interactPressed) {
-          const exit = pickExitPoint(activeVehicle);
-          activeVehicle.occupiedBy = 'none';
-          activeVehicle = null;
-          player.setDriving(false);
-          player.teleport(exit);
-          rig.setTargetViewHeight(FOOT_VIEW_HEIGHT);
-          touch.setMode('foot');
+          exitActiveVehicle();
           updateVehicles(dt, null, null);
         } else {
           const frame = input.read();
@@ -540,7 +824,7 @@ async function boot(): Promise<void> {
       renderer.info.reset();
       for (const vm of vehicleModels) vm.sync(alpha);
       for (const d of ejectedDrivers) d.sync();
-      pedRenderer.sync(life.peds, renderPos, PED_VIEW_RADIUS);
+      pedRenderer.sync(life.peds, renderPos, PED_VIEW_RADIUS, frameSeconds);
       weaponRenderer.update(
         life.projectiles.items,
         pickups,
@@ -555,10 +839,25 @@ async function boot(): Promise<void> {
         },
         frameSeconds,
       );
+      thrownRenderer.update(life.throwables.items, frameSeconds);
       weaponHud.update(arsenal);
       wantedHud.update(life.wanted.level, searching(life.wanted));
       wantedHud.tick(frameSeconds);
-      cat.hold(activeVehicle ? null : weaponModels[arsenal.current]);
+      cat.hold(activeVehicle || disarmed ? null : weaponModels[arsenal.current]);
+
+      const canExecute =
+        !activeVehicle &&
+        run.phase === 'playing' &&
+        life.peds.findExecutable(player.current.x, player.current.z, EXECUTION.reach) !== null;
+      hotlineHud.update({
+        score,
+        mask: currentMask,
+        run,
+        muted: audio.isMuted,
+        canExecute,
+        flash: lastJuiceOut.flash,
+        flashKind: lastJuiceOut.flashKind,
+      });
 
       const { previous: a, current: b } = player;
       renderPos.set(a.x + (b.x - a.x) * alpha, a.y + (b.y - a.y) * alpha, a.z + (b.z - a.z) * alpha);
@@ -613,8 +912,22 @@ async function boot(): Promise<void> {
           ? `${activeVehicle.spec.name} · W/S: acelerar/frenar · A/D: girar · Espacio: derrape · E/F: bajar`
           : near
             ? `E / F: ${near.occupiedBy === 'npc' ? 'robar' : 'subir a'} ${near.spec.name}`
-            : 'WASD: mover · Shift: correr · Espacio: saltar · J: ¡poc! · K / clic: disparar · R: recargar · Q: cambiar arma · E/F: auto · F3: depuración';
+            : 'WASD: mover · Clic izq/K: disparar · Clic der/G: lanzar arma · J/X: golpear/ejecutar · C/Alt: explorar cámara · M: máscara · H: modo letal · V: audio';
       }
+
+      // Cámara Look-Ahead estilo Hotline Miami + Screen Shake.
+      const lookAim = !activeVehicle ? (forcedAim ?? pointerOnGround(renderPos.y)) : null;
+      if (lookAim) {
+        const offset = computeLookAhead(
+          lookAim.x - renderPos.x,
+          lookAim.z - renderPos.z,
+          input.isHeld('lookAhead'),
+        );
+        rig.setLookOffset(offset.x, offset.z);
+      } else {
+        rig.setLookOffset(0, 0);
+      }
+      rig.setShakeOffset(lastJuiceOut.shakeX, lastJuiceOut.shakeZ);
 
       rig.follow(focus, frameSeconds);
       stage.followShadow(focus);
@@ -683,6 +996,9 @@ async function boot(): Promise<void> {
         z: p.z,
         anim: life.peds.anim(p),
         reaction: p.reaction,
+        hp: p.hp,
+        maxHp: p.maxHp,
+        wounded: p.wounded,
       })),
     traffic: () =>
       [...life.traffic.cars.values()].map((c) => {
@@ -736,6 +1052,23 @@ async function boot(): Promise<void> {
     setWanted: (level) => life.setWanted(level),
     caught: () => life.caughtCount,
     station: () => ({ ...layout.station }),
+    hotline: () => ({
+      score: score.score,
+      combo: score.combo,
+      maxCombo: score.maxCombo,
+      rank: computeRank(score.score),
+      mask: currentMask,
+      hotlineMode: run.hotlineMode,
+      phase: run.phase,
+      restarts: run.restarts,
+      thrownCount: life.throwables.items.length,
+      disarmed,
+      muted: audio.isMuted,
+      lookOffset: rig.currentLookOffset,
+    }),
+    setMask: (mask) => applyMask(mask),
+    toggleHotlineMode: () => toggleHotlineMode(run),
+    instantRestart,
     placePedestrian: (x, z) => {
       const p = life.peds.peds.find((o) => o.role === 'civilian' && o.reaction === 'none' && o.activity !== 'sit');
       if (!p) return null;

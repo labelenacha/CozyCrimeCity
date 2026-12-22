@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { PICKUP, WEAPONS, type PickupSpot } from '../../src/data/weapons';
+import { PICKUP, type PickupSpot } from '../../src/data/weapons';
 import { createPickups, stepPickups } from '../../src/systems/pickups';
 import { createArsenal } from '../../src/systems/weapons';
 
 const DT = 1 / 60;
 const SPOTS: PickupSpot[] = [
-  { col: 1, row: 0, kind: 'ammo', weapon: 'bubble', amount: 10 },
-  { col: 0, row: 1, kind: 'weapon', weapon: 'confetti', amount: 3 },
+  { col: 1, row: 0, kind: 'ammo', weapon: 'ak47', amount: 30 },
+  { col: 0, row: 1, kind: 'weapon', weapon: 'ak47', amount: 30 },
 ];
 const toWorld = (col: number, row: number) => ({ x: col * 6, z: row * 6 });
 
@@ -23,10 +23,10 @@ describe('cajitas', () => {
   it('tomar munición suma reserva y la cajita reaparece a los 30 s', () => {
     const ps = createPickups(SPOTS, toWorld);
     const a = createArsenal();
-    const before = a.ammo.bubble.reserve;
+    const before = a.ammo.ak47.reserve;
     const taken = stepPickups(ps, { x: 6.2, z: 0 }, a, DT);
     expect(taken.map((p) => p.id)).toEqual([ps[0]!.id]);
-    expect(a.ammo.bubble.reserve).toBe(before + 10);
+    expect(a.ammo.ak47.reserve).toBe(before + 30);
     // Quedarse encima no la vuelve a tomar.
     expect(stepPickups(ps, { x: 6.2, z: 0 }, a, DT)).toEqual([]);
     for (let t = 0; t < (PICKUP.respawn - 1) * 60; t++) stepPickups(ps, null, a, DT);
@@ -35,16 +35,13 @@ describe('cajitas', () => {
     expect(ps[0]!.respawnIn).toBe(0);
   });
 
-  it('tomar el cañón lo agrega; si ya se tiene, da munición', () => {
+  it('si ya se tiene el arma, una cajita de arma da munición', () => {
     const ps = createPickups(SPOTS, toWorld);
     const a = createArsenal();
+    const before = a.ammo.ak47.reserve;
     stepPickups(ps, { x: 0, z: 6 }, a, DT);
-    expect(a.owned).toContain('confetti');
-    expect(a.ammo.confetti.reserve).toBe(WEAPONS.confetti.startReserve);
-    ps[1]!.respawnIn = 0;
-    stepPickups(ps, { x: 0, z: 6 }, a, DT);
-    expect(a.owned).toEqual(['bubble', 'confetti']);
-    expect(a.ammo.confetti.reserve).toBe(WEAPONS.confetti.startReserve + 3);
+    expect(a.owned).toEqual(['ak47']);
+    expect(a.ammo.ak47.reserve).toBe(before + 30);
   });
 
   it('conduciendo no se toma nada', () => {
@@ -59,12 +56,22 @@ describe('cajitas', () => {
     expect(stepPickups(ps, { x: 6 + PICKUP.radius + 0.1, z: 0 }, createArsenal(), DT)).toEqual([]);
   });
 
-  it('la munición de un arma que no se tiene se queda en su cajita', () => {
-    const spots: PickupSpot[] = [{ col: 1, row: 0, kind: 'ammo', weapon: 'confetti', amount: 3 }];
+  it('una cajita de bazuca la entrega y su munición solo se recoge cuando ya se tiene', () => {
+    const spots: PickupSpot[] = [
+      { col: 1, row: 0, kind: 'ammo', weapon: 'bazooka', amount: 3 },
+      { col: 2, row: 0, kind: 'weapon', weapon: 'bazooka', amount: 3 },
+    ];
     const ps = createPickups(spots, toWorld);
     const a = createArsenal();
+    // Sin la bazuca, no recoge su munición.
     expect(stepPickups(ps, { x: 6, z: 0 }, a, DT)).toEqual([]);
-    expect(ps[0]!.respawnIn).toBe(0);
-    expect(a.ammo.confetti.reserve).toBe(0);
+    // Al pisar la cajita del arma, la obtiene y la equipa de inmediato.
+    expect(stepPickups(ps, { x: 12, z: 0 }, a, DT).map((p) => p.weapon)).toEqual(['bazooka']);
+    expect(a.owned).toContain('bazooka');
+    expect(a.current).toBe('bazooka');
+    // Ahora sí recoge su munición.
+    const before = a.ammo.bazooka.reserve;
+    expect(stepPickups(ps, { x: 6, z: 0 }, a, DT).map((p) => p.weapon)).toEqual(['bazooka']);
+    expect(a.ammo.bazooka.reserve).toBe(before + 3);
   });
 });

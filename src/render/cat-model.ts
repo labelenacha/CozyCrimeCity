@@ -22,7 +22,7 @@ export class CatModel {
 
   /** Medidas del modelo ya escalado (m): ancho (x), alto (y) y largo (z). */
   readonly size = new THREE.Vector3();
-  /** Lo que lleva en la mano (arma de juguete). */
+  /** Lo que lleva en la mano (arma de fuego). */
   private held: THREE.Object3D | null = null;
   /** Posición de la mano derecha respecto de la raíz, en la pose de descanso. */
   private readonly handAnchor = new THREE.Vector3();
@@ -92,7 +92,7 @@ export class CatModel {
     if (this.held) this.root.remove(this.held);
     this.held = item;
     if (!item) return;
-    item.position.copy(this.handAnchor).add(new THREE.Vector3(0, 0, 0.08));
+    item.position.copy(this.handAnchor).add(new THREE.Vector3(-0.04, 0.1, 0.16));
     this.root.add(item);
   }
 

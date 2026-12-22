@@ -8,7 +8,8 @@ import { parseMap } from '../../src/world/city/map';
 import { buildNavGraph } from '../../src/world/city/nav';
 import { mulberry32 } from '../../src/world/city/rng';
 import { WalkGraph, benchesFromLayout, walkHeight } from '../../src/world/city/walk';
-import { BUBBLE, KO, RETALIATE, WITNESS } from '../../src/data/combat';
+import { KO, RETALIATE, RUN_OVER, WITNESS, WOUND } from '../../src/data/combat';
+import { WEAPONS } from '../../src/data/weapons';
 
 const grid = parseMap(BARRIO_1);
 const layout = layoutCity(grid);
@@ -221,29 +222,57 @@ describe('Travesuras (H5)', () => {
     for (let i = 0; i < benches.length; i++) expect(sys.isBenchFree(i)).toBe(true);
   });
 
-  it('atropello a 8 m/s: vuela, rebota y queda K.O.', () => {
+  it('atropello lento (4.5 m/s): lo empuja arriba del capó, cae rodando y queda K.O.', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const car = { id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: 4.5, speed: 4.5, ai: false, halfLength: 1.1, halfWidth: 0.6, hoodHeight: 0.9 };
+    sys.step(DT, ctx({ vehicles: [car], player: away(ped) }, events));
+    expect(ped.reaction).toBe('hood');
+    expect(sys.anim(ped)).toBe('hood');
+    expect(events.filter((e) => e.type === 'npc_run_over')).toHaveLength(1);
+    expect(events.find((e) => e.type === 'npc_run_over')?.detail).toBe('hood');
+    expect(ped.wounded).toBe(true);
+    expect(ped.hp).toBe(WOUND.maxHp - RUN_OVER.hoodDamage);
+
+    let maxY = 0;
+    let sawAirborne = false;
+    const c = () => ctx({ vehicles: [car], player: away(ped) }, events);
+    for (let t = 0; t < 4 * 60 && ped.reaction !== 'knocked'; t++) {
+      car.z += car.vz * DT;
+      sys.step(DT, c());
+      maxY = Math.max(maxY, ped.y - GROUND);
+      if (ped.reaction === 'airborne') sawAirborne = true;
+    }
+    expect(maxY).toBeGreaterThan(0.5);
+    expect(sawAirborne).toBe(true);
+    expect(ped.reaction).toBe('knocked');
+    expect(ped.y).toBeCloseTo(GROUND, 5);
+  });
+
+  it('atropello a velocidad media (8 m/s): lo aplasta contra el suelo y luego desaparece', () => {
     const { sys, ped } = solo();
     const events: Incident[] = [];
     const car = { id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: 8, speed: 8, ai: false, halfLength: 1.1, halfWidth: 0.6 };
     sys.step(DT, ctx({ vehicles: [car], player: away(ped) }, events));
-    expect(ped.reaction).toBe('airborne');
+    expect(ped.reaction).toBe('squashed');
+    expect(sys.anim(ped)).toBe('squashed');
+    expect(ped.hp).toBe(0);
+    expect(ped.wounded).toBe(true);
     expect(events.filter((e) => e.type === 'npc_run_over')).toHaveLength(1);
-    expect(sys.anim(ped)).toBe('airborne');
-    let maxY = 0;
-    let bounces = 0;
-    let prevVy = ped.vy;
-    const c = ctx({ player: away(ped) }, events);
-    for (let t = 0; t < 3 * 60 && ped.reaction === 'airborne'; t++) {
-      sys.step(DT, c);
-      maxY = Math.max(maxY, ped.y - GROUND);
-      if (prevVy < 0 && ped.vy > 0) bounces++;
-      prevVy = ped.vy;
-    }
-    expect(maxY).toBeGreaterThan(0.5);
-    expect(bounces).toBe(1);
-    expect(ped.reaction).toBe('knocked');
-    expect(ped.y).toBeCloseTo(GROUND, 5);
-    expect(ped.z).toBeGreaterThan(car.z + 2);
+    expect(events.find((e) => e.type === 'npc_run_over')?.detail).toBe('squashed');
+
+    run(sys, RUN_OVER.squashedTime + 0.2, ctx({ player: away(ped) }, events));
+    expect(sys.peds.find((p) => p.id === ped.id)).toBeUndefined();
+  });
+
+  it('atropello a alta velocidad (12 m/s): lo destruye y despedaza en pedacitos', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const car = { id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: 12, speed: 12, ai: false, halfLength: 1.1, halfWidth: 0.6 };
+    sys.step(DT, ctx({ vehicles: [car], player: away(ped) }, events));
+    expect(events.filter((e) => e.type === 'npc_run_over')).toHaveLength(1);
+    expect(events.find((e) => e.type === 'npc_run_over')?.detail).toBe('shattered');
+    expect(sys.peds.find((p) => p.id === ped.id)).toBeUndefined();
   });
 
   it('si se congela del susto en vez de esquivar, el auto se lo lleva', () => {
@@ -252,12 +281,12 @@ describe('Travesuras (H5)', () => {
     const events: Incident[] = [];
     const player = { x: ped.x, z: ped.z + 20, onFoot: false, speed: 0 };
     const car = { id: 'car', x: ped.x, z: ped.z - 6, vx: 0, vz: 8, speed: 8, ai: false, halfLength: 1.1, halfWidth: 0.6 };
-    for (let t = 0; t < 60 && ped.reaction !== 'airborne'; t++) {
+    for (let t = 0; t < 60 && ped.reaction !== 'squashed'; t++) {
       car.z += car.vz * DT;
       sys.step(DT, ctx({ vehicles: [car], player }, events));
     }
     expect(events.map((e) => e.type)).toContain('npc_scared');
-    expect(ped.reaction).toBe('airborne');
+    expect(ped.reaction).toBe('squashed');
   });
 
   it('el tráfico (que frena solo) no atropella', () => {
@@ -266,7 +295,7 @@ describe('Travesuras (H5)', () => {
     const car = { id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: 8, speed: 8, ai: true, halfLength: 1.1, halfWidth: 0.6 };
     sys.step(DT, ctx({ vehicles: [car], player: away(ped) }, events));
     expect(events.filter((e) => e.type === 'npc_run_over')).toHaveLength(0);
-    expect(ped.reaction).not.toBe('airborne');
+    expect(ped.reaction).not.toBe('squashed');
   });
 
   it('a 2 m/s no hay atropello', () => {
@@ -275,29 +304,29 @@ describe('Travesuras (H5)', () => {
     const car = { id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: 2, speed: 2, ai: false, halfLength: 1.1, halfWidth: 0.6 };
     sys.step(DT, ctx({ vehicles: [car], player: away(ped) }, events));
     expect(events.filter((e) => e.type === 'npc_run_over')).toHaveLength(0);
-    expect(ped.reaction).not.toBe('airborne');
+    expect(ped.reaction).not.toBe('hood');
   });
 
-  it('volando o K.O. no se relanza', () => {
+  it('sobre el capó o K.O. no se relanza', () => {
     const { sys, ped } = solo();
     const events: Incident[] = [];
     const c = ctx({ player: away(ped) }, events);
-    const carAt = () => ({ id: 'car2', x: ped.x, z: ped.z - 1, vx: 0, vz: 9, speed: 9, ai: false, halfLength: 1.1, halfWidth: 0.6 });
+    const carAt = () => ({ id: 'car2', x: ped.x, z: ped.z - 1, vx: 0, vz: 5, speed: 5, ai: false, halfLength: 1.1, halfWidth: 0.6 });
     sys.step(DT, ctx({ vehicles: [carAt()], player: away(ped) }, events));
     sys.step(DT, ctx({ vehicles: [carAt()], player: away(ped) }, events));
-    run(sys, 2, c);
+    run(sys, 2.5, c);
     expect(ped.reaction).toBe('knocked');
     sys.step(DT, ctx({ vehicles: [carAt()], player: away(ped) }, events));
     expect(events.filter((e) => e.type === 'npc_run_over')).toHaveLength(1);
   });
 
-  it('lanzado hacia el borde aterriza dentro del mapa y vuelve a los senderos', () => {
+  it('empujado en el capó hacia el borde aterriza dentro del mapa y vuelve a los senderos', () => {
     const { sys, ped } = solo();
     ped.x = 23;
     const player = { x: 18, z: ped.z, onFoot: false, speed: 0 };
-    const car = { id: 'car', x: 22, z: ped.z, vx: 12, vz: 0, speed: 12, ai: false, halfLength: 1.1, halfWidth: 0.6 };
+    const car = { id: 'car', x: 22, z: ped.z, vx: 5, vz: 0, speed: 5, ai: false, halfLength: 1.1, halfWidth: 0.6 };
     sys.step(DT, ctx({ vehicles: [car], player }));
-    expect(ped.reaction).toBe('airborne');
+    expect(ped.reaction).toBe('hood');
     for (let t = 0; t < 12 * 60; t++) {
       sys.step(DT, ctx({ player }));
       expect(Math.abs(ped.x)).toBeLessThanOrEqual(24);
@@ -349,92 +378,69 @@ describe('Travesuras (H5)', () => {
   });
 });
 
-describe('Armas (H6)', () => {
-  const GROUND = walkHeight(false, 0);
+describe('Armas reales, sangre y heridas (H6)', () => {
   const run = (sys: PedestrianSystem, seconds: number, c: PedContext): void => {
     for (let t = 0; t < seconds * 60; t++) sys.step(DT, c);
   };
   const away = (p: Pedestrian) => ({ x: p.x + 6, z: p.z, onFoot: true, speed: 0 });
 
-  it('la burbuja lo envuelve, flota y queda mareado en el suelo', () => {
+  it('un disparo de AK-47 daña al NPC, lo deja herido, emite sangre y luego huye cojeando', () => {
     const { sys, ped } = solo();
     const events: Incident[] = [];
     const c = ctx({ player: away(ped) }, events);
-    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', c)).toBe('bubbled');
-    expect(events.find((e) => e.type === 'npc_shot')?.detail).toBe('bubble');
-    expect(sys.anim(ped)).toBe('bubbled');
-    run(sys, BUBBLE.floatTime / 2, c);
-    expect(ped.y).toBeGreaterThan(GROUND + 0.3);
-    run(sys, BUBBLE.floatTime / 2 + 0.3, c);
-    expect(ped.reaction).toBe('dizzy');
-    expect(ped.y).toBeCloseTo(GROUND, 5);
+    expect(ped.hp).toBe(WOUND.maxHp);
+    expect(ped.wounded).toBe(false);
+
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'ak47', c)).toBe('wounded');
+    expect(ped.wounded).toBe(true);
+    expect(ped.hp).toBe(WOUND.maxHp - WEAPONS.ak47.damage);
+    expect(ped.reaction).toBe('wounded_hit');
+    expect(sys.anim(ped)).toBe('wounded_hit');
+    expect(events.find((e) => e.type === 'npc_shot')?.detail).toBe('ak47');
+    expect(events.some((e) => e.type === 'npc_wounded' && e.target === ped.id)).toBe(true);
+
+    // Tras el breve retroceso, sale huyendo herido y goteando sangre.
+    run(sys, WOUND.flinchTime + WOUND.bleedInterval + 0.2, c);
+    expect(ped.reaction).toBe('none');
+    expect(ped.plan).toBe('flee');
+    expect(events.some((e) => e.type === 'npc_bleed' && e.target === ped.id)).toBe(true);
   });
 
-  it('otra burbuja estando en burbuja o mareado lo deja K.O. y vuelve al suelo', () => {
+  it('varios disparos agotan su vida y lo derriban sangrando hasta desaparecer', () => {
     const { sys, ped } = solo();
     const events: Incident[] = [];
     const c = ctx({ player: away(ped) }, events);
-    sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', c);
-    run(sys, 0.3, c);
-    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', c)).toBe('knocked');
-    expect(events.map((e) => e.type)).toContain('npc_knocked');
-    run(sys, KO.knockedTime + KO.getupTime + 0.2, c);
-    expect(ped.y).toBeCloseTo(GROUND, 5);
 
-    const { sys: sys2, ped: ped2 } = solo(2);
-    const c2 = ctx({ player: away(ped2) });
-    sys2.shoot(ped2.id, ped2.x - 4, ped2.z, 'bubble', c2);
-    run(sys2, BUBBLE.floatTime + 0.3, c2);
-    expect(ped2.reaction).toBe('dizzy');
-    expect(sys2.shoot(ped2.id, ped2.x - 4, ped2.z, 'bubble', c2)).toBe('knocked');
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'ak47', c)).toBe('wounded');
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'ak47', c)).toBe('wounded');
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'ak47', c)).toBe('downed');
+    expect(ped.hp).toBe(0);
+    expect(ped.reaction).toBe('downed');
+    expect(sys.anim(ped)).toBe('downed');
+    expect(events.some((e) => e.type === 'npc_downed' && e.target === ped.id)).toBe(true);
+
+    // Dispararle derribado sigue sacando sangre sin levantarlo.
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'ak47', c)).toBe('downed');
+    expect(events.some((e) => e.type === 'npc_bleed' && e.target === ped.id)).toBe(true);
+
+    // Tras downedTime desaparece del sistema.
+    run(sys, WOUND.downedTime + 0.2, c);
+    expect(sys.peds.find((p) => p.id === ped.id)).toBeUndefined();
   });
 
-  it('el confeti deja K.O. de un tiro y a uno K.O. lo hace puff', () => {
-    const { sys, ped } = solo();
-    const events: Incident[] = [];
-    const c = ctx({ player: away(ped) }, events);
-    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'confetti', c)).toBe('knocked');
-    expect(events.find((e) => e.type === 'npc_shot')?.detail).toBe('confetti');
-    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'confetti', c)).toBe('poof');
-    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', c)).toBeNull();
-  });
-
-  it('los testigos reaccionan a npc_shot', () => {
+  it('los testigos reaccionan a npc_shot con AK-47', () => {
     const sys = new PedestrianSystem(walk, benches, mulberry32(8));
     sys.spawnAround(0, 0, 1, 0, 60);
     const g = sys.peds[0]!;
     Object.assign(g, { personality: PERSONALITIES.gossip, x: 5, z: 0 });
     const events: Incident[] = [];
-    sys.onIncident({ type: 'npc_shot', x: 0, z: 0, time: 1, target: 'otro', detail: 'bubble' }, (i) => events.push(i));
+    sys.onIncident({ type: 'npc_shot', x: 0, z: 0, time: 1, target: 'otro', detail: 'ak47' }, (i) => events.push(i));
     expect(events.filter((e) => e.type === 'police_called')).toHaveLength(1);
   });
 
   it('no se le dispara a quien vuela', () => {
     const { sys, ped } = solo();
     ped.reaction = 'airborne';
-    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', ctx())).toBeNull();
-  });
-
-  it('golpear a uno en burbuja lo baja al suelo antes del K.O.', () => {
-    const { sys, ped } = solo();
-    const c = ctx({ player: away(ped) });
-    sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', c);
-    run(sys, 0.6, c);
-    expect(ped.y).toBeGreaterThan(GROUND + 0.3);
-    expect(sys.hit(ped.id, ped.x - 0.8, ped.z, 1, c)).toBe('knocked');
-    expect(ped.y).toBeCloseTo(GROUND, 5);
-    run(sys, KO.knockedTime + KO.getupTime + 0.2, c);
-    expect(ped.y).toBeCloseTo(GROUND, 5);
-  });
-
-  it('atropellar a uno en burbuja lo hace aterrizar en su suelo', () => {
-    const { sys, ped } = solo();
-    const c = ctx({ player: away(ped) });
-    sys.shoot(ped.id, ped.x - 4, ped.z, 'bubble', c);
-    run(sys, 0.6, c);
-    const car = { id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: 8, speed: 8, ai: false, halfLength: 1.1, halfWidth: 0.6 };
-    sys.step(DT, ctx({ vehicles: [car], player: away(ped) }));
-    expect(ped.reaction).toBe('airborne');
-    expect(ped.groundY).toBeCloseTo(GROUND, 5);
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'ak47', ctx())).toBeNull();
   });
 });

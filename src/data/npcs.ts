@@ -6,63 +6,106 @@ export interface SpeciesDef {
   readonly id: string;
   readonly name: string;
   readonly ears: EarShape;
-  /** Escala de las orejas (las del ratón son grandes, las del oso chiquitas). */
+  /** Escala de las orejas (greybox de respaldo mientras carga el GLB). */
   readonly earScale: number;
   /** Escala general del cuerpo (1 ≈ 1 m de alto, como el gatito). */
   readonly size: number;
   /** Velocidad de paseo en m/s (rango). */
   readonly walkSpeed: readonly [number, number];
-  /** Colores pastel del pelaje. */
+  /** Colores pastel del pelaje (usados en el respaldo greybox). */
   readonly colors: readonly string[];
+  /** Ruta relativa del modelo 3D en `public/` (p. ej. `models/characters/pig.glb`). */
+  readonly model?: string;
 }
 
+/** Especies civiles que pasean por la ciudad (todas con modelo 3D bípedo). */
 export const SPECIES: readonly SpeciesDef[] = [
   {
-    id: 'bunny',
-    name: 'Conejita',
-    ears: 'long',
-    earScale: 1,
-    size: 0.95,
-    walkSpeed: [1.1, 1.4],
-    colors: ['#f7d9e3', '#fff3e8', '#e8d3c0', '#d9c8f0'],
+    id: 'pig',
+    name: 'Cerdito',
+    ears: 'round',
+    earScale: 0.9,
+    size: 0.98,
+    walkSpeed: [1.0, 1.3],
+    colors: ['#fad0d5', '#f7c5cc'],
+    model: 'models/characters/pig.glb',
   },
   {
-    id: 'bear',
-    name: 'Osito',
+    id: 'capybara',
+    name: 'Capibara',
+    ears: 'round',
+    earScale: 0.7,
+    size: 1.0,
+    walkSpeed: [0.9, 1.15],
+    colors: ['#d49d6a', '#c99362'],
+    model: 'models/characters/capybara.glb',
+  },
+  {
+    id: 'giraffe',
+    name: 'Jirafa',
     ears: 'round',
     earScale: 0.85,
-    size: 1.1,
-    walkSpeed: [0.9, 1.15],
-    colors: ['#c9a27e', '#e0bf9a', '#b99a86', '#d6b8a0'],
+    size: 1.15,
+    walkSpeed: [1.05, 1.35],
+    colors: ['#f6cf71', '#f2c863'],
+    model: 'models/characters/giraffe.glb',
   },
   {
-    id: 'mouse',
-    name: 'Ratoncito',
+    id: 'duck',
+    name: 'Patito',
     ears: 'round',
-    earScale: 1.45,
-    size: 0.8,
-    walkSpeed: [1.2, 1.5],
-    colors: ['#cfd2d8', '#e8dfe8', '#bfc7cf', '#f2e6dc'],
+    earScale: 0.01,
+    size: 0.92,
+    walkSpeed: [1.05, 1.35],
+    colors: ['#ffe47a', '#ffdd66'],
+    model: 'models/characters/duck.glb',
+  },
+  {
+    id: 'bunny',
+    name: 'Conejito',
+    ears: 'long',
+    earScale: 1,
+    size: 1.08,
+    walkSpeed: [1.1, 1.4],
+    colors: ['#f5dfc9', '#fff3e8'],
+    model: 'models/characters/bunny.glb',
   },
   {
     id: 'fox',
     name: 'Zorrito',
     ears: 'pointy',
     earScale: 1,
-    size: 1,
-    walkSpeed: [1.1, 1.35],
-    colors: ['#f2b48c', '#f7c9a6', '#e8a98f', '#f0d0b0'],
+    size: 1.0,
+    walkSpeed: [1.1, 1.38],
+    colors: ['#ee8749', '#f29a62'],
+    model: 'models/characters/fox.glb',
   },
   {
-    id: 'puppy',
-    name: 'Perrito',
-    ears: 'pointy',
-    earScale: 0.8,
-    size: 1,
-    walkSpeed: [1.0, 1.3],
-    colors: ['#fff3e8', '#e6cfa8', '#a9c8e0', '#d8c3a5'],
+    id: 'panda',
+    name: 'Pandita',
+    ears: 'round',
+    earScale: 0.9,
+    size: 1.04,
+    walkSpeed: [0.9, 1.18],
+    colors: ['#faf6ee', '#ede8df'],
+    model: 'models/characters/panda.glb',
   },
 ];
+
+/** Especie exclusiva de los oficiales de policía: pingüinos policía. */
+export const POLICE_SPECIES: SpeciesDef = {
+  id: 'penguin',
+  name: 'Pingüino Policía',
+  ears: 'round',
+  earScale: 0.01,
+  size: 1.02,
+  walkSpeed: [1.05, 1.3],
+  colors: ['#35496b'],
+  model: 'models/characters/penguin.glb',
+};
+
+/** Todas las especies (civiles + policía) para precargar sus modelos 3D. */
+export const ALL_SPECIES: readonly SpeciesDef[] = [...SPECIES, POLICE_SPECIES];
 
 export type PersonalityId = 'shy' | 'brave' | 'gossip';
 

@@ -10,16 +10,18 @@
 **CozyCrimeCity** es un juego de **mundo abierto urbano de acción y crimen** con **estética cozy**,
 en **3D** y jugable **100 % en el navegador** (escritorio y móvil).
 La mecánica es la de un sandbox criminal clásico (robar autos, pelear, disparar, atropellar,
-escapar de la policía), pero todo se presenta con un tono **tierno, colorido y amable**:
-ciudad tipo maqueta, colores pastel, animaciones suaves y humor ligero.
+escapar de la policía), presentada en un mundo **tierno, colorido y tipo maqueta** (colores pastel,
+animalitos adorables), pero **en contraste directo con armas de fuego reales y daño explícito**
+(sangre y NPCs heridos al recibir disparos).
 
-El contraste es el corazón del juego: **"caos adorable"**. Lo que en otro juego sería
-brutal, aquí se siente como una travesura de dibujo animado.
+El contraste es el corazón del juego: **estética cozy frente a violencia real**. La ciudad y los
+animalitos se ven como un diorama encantador, mientras el jugador empuña armas reales que disparan
+balas, hacen sangrar y dejan heridos a los habitantes.
 
 ### Pilares
 1. **Libertad urbana** — la ciudad es un patio de juegos; el jugador decide qué hacer.
-2. **Estética cozy** — todo debe verse acogedor, incluso el caos.
-3. **Consecuencias caricaturescas** — nada de sangre ni gore; la violencia es slapstick.
+2. **Estética cozy del mundo** — ciudad tipo maqueta, paleta pastel y personajes animalitos tiernos.
+3. **Armas reales y daño visible** — nada de pistolas de juguete ni burbujas; armas de fuego reales que disparan balas, producen sangre y dejan a los NPCs dañados y heridos.
 4. **Ciudad viva** — peatones, tráfico, tiendas y rutinas que reaccionan al jugador.
 
 ---
@@ -43,21 +45,37 @@ Son **solo inspiración de estilo**: todo el arte, personajes y ciudad deben ser
   Protagonista: **gato atigrado naranja** (referencia: `art/references/characters/cat_sheet.webp`).
   Postura: **bípedo** (de pie en dos patas, para caminar, disparar y manejar), con la cara, colores y
   patrón de la hoja de referencia (decisión 15 dic 2026; reemplaza la postura cuadrúpeda).
-- **Violencia visual cozy:**
-  - Golpes → estrellitas, nubecitas de polvo, onomatopeyas ("¡poc!", "¡bonk!").
-  - Disparos → armas de juguete (decidido en H6, 15 dic 2026): **lanzaburbujas** (la burbuja envuelve al
-    peatón, flota y revienta con un "¡plop!") y **cañón de confeti** (estallido "¡paf!" que deja K.O. en un radio).
-  - Atropellos → el peatón sale volando en arco (ragdoll suave/caricaturesco), rebota, queda mareado con pajaritos.
-  - **Nunca** sangre, gore, cadáveres ni muerte explícita: los NPC "quedan K.O." y se reincorporan o desaparecen en un *puff*.
-- **UI:** redondeada, tipografía amigable, iconos tipo pegatina.
+- **Combate, armas reales y daño visual (actualizado 21 dic 2026):**
+  - **Armas de fuego reales:** se descartan las armas de juguete anteriores (lanzaburbujas y cañón de confeti).
+    El jugador usa armas reales modeladas en 3D con estilo low-poly que encaja con el mundo del juego.
+    Arma inicial definida: **rifle de asalto AK-47** (diseño base entregado en `art/references/weapons/ak47_ref.jpg`:
+    culata, empuñadura y guardamanos en tonos madera cálida; cajón de mecanismos, cañón, mira frontal y cargador
+    curvo en gris metálico).
+  - **Disparos, sangre y heridas:** los disparos lanzan balas reales con fogonazo y traza. Al impactar en un NPC,
+    **le sale sangre** (partículas, salpicaduras y manchas visibles) y el personaje queda **dañado y herido**
+    (salud/daño por impacto, señales visuales de herida y estado incapacitado/caído al agotarse su vida).
+  - **Golpes y atropellos:** golpes cuerpo a cuerpo y atropellos mantienen retroceso/vuelo y aplican daño/heridas
+    al NPC.
+- **UI:** redondeada, tipografía amigable, iconos tipo pegatina (con ícono y munición del arma real).
 
 ### Pipeline de arte
-1. **Referencias 2D (Gemini):** el equipo genera imágenes de referencia/concept (vistas de
-   personajes, vehículos, edificios, props) y las deja en `art/references/<categoría>/`.
-2. **Modelado en Blender vía MCP:** Claude modela en Blender a través del servidor MCP de Blender,
-   usando esas imágenes como guía. Archivos fuente `.blend` en `art/blender/<categoría>/`.
+1. **Referencias 2D (Gemini):** el equipo entrega o genera diseños base y referencias/hojas ortográficas
+   (vistas de personajes, armas, vehículos, edificios, props) y las deja en `art/references/<categoría>/`.
+2. **Modelado en Blender:** se modela en Blender (scripts headless o MCP) usando esas imágenes como guía.
+   Archivos fuente `.blend` en `art/blender/<categoría>/`.
 3. **Exportación:** a **glTF binario (`.glb`)** en `public/models/<categoría>/`.
 4. **Carga en el juego:** Three.js (`GLTFLoader`) desde `public/models/`.
+
+**Armas en Blender (decisión 21 dic 2026):**
+- Flujo: diseño base entregado (`art/references/weapons/<arma>_ref.jpg`) → hoja de modelado ortográfica limpia
+  generada en **Gemini** (`art/references/weapons/<arma>/model_sheet.jpg`, perfil, frente, arriba y 3/4, colores
+  planos sin fondo) → modelado 3D en **Blender** (`art/blender/weapons/<arma>/`) → exportación `.glb` en
+  `public/models/weapons/<arma>.glb`.
+- **Estilo:** silueta reconocible de arma real adaptada al low-poly del juego (≤ 1.5k triángulos), colores planos
+  (madera cálida, metales gris oscuro/claro), sombreado toon del juego y contorno oscuro opcional.
+- **Orientación y pivot:** origen en la empuñadura (punto de agarre en la mano del gato bípedo), cañón apuntando a `+Z`
+  y eje superior en `+Y`, escalado a las proporciones del personaje (~1 m de alto).
+- Primera arma: **AK-47** (`art/references/weapons/ak47_ref.jpg` → `public/models/weapons/ak47.glb`).
 
 **Personajes en Blender** (decisión 14 dic 2026; reemplaza el intento en Blockbench, que se descartó).
 Proceso completo, inputs requeridos y checkpoints: [art/GUIA_PERSONAJE_BLENDER.md](art/GUIA_PERSONAJE_BLENDER.md).
@@ -85,7 +103,7 @@ Proceso completo, inputs requeridos y checkpoints: [art/GUIA_PERSONAJE_BLENDER.m
 Reglas para los modelos:
 - **Escala:** 1 unidad de Blender = 1 metro; eje "arriba" correcto al exportar (+Y en glTF).
 - **Origen (pivot):** en la base del objeto, centrado (los personajes, entre los pies).
-- **Low-poly y presupuesto** (orientativo): personaje ≤ 3k triángulos, vehículo ≤ 5k, edificio ≤ 5k, prop ≤ 500.
+- **Low-poly y presupuesto** (orientativo): personaje ≤ 3k triángulos, vehículo ≤ 5k, edificio ≤ 5k, arma ≤ 1.5k, prop ≤ 500.
 - **Materiales:** pocos y simples; preferir color por vértice o una **textura de paleta compartida**
   (atlas de colores) para que muchos objetos usen el mismo material.
 - **Ciudad modular** (H2): celda de **6 m**; piezas en grilla para armar barrios con instancing.
@@ -113,12 +131,12 @@ Reglas para los modelos:
 - Barra de vida (corazones). Al "caer" reaparece en un punto seguro (ej. clínica del barrio).
 
 ### 3.2 Acciones de crimen (núcleo)
-| Acción | Descripción | Tono cozy |
+| Acción | Descripción | Presentación y efecto |
 |---|---|---|
 | **Robar autos** | Acercarse a un vehículo y tomarlo; el conductor sale indignado. | El conductor patalea, le salen nubecitas de enojo. |
-| **Golpear peatones** | Ataque cuerpo a cuerpo básico. | Estrellas, "¡bonk!", el NPC queda mareado. |
-| **Disparar armas** | Armas a distancia con munición. | Armas de juguete / caricaturescas. |
-| **Atropellar peatones** | Colisión vehículo ↔ peatón. | Vuelo en arco + rebote + K.O. caricaturesco. |
+| **Golpear peatones** | Ataque cuerpo a cuerpo básico. | Impacto físico, retroceso, daño y mareo/caída. |
+| **Disparar armas** | Armas de fuego reales a distancia con munición y recarga (AK-47). | Balas reales, fogonazo, **sangre** al impactar y NPCs **dañados y heridos**. |
+| **Atropellar peatones** | Colisión vehículo ↔ peatón. | Vuelo en arco + rebote + daño y estado herido/caído. |
 
 ### 3.3 Vehículos
 - Tipos iniciales: auto compacto, scooter, bus/tranvía. **[PENDIENTE: lista final]**
@@ -127,8 +145,8 @@ Reglas para los modelos:
 ### 3.4 Sistema de "búsqueda" (wanted)
 - Nivel de búsqueda de 1 a 5 (iconos tiernos, ej. donitas o estrellitas).
 - Sube con delitos, baja al esconderse o tras un tiempo sin ser visto.
-- La policía es cozy pero persistente: **perritos policía** a pie y en patrulla que atrapan con un toque (nunca golpean
-  ni disparan). Atrapado → comisaría y multa suave (decidido en H7, 15 dic 2026).
+- La policía es cozy pero persistente: **pingüinos policía** a pie y en patrulla que atrapan con un toque (nunca golpean
+  ni disparan). Atrapado → comisaría y multa suave (decidido en H7, 15 dic 2026; especie actualizada a pingüinos policía).
 
 ### 3.5 Ciudad y NPCs
 - Mapa único pequeño pero denso (unos pocos barrios).
@@ -236,16 +254,17 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   Incidentes nuevos: `npc_hit` (`detail` `poc`/`bonk`), `npc_knocked`, `npc_run_over`, `npc_poofed`, `police_called`, `player_hit`.
   Efectos en `src/render/effects.ts` (escuchan el bus). Control: `J` / botón táctil "¡Poc!".
 - Ganchos `window.__ccc` de H5: `face`, `playerStunned`, `punches`, `placePedestrian`; `pedestrians()` incluye `y` y `reaction`.
-- Armas de juguete (H6): datos en `src/data/weapons.ts` (armas, apuntado, cajitas y sus celdas); arsenal, munición,
-  recarga y auto-apuntado en `src/systems/weapons.ts`; proyectiles con pool en `src/systems/projectiles.ts` (choque
-  con peatones y autos por distancia y con el mundo por un rayo de Rapier inyectado en `CityLife.rayBlocked`);
-  cajitas en `src/systems/pickups.ts`; reacción `bubbled` y `PedestrianSystem.shoot` en `src/systems/pedestrians.ts`;
-  `TrafficSystem.startle` frena del susto a un auto del tráfico. Render en `src/render/projectile-renderer.ts`
-  (instancing), `weapon-models.ts` (greybox en la mano del gato) y efectos en `effects.ts`; HUD en `src/ui/weapon-hud.ts`.
+- Armas reales (H6 — **implementado 21 dic 2026**): reemplaza las armas de juguete anteriores (`bubble`/`confetti`)
+  por el **rifle de asalto AK-47** (`src/data/weapons.ts`, `src/systems/weapons.ts`, `src/systems/projectiles.ts`,
+  `src/systems/pickups.ts`). Modelo 3D low-poly modelado en Blender (`art/blender/weapons/ak47/` →
+  `public/models/weapons/ak47.glb`, 1 196 tris) cargado por `src/render/weapon-models.ts` con sombreado toon y contorno.
+  Balas trazadoras en `src/render/projectile-renderer.ts`, fogonazo/chispas/salpicaduras y charcos de **sangre** en
+  `src/render/effects.ts`, salud/daño/heridas/derribo (`hp`, `wounded`, `wounded_hit`, `downed`) en
+  `src/systems/pedestrians.ts` y `src/render/pedestrian-renderer.ts`, y HUD con silueta del AK-47 en `src/ui/weapon-hud.ts`.
   Controles: `K` o clic izquierdo dispara (en PC se apunta al mouse si se movió hace ≤ 2 s; si no, auto-apuntado en un
   cono de 40°), `R` recarga, `Q` cambia de arma; mando: RT dispara (correr queda en RB), cruceta izq./der. cambia,
-  abajo recarga; táctil: botones "¡Fiu!" y "Cambiar". No se dispara manejando.
-  Incidentes nuevos: `shot_fired`, `npc_shot` (`detail` `bubble`/`confetti`), `bubble_popped`, `vehicle_shot`, `pickup_taken`.
+  abajo recarga; táctil: botones "Disparar" y "Cambiar". No se dispara manejando.
+  Incidentes: `shot_fired`, `npc_shot` (`detail`: `ak47`), `npc_wounded`, `npc_downed`, `npc_bleed`, `vehicle_shot`, `pickup_taken`.
 - Ganchos `window.__ccc` de H6: `weapons`, `projectiles`, `pickups`, `aimAt(x, z)` / `aimAt(null)`, `giveWeapon`.
 - Búsqueda y policía (H7): datos en `src/data/wanted.ts` (puntos por delito, umbrales, bajada, escondite, dotación y
   velocidades por nivel, atrapar, comisaría). Nivel, testigos y bajada en `src/systems/wanted.ts`; dotación, objetivos y
@@ -263,12 +282,14 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
 
 ---
 
-## 5. Reglas para Claude al trabajar en este repo
+## 5. Reglas para trabajar en este repo
 - Idioma del proyecto: **español** (docs, comentarios de diseño, commits). Código e identificadores en inglés.
-- Respetar siempre la regla de **violencia caricaturesca sin gore**.
-- Todo asset y personaje debe ser **original**; no copiar arte, nombres ni mapas de otros juegos.
-- Al modelar en Blender vía MCP: seguir las reglas de escala, pivot, presupuesto y nombres del
-  pipeline de arte; guardar el `.blend` y exportar el `.glb` en sus carpetas.
+- Mantener el **contraste estético**: ciudad tipo maqueta y personajes animalitos tiernos en paleta pastel,
+  combinados con **armas de fuego reales** (empezando por el AK-47) que disparan balas, producen **sangre**
+  y dejan a los NPCs **dañados y heridos** (no volver a armas de juguete como lanzaburbujas o confeti).
+- Todo asset y personaje debe ser **original** o basado en los diseños entregados por el equipo; no copiar mapas ni modelos de otros juegos.
+- Al modelar en Blender (scripts o MCP): seguir las reglas de escala, pivot, presupuesto y nombres del
+  pipeline de arte; guardar la referencia en `art/references/`, el `.blend` en `art/blender/` y exportar el `.glb` en `public/models/`.
 - Preferir sistemas simples y data-driven (tablas de vehículos, armas, NPCs en archivos de datos).
 - Antes de agregar una mecánica nueva, verificar que esté dentro del alcance de la sección 3; si no, preguntar.
 - Mantener este archivo actualizado cuando se tomen decisiones marcadas como **[PENDIENTE]**.
@@ -284,7 +305,7 @@ Plan de trabajo por hitos: ver [ROADMAP.md](ROADMAP.md) (indica en qué hito se 
 - [ ] Post-proceso pixelado: sí/no.
 - [x] Tamaño de celda de la ciudad modular: 6 m.
 - [x] Personajes: animalitos. Protagonista: gato atigrado naranja.
-- [x] Armas (H6): lanzaburbujas y cañón de confeti.
+- [x] Armas y combate (rediseño 21 dic 2026): **arma de fuego real (AK-47)** diseñada desde `art/references/weapons/ak47_ref.jpg` → Gemini → modelo 3D en Blender (`public/models/weapons/ak47.glb`), disparos con **sangre** y NPCs **dañados y heridos** (reemplaza lanzaburbujas y cañón de confeti).
 - [x] Policía (H7): perritos policía a pie y en patrulla; atrapado → comisaría y multa suave.
 - [x] Mapa inicial (H2): un primer barrio de 8×8 celdas (48 m); más barrios más adelante.
 - [ ] Nombre definitivo del juego y de la ciudad.

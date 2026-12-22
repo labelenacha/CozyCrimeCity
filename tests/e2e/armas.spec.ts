@@ -7,23 +7,21 @@ async function ready(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => window.__ccc!.pedestrians().length), { timeout: 5000 }).toBeGreaterThanOrEqual(10);
 }
 
-/** Pone al gatito a 3 m de un peatón tranquilo, apuntándole, y devuelve su id. */
+/** Pone al gatito en un tramo despejado de vereda a 3 m de un peatón quieto y le apunta; devuelve su id. */
 async function aimAtPedestrian(page: Page): Promise<string> {
   return page.evaluate(() => {
     const ccc = window.__ccc!;
-    const me = ccc.playerPosition();
-    const p = ccc
-      .pedestrians()
-      .filter((o) => o.reaction === 'none')
-      .sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0]!;
-    ccc.placePedestrian(p.x, p.z);
-    ccc.teleport(p.x - 3, p.y, p.z);
-    ccc.aimAt(p.x, p.z);
-    return p.id;
+    const sp = ccc.spawn();
+    const tx = sp.x;
+    const tz = sp.z + 3;
+    const id = ccc.placePedestrian(tx, tz);
+    if (!id) throw new Error('no había peatón tranquilo disponible');
+    ccc.teleport(sp.x, sp.y, sp.z);
+    ccc.aimAt(tx, tz);
+    return id;
   });
 }
 
-/** El último disparo que alcanzó a `id` después del instante de juego `since`, o `null`. */
 const shotAt = (page: Page, id: string, since = -Infinity) =>
   page.evaluate(
     ({ id, since }) =>
@@ -35,129 +33,112 @@ const shotAt = (page: Page, id: string, since = -Infinity) =>
   );
 const lastTime = (page: Page) => page.evaluate(() => window.__ccc!.incidents().at(-1)?.time ?? -Infinity);
 
-test('disparar burbujas a un peatón lo envuelve', async ({ page }) => {
+test('disparar el AK-47 a un peatón lo hiere y le baja la vida', async ({ page }) => {
   await ready(page);
   await expect(async () => {
     const id = await aimAtPedestrian(page);
-    // Solo cuenta un disparo de este intento (no uno de un intento anterior al mismo peatón).
     const since = await lastTime(page);
     await page.keyboard.press('KeyK');
-    await expect.poll(() => shotAt(page, id, since), { timeout: 1500 }).not.toBeNull();
-    expect((await shotAt(page, id, since))!.detail).toBe('bubble');
-    const reaction = await page.evaluate((id) => window.__ccc!.pedestrians().find((p) => p.id === id)?.reaction, id);
-    expect(['bubbled', 'dizzy', 'knocked', 'shove']).toContain(reaction);
+    await expect.poll(() => shotAt(page, id, since), { timeout: 2000 }).not.toBeNull();
+    expect((await shotAt(page, id, since))!.detail).toBe('ak47');
+    const ped = await page.evaluate((id) => window.__ccc!.pedestrians().find((p) => p.id === id), id);
+    expect(ped).toBeDefined();
+    expect(ped!.wounded).toBe(true);
+    expect(ped!.hp).toBeLessThan(ped!.maxHp);
   }).toPass({ timeout: 15_000 });
 });
 
-test('cambiar al cañón y estallar confeti', async ({ page }) => {
+test('una ráfaga de AK-47 derriba a un peatón con npc_downed', async ({ page }) => {
   await ready(page);
-  await page.evaluate(() => window.__ccc!.giveWeapon('confetti'));
-  await page.keyboard.press('KeyQ');
-  await expect.poll(() => page.evaluate(() => window.__ccc!.weapons().current)).toBe('confetti');
-  await page.evaluate(() => window.__ccc!.aimAt(null));
-  await page.keyboard.press('KeyK');
-  await expect
-    .poll(() => page.evaluate(() => window.__ccc!.incidents().some((i) => i.type === 'shot_fired' && i.detail === 'confetti')))
-    .toBe(true);
-  expect((await page.evaluate(() => window.__ccc!.weapons())).ammo.confetti.mag).toBe(2);
+  await expect(async () => {
+    const id = await aimAtPedestrian(page);
+    await page.keyboard.down('KeyK');
+    await expect
+      .poll(
+        () => page.evaluate((id) => window.__ccc!.incidents().some((i) => i.type === 'npc_downed' && i.target === id), id),
+        { timeout: 3000 },
+      )
+      .toBe(true);
+    await page.keyboard.up('KeyK');
+    const ped = await page.evaluate((id) => window.__ccc!.pedestrians().find((p) => p.id === id), id);
+    if (ped) {
+      expect(ped.hp).toBe(0);
+      expect(ped.reaction).toBe('downed');
+    }
+  }).toPass({ timeout: 20_000 });
 });
 
-test('la munición baja y se recarga sola', async ({ page }) => {
+test('la munición del AK-47 baja y se recarga sola al vaciar el cargador', async ({ page }) => {
   await ready(page);
   await page.evaluate(() => window.__ccc!.aimAt(null));
-  const start = await page.evaluate(() => window.__ccc!.weapons().ammo.bubble);
+  const start = await page.evaluate(() => window.__ccc!.weapons().ammo.ak47);
   await page.keyboard.down('KeyK');
-  // Al vaciar el cargador recarga sola: 12 tiros pasan de la reserva al cargador.
   await expect
-    .poll(() => page.evaluate(() => window.__ccc!.weapons().ammo.bubble.reserve), { timeout: 6000 })
+    .poll(() => page.evaluate(() => window.__ccc!.weapons().ammo.ak47.reserve), { timeout: 15_000 })
     .toBe(start.reserve - start.mag);
   await page.keyboard.up('KeyK');
-  const fired = await page.evaluate(() => window.__ccc!.incidents().filter((i) => i.type === 'shot_fired').length);
-  expect(fired).toBeGreaterThanOrEqual(12);
+  const after = await page.evaluate(() => window.__ccc!.weapons().ammo.ak47);
+  expect(after.mag).toBeGreaterThan(0);
+  expect(after.reserve).toBe(start.reserve - start.mag);
 });
 
-test('pisar una cajita de munición la toma', async ({ page }) => {
+test('pisar una cajita de munición suma balas del AK-47', async ({ page }) => {
   await ready(page);
-  const box = await page.evaluate(() => window.__ccc!.pickups().find((p) => p.kind === 'ammo' && p.weapon === 'bubble')!);
-  const before = await page.evaluate(() => window.__ccc!.weapons().ammo.bubble.reserve);
+  const box = await page.evaluate(() => window.__ccc!.pickups().find((p) => p.kind === 'ammo' && p.weapon === 'ak47')!);
+  const before = await page.evaluate(() => window.__ccc!.weapons().ammo.ak47.reserve);
   await page.evaluate((b) => window.__ccc!.teleport(b.x, 0.5, b.z), box);
   await expect
     .poll(() => page.evaluate(() => window.__ccc!.incidents().some((i) => i.type === 'pickup_taken')), { timeout: 3000 })
     .toBe(true);
-  expect(await page.evaluate(() => window.__ccc!.weapons().ammo.bubble.reserve)).toBeGreaterThan(before);
+  expect(await page.evaluate(() => window.__ccc!.weapons().ammo.ak47.reserve)).toBeGreaterThan(before);
 });
 
-test('el confeti empuja a un auto estacionado', async ({ page }) => {
+test('el HUD muestra el AK-47 y baja la munición al disparar', async ({ page }) => {
   await ready(page);
-  await page.evaluate(() => window.__ccc!.giveWeapon('confetti'));
+  const hud = page.locator('.weapon-hud');
+  await expect(hud).toHaveAttribute('data-weapon', 'ak47');
+  await expect(hud).toHaveAttribute('data-ammo', '30 / 90');
+  await page.evaluate(() => window.__ccc!.aimAt(null));
+  await page.keyboard.press('KeyK');
+  await expect.poll(() => page.evaluate(() => window.__ccc!.weapons().ammo.ak47.mag)).toBeLessThan(30);
+  const { mag, reserve } = await page.evaluate(() => window.__ccc!.weapons().ammo.ak47);
+  await expect(hud).toHaveAttribute('data-ammo', `${mag} / ${reserve}`);
+});
+
+test('en el móvil, Disparar dispara el AK-47', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'solo con controles táctiles');
+  await ready(page);
+  const shootBtn = page.locator('.touch-btn[data-action="shoot"]');
+  await expect(shootBtn).toBeVisible();
+  await page.evaluate(() => window.__ccc!.aimAt(null));
+  await shootBtn.tap();
+  await expect
+    .poll(() => page.evaluate(() => window.__ccc!.incidents().some((i) => i.type === 'shot_fired' && i.detail === 'ak47')))
+    .toBe(true);
+});
+
+test('recoger la bazuca la equipa sola, Q cambia entre armas y disparar derriba de un cohetazo', async ({ page }) => {
+  await ready(page);
+  const box = await page.evaluate(() => window.__ccc!.pickups().find((p) => p.kind === 'weapon' && p.weapon === 'bazooka')!);
+  expect(box).toBeDefined();
+  await page.evaluate((b) => window.__ccc!.teleport(b.x, 0.5, b.z), box);
+  const hud = page.locator('.weapon-hud');
+  await expect(hud).toHaveAttribute('data-weapon', 'bazooka', { timeout: 3000 });
+  await expect(hud).toHaveAttribute('data-ammo', '1 / 4');
+  // Q alterna de vuelta al AK-47 y nuevamente a la bazuca.
   await page.keyboard.press('KeyQ');
-  const car = await page.evaluate(() => window.__ccc!.vehicles().find((v) => v.occupiedBy === 'none' && v.speed < 0.1)!);
-  const offsets: [number, number][] = [
-    [3.2, 0],
-    [-3.2, 0],
-    [0, 3.2],
-    [0, -3.2],
-  ];
-  let i = 0;
+  await expect(hud).toHaveAttribute('data-weapon', 'ak47');
+  await page.keyboard.press('KeyQ');
+  await expect(hud).toHaveAttribute('data-weapon', 'bazooka');
+
   await expect(async () => {
-    const [dx, dz] = offsets[i++ % offsets.length]!;
-    await page.evaluate(
-      ({ c, dx, dz }) => {
-        window.__ccc!.teleport(c.x + dx, 0.5, c.z + dz);
-        window.__ccc!.aimAt(c.x, c.z);
-      },
-      { c: car, dx, dz },
-    );
-    await page.waitForTimeout(300);
+    const id = await aimAtPedestrian(page);
     await page.keyboard.press('KeyK');
     await expect
       .poll(
-        () => page.evaluate((id) => window.__ccc!.incidents().some((i) => i.type === 'vehicle_shot' && i.target === id), car.id),
-        { timeout: 1500 },
+        () => page.evaluate((id) => window.__ccc!.incidents().some((i) => i.type === 'npc_downed' && i.target === id && i.detail === 'bazooka'), id),
+        { timeout: 3000 },
       )
       .toBe(true);
-  }).toPass({ timeout: 20_000 });
-  await expect
-    .poll(
-      () =>
-        page.evaluate((c) => {
-          const now = window.__ccc!.vehicles().find((v) => v.id === c.id)!;
-          return Math.hypot(now.x - c.x, now.z - c.z);
-        }, car),
-      { timeout: 2000 },
-    )
-    .toBeGreaterThan(0.1);
-});
-
-test('el HUD muestra el arma y baja la munición al disparar', async ({ page }) => {
-  await ready(page);
-  const hud = page.locator('.weapon-hud');
-  await expect(hud).toHaveAttribute('data-weapon', 'bubble');
-  await expect(hud).toHaveAttribute('data-ammo', '12 / 48');
-  await page.evaluate(() => window.__ccc!.aimAt(null));
-  await page.keyboard.press('KeyK');
-  // Bajo carga un toque puede durar más que la cadencia: el HUD debe reflejar la munición real.
-  await expect.poll(() => page.evaluate(() => window.__ccc!.weapons().ammo.bubble.mag)).toBeLessThan(12);
-  const { mag, reserve } = await page.evaluate(() => window.__ccc!.weapons().ammo.bubble);
-  await expect(hud).toHaveAttribute('data-ammo', `${mag} / ${reserve}`);
-  await page.evaluate(() => window.__ccc!.giveWeapon('confetti'));
-  await page.keyboard.press('KeyQ');
-  await expect(hud).toHaveAttribute('data-weapon', 'confetti');
-});
-
-test('en el móvil, ¡Fiu! dispara y Cambiar cambia de arma', async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'solo con controles táctiles');
-  await ready(page);
-  const fiu = page.locator('.touch-btn[data-action="shoot"]');
-  const swap = page.locator('.touch-btn[data-action="switchWeapon"]');
-  await expect(fiu).toBeVisible();
-  await expect(swap).toBeVisible();
-  await page.evaluate(() => window.__ccc!.aimAt(null));
-  await fiu.tap();
-  await expect
-    .poll(() => page.evaluate(() => window.__ccc!.incidents().some((i) => i.type === 'shot_fired')))
-    .toBe(true);
-  await page.evaluate(() => window.__ccc!.giveWeapon('confetti'));
-  await swap.tap();
-  await expect.poll(() => page.evaluate(() => window.__ccc!.weapons().current)).toBe('confetti');
+  }).toPass({ timeout: 15_000 });
 });

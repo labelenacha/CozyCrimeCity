@@ -229,8 +229,10 @@ body[data-ready='true'] .loading {
 }
 
 .weapon-hud .icon {
-  width: 34px;
-  height: 34px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
   border: 3px solid #fff;
   border-radius: 50%;
   box-shadow: inset 0 -4px 0 rgb(107 74 58 / 0.15);
@@ -362,4 +364,273 @@ body[data-ready='true'] .loading {
 .caught-banner.visible {
   opacity: 1;
   transform: translate(-50%, -50%) rotate(-3deg) scale(1);
+}
+
+
+/* ---------- HUD Hotline Miami (Combo, Rango, Máscaras, Reinicio Instantáneo) ---------- */
+.hotline-hud {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hl-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  background: rgb(255 248 240 / 0.88);
+  border: 3px solid #ff4f9a;
+  box-shadow: 0 4px 0 rgb(107 74 58 / 0.28), 0 0 18px rgb(255 79 154 / 0.25);
+  min-width: 210px;
+}
+
+.hl-score-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hl-rank {
+  display: inline-grid;
+  place-items: center;
+  min-width: 34px;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 10px;
+  font-weight: 900;
+  font-size: 1rem;
+  color: #fff;
+  background: #6b4a3a;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.35);
+}
+
+.hl-rank[data-rank='S'],
+.hl-rank[data-rank='A+'] {
+  background: linear-gradient(135deg, #ff3e8a, #ff9f43);
+  box-shadow: 0 0 12px rgb(255 62 138 / 0.6);
+}
+
+.hl-rank[data-rank='A'],
+.hl-rank[data-rank='B'] {
+  background: linear-gradient(135deg, #00b8d4, #6c5ce7);
+}
+
+.hl-score {
+  font-size: 1.05rem;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  color: #3d2438;
+}
+
+.hl-combo {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.hl-combo.hidden {
+  display: none;
+}
+
+.hl-combo-text {
+  font-size: 0.95rem;
+  font-weight: 900;
+  color: #ff2e82;
+  letter-spacing: 0.05em;
+}
+
+.hl-combo-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: rgb(107 74 58 / 0.16);
+  overflow: hidden;
+}
+
+.hl-combo-fill {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #00e5ff, #ff4f9a);
+  border-radius: 999px;
+}
+
+.hl-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.hl-pill {
+  border: 2px solid #fff;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  color: #3d2438;
+  background: var(--mask-bg, #ffe0b5);
+  box-shadow: 0 2px 0 rgb(107 74 58 / 0.25);
+  transition: transform 0.08s ease;
+}
+
+.hl-pill:active {
+  transform: translateY(1px);
+}
+
+.hl-mode-pill {
+  background: #e3f2fd;
+}
+
+.hl-mode-pill.active {
+  background: #ff3e8a;
+  color: #fff;
+  box-shadow: 0 2px 0 #8a1647, 0 0 12px rgb(255 62 138 / 0.55);
+}
+
+.hl-audio-pill {
+  background: #d8f5e3;
+}
+
+.hl-audio-pill.muted {
+  background: #ece0cc;
+  opacity: 0.75;
+}
+
+.hl-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hl-feed-item {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #b51764;
+  text-shadow: 0 1px 0 rgb(255 255 255 / 0.9);
+}
+
+.hl-exec-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: max(68px, calc(env(safe-area-inset-bottom) + 54px));
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ff3e8a, #ff793f);
+  color: #fff;
+  font-weight: 900;
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  border: 3px solid #fff;
+  box-shadow: 0 4px 0 rgb(107 74 58 / 0.3), 0 0 18px rgb(255 62 138 / 0.55);
+}
+
+.hl-exec-prompt.hidden {
+  display: none;
+}
+
+.hl-flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+  opacity: 0;
+  transition: opacity 0.04s linear;
+}
+
+.hl-flash[data-kind='hit'] {
+  background: radial-gradient(circle, transparent 48%, rgb(255 220 120 / 0.75) 100%);
+}
+
+.hl-flash[data-kind='kill'] {
+  background: radial-gradient(circle, transparent 42%, rgb(255 46 130 / 0.85) 100%);
+}
+
+.hl-flash[data-kind='combo'] {
+  background: radial-gradient(circle, transparent 45%, rgb(0 229 255 / 0.7) 100%);
+}
+
+.hl-flash[data-kind='death'] {
+  background: radial-gradient(circle, rgb(255 30 80 / 0.25) 20%, rgb(160 10 45 / 0.95) 100%);
+}
+
+.hl-death-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: rgb(26 11 32 / 0.62);
+  backdrop-filter: blur(4px);
+}
+
+.hl-death-overlay.hidden {
+  display: none;
+}
+
+.hl-death-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 32px;
+  max-width: min(460px, 90vw);
+  border-radius: 26px;
+  background: #fff6ee;
+  border: 4px solid #ff3e8a;
+  box-shadow: 0 10px 0 rgb(61 36 56 / 0.35), 0 0 36px rgb(255 62 138 / 0.5);
+  text-align: center;
+}
+
+.hl-death-title {
+  font-size: 2rem;
+  font-weight: 900;
+  color: #ff2e82;
+  letter-spacing: 0.08em;
+}
+
+.hl-death-reason {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #6b4a3a;
+}
+
+.hl-death-rank {
+  padding: 6px 20px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #ff3e8a, #ff9f43);
+  color: #fff;
+  font-size: 1.5rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+.hl-death-stats {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #4f3448;
+  line-height: 1.45;
+}
+
+.hl-restart-btn {
+  margin-top: 6px;
+  padding: 12px 22px;
+  border-radius: 999px;
+  border: 3px solid #fff;
+  background: linear-gradient(135deg, #00c6ff, #ff3e8a);
+  color: #fff;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 4px 0 rgb(61 36 56 / 0.35);
 }
