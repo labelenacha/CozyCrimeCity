@@ -73,10 +73,21 @@ test('la munición del AK-47 baja y se recarga sola al vaciar el cargador', asyn
   await page.evaluate(() => window.__ccc!.aimAt(null));
   const start = await page.evaluate(() => window.__ccc!.weapons().ammo.ak47);
   await page.keyboard.down('KeyK');
-  await expect
-    .poll(() => page.evaluate(() => window.__ccc!.weapons().ammo.ak47.reserve), { timeout: 15_000 })
-    .toBe(start.reserve - start.mag);
-  await page.keyboard.up('KeyK');
+  try {
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            // Evita que la policía arreste al gatito durante la ráfaga y reinicie la reserva.
+            if (window.__ccc!.wanted().level > 0) window.__ccc!.setWanted(0);
+            return window.__ccc!.weapons().ammo.ak47.reserve;
+          }),
+        { timeout: 15_000 },
+      )
+      .toBe(start.reserve - start.mag);
+  } finally {
+    await page.keyboard.up('KeyK');
+  }
   const after = await page.evaluate(() => window.__ccc!.weapons().ammo.ak47);
   expect(after.mag).toBeGreaterThan(0);
   expect(after.reserve).toBe(start.reserve - start.mag);
