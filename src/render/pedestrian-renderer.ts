@@ -193,7 +193,6 @@ export class PedestrianRenderer {
       hull.position.copy(mesh.position);
       hull.quaternion.copy(mesh.quaternion);
       hull.scale.copy(mesh.scale);
-      hull.frustumCulled = false;
       hull.name = `${mesh.name}_outline`;
       mesh.parent?.add(hull);
     }
@@ -252,8 +251,9 @@ export class PedestrianRenderer {
     this.activeIds.clear();
     const stepDt = Math.min(Math.max(dt, 0), 0.1);
 
+    const effectiveRadius = Math.min(viewRadius, 16);
     for (const p of system.peds) {
-      if (Math.hypot(p.x - viewCenter.x, p.z - viewCenter.z) > viewRadius) continue;
+      if (Math.hypot(p.x - viewCenter.x, p.z - viewCenter.z) > effectiveRadius) continue;
       this.activeIds.add(p.id);
       this.drawPed(p, system.anim(p), stepDt);
     }
@@ -269,6 +269,8 @@ export class PedestrianRenderer {
 
     for (const [k, mesh] of Object.entries(this.parts)) {
       mesh.count = this.counts[k]!;
+      mesh.visible = mesh.count > 0;
+      if (!mesh.visible) continue;
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }

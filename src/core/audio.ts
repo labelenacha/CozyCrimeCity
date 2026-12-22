@@ -329,4 +329,37 @@ export class HotlineAudio {
     osc.start(now);
     osc.stop(now + 0.2 + k * 0.12);
   }
+
+  /** Estallido grave y expansivo para explosiones de vehículos. */
+  playExplosion(): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Retumbo largo y grave + chasquido de fuego.
+    this.playNoise(0.95, 220, 0.65);
+    this.playNoise(0.55, 920, 0.36);
+
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(115, now);
+    sub.frequency.exponentialRampToValueAtTime(22, now + 0.8);
+    subGain.gain.setValueAtTime(0.62, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+    sub.connect(subGain);
+    subGain.connect(this.masterGain);
+    sub.start(now);
+    sub.stop(now + 0.88);
+
+    const crunch = this.ctx.createOscillator();
+    const crunchGain = this.ctx.createGain();
+    crunch.type = 'sawtooth';
+    crunch.frequency.setValueAtTime(86, now);
+    crunch.frequency.exponentialRampToValueAtTime(24, now + 0.55);
+    crunchGain.gain.setValueAtTime(0.32, now);
+    crunchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+    crunch.connect(crunchGain);
+    crunchGain.connect(this.masterGain);
+    crunch.start(now);
+    crunch.stop(now + 0.62);
+  }
 }

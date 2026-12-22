@@ -36,6 +36,10 @@ export type IncidentType =
   | 'vehicle_shot'
   /** Choque fuerte entre dos vehículos (`detail`: `car_vs_moto` | `car_vs_car` | `moto_vs_moto`). */
   | 'vehicle_crash'
+  /** Un vehículo empezó a arder con humo rojo y fuego en el motor. */
+  | 'vehicle_burning'
+  /** Un vehículo explotó con onda expansiva y hongo de fuego. */
+  | 'vehicle_exploded'
   /** El gatito tomó una cajita (`detail`: id del arma). */
   | 'pickup_taken'
   /** Cambió el nivel de búsqueda (`detail`: nivel nuevo, 0–5) (H7). */

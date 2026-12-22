@@ -11,6 +11,7 @@ import { ProjectilePool, type ProjectileHit, type ProjectileWorld } from '../sys
 import { ThrowableSystem } from '../systems/throwables';
 import { pickAimTarget } from '../systems/weapons';
 import { TrafficSystem, type Obstacle } from '../systems/traffic';
+import { worldDirToVehicleLocal, worldPointToVehicleLocal } from '../systems/vehicle-damage';
 import { CRIME_POINTS, POLICE, POLICE_LEVELS, POLICE_VICTIM_BONUS, WANTED } from '../data/wanted';
 import { WITNESS } from '../data/combat';
 import { isDown } from '../systems/pedestrians';
@@ -125,6 +126,7 @@ export class CityLife {
     this.incidents.on('npc_hit', witness);
     this.incidents.on('npc_run_over', witness);
     this.incidents.on('npc_shot', witness);
+    this.incidents.on('vehicle_exploded', witness);
     // Búsqueda (H7): los delitos vistos suman puntos; un chismoso que llama sube a 1.
     this.incidents.on('*', (inc) => this.onCrime(inc));
     this.incidents.on('police_called', () => this.applyWanted(reportPoliceCall(this.wanted)));
@@ -477,6 +479,34 @@ export class CityLife {
         if (!v) continue;
         const isBlast = WEAPONS[hit.weapon].burstRadius > 0;
         this.incidents.emit({ type: 'vehicle_shot', x: v.currentPos.x, z: v.currentPos.z, time: this.time, actor: 'player', target: id, detail: hit.weapon });
+        const localPt = worldPointToVehicleLocal(
+          hit.x,
+          v.currentPos.y,
+          hit.z,
+          v.currentPos.x,
+          v.currentPos.y,
+          v.currentPos.z,
+          v.yaw,
+        );
+        const localDir = worldDirToVehicleLocal(hit.dirX, 0, hit.dirZ, v.yaw);
+        const dmgRes = v.applyImpact({
+          damage: isBlast ? 58 : 8,
+          lx: localPt.x,
+          ly: localPt.y,
+          lz: localPt.z,
+          nx: localDir.x,
+          ny: 0.05,
+          nz: localDir.z,
+          radius: isBlast ? 1.0 : 0.36,
+          depth: isBlast ? 0.22 : 0.05,
+          explosive: isBlast,
+        });
+        if (dmgRes.justIgnited) {
+          this.incidents.emit({ type: 'vehicle_burning', x: v.currentPos.x, z: v.currentPos.z, time: this.time, target: v.id });
+        }
+        if (dmgRes.justExploded) {
+          this.incidents.emit({ type: 'vehicle_exploded', x: v.currentPos.x, z: v.currentPos.z, time: this.time, target: v.id });
+        }
         if (this.isTraffic(v)) {
           this.traffic.startle(id, isBlast ? STARTLE_TIME * 2 : STARTLE_TIME);
         } else {

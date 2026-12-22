@@ -5,6 +5,16 @@ import {
   type DriveInput,
 } from '../systems/driving';
 import type { VehicleLaunchImpulse } from '../systems/vehicle-collisions';
+import {
+  applyVehicleImpact,
+  createVehicleDamage,
+  engineWorldPosition,
+  resetVehicleDamage,
+  stepVehicleDamage,
+  type VehicleDamageState,
+  type VehicleImpactInput,
+  type VehicleImpactResult,
+} from '../systems/vehicle-damage';
 import { VEHICLES, type Vec3Like, type VehicleKind, type VehicleSpawnDef, type VehicleSpec } from '../data/vehicles';
 import type { Rapier } from '../world/physics';
 
@@ -54,6 +64,8 @@ export class Vehicle {
   active = true;
   /** Segundos restantes de vuelo/derrape libre tras un choque fuerte (estilo GTA). */
   crashTimer = 0;
+  /** Estado de daño, abolladuras, humo/fuego y explosión del vehículo. */
+  readonly damage: VehicleDamageState;
   private rapier: Rapier;
 
   constructor(rapier: Rapier, world: RAPIER.World, spawn: VehicleSpawnDef) {
@@ -64,6 +76,7 @@ export class Vehicle {
     this.driverColor = spawn.driverColor ?? '#d9b5e8';
     this.occupiedBy = spawn.hasDriver ? 'npc' : 'none';
     this.spawn = spawn;
+    this.damage = createVehicleDamage(spawn.kind);
     this.rapier = rapier;
 
     const s = this.spec;
@@ -130,12 +143,12 @@ export class Vehicle {
    * Si el jugador no está conduciendo, aplica freno de estacionamiento suave.
    */
   update(input: DriveInput | null, dt: number, excludeColliderHandle?: number): void {
-    const driveInput = input ?? IDLE_INPUT;
+    const driveInput = this.isExploded ? IDLE_INPUT : (input ?? IDLE_INPUT);
     const forwardSpeed = this.controller.currentVehicleSpeed();
     const cmd = computeDriveCommand(driveInput, forwardSpeed, this.spec, dt, this.steerAngle);
 
     this.steerAngle = cmd.steerAngle;
-    this.isDrifting = input !== null && cmd.isDrifting;
+    this.isDrifting = !this.isExploded && input !== null && cmd.isDrifting;
 
     // Tracción integral (45 % adelante / 55 % atrás) para salidas explosivas sin patinar, dirección adelante.
     this.controller.setWheelSteering(0, cmd.steerAngle);
@@ -145,7 +158,7 @@ export class Vehicle {
 
     const crashing = this.crashTimer > 0;
     if (crashing) this.crashTimer = Math.max(0, this.crashTimer - dt);
-    const stunnedDrive = input !== null && this.crashTimer > 0.25;
+    const stunnedDrive = this.isExploded || (input !== null && this.crashTimer > 0.25);
 
     const frontForce = stunnedDrive ? 0 : cmd.engineForce * 0.225;
     const rearForce = stunnedDrive ? 0 : cmd.engineForce * 0.275;
@@ -154,11 +167,11 @@ export class Vehicle {
     this.controller.setWheelEngineForce(2, rearForce);
     this.controller.setWheelEngineForce(3, rearForce);
 
-    const brake = crashing && input === null
+    const brake = crashing && (input === null || this.isExploded)
       ? 0
-      : stunnedDrive
+      : stunnedDrive && !this.isExploded
         ? 0
-        : input === null
+        : input === null || this.isExploded
           ? this.spec.brakeForce * 0.8
           : cmd.brakeForce;
     for (let i = 0; i < 4; i++) {
@@ -230,6 +243,31 @@ export class Vehicle {
     this.crashTimer = Math.max(this.crashTimer, impulse.duration);
   }
 
+  /** ¿El vehículo ya explotó y quedó inutilizable? */
+  get isExploded(): boolean {
+    return this.damage.stage === 'exploded';
+  }
+
+  /** Aplica daño y una abolladura localizada al chasis. */
+  applyImpact(impact: VehicleImpactInput): VehicleImpactResult {
+    return applyVehicleImpact(this.damage, impact);
+  }
+
+  /** Avanza el temporizador de fuego/humo; devuelve `true` en el paso exacto en que explota. */
+  stepDamage(dt: number): boolean {
+    return stepVehicleDamage(this.damage, dt);
+  }
+
+  /** Restaura la vida y limpia todas las abolladuras. */
+  resetDamage(): void {
+    resetVehicleDamage(this.damage);
+  }
+
+  /** Posición del motor en el mundo (de donde salen el humo y el fuego). */
+  engineWorldPosition(): Vec3Like {
+    return engineWorldPosition(this.currentPos, this.yaw, this.spec);
+  }
+
   placeAt(x: number, z: number, yaw: number): void {
     const half = yaw * 0.5;
     const rot = { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) };
@@ -245,6 +283,7 @@ export class Vehicle {
     this.speed = 0;
     this.steerAngle = 0;
     this.crashTimer = 0;
+    this.resetDamage();
     this.syncFromPhysics();
     Object.assign(this.previousPos, this.currentPos);
     Object.assign(this.previousQuat, this.currentQuat);
@@ -331,6 +370,7 @@ export class Vehicle {
     this.steerAngle = 0;
     this.speed = 0;
     this.crashTimer = 0;
+    this.resetDamage();
     this.syncFromPhysics();
     Object.assign(this.previousPos, this.currentPos);
     Object.assign(this.previousQuat, this.currentQuat);

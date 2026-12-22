@@ -330,7 +330,11 @@ export class PedestrianSystem {
    * huyen y los chismosos se quedan mirando; ante una travesura, además llaman a la policía.
    */
   onIncident(inc: Incident, emit?: (incident: Incident) => void): void {
-    const mischief = inc.type === 'npc_hit' || inc.type === 'npc_run_over' || inc.type === 'npc_shot';
+    const mischief =
+      inc.type === 'npc_hit' ||
+      inc.type === 'npc_run_over' ||
+      inc.type === 'npc_shot' ||
+      inc.type === 'vehicle_exploded';
     if (inc.type !== 'vehicle_stolen' && !mischief) return;
     for (const p of this.peds) {
       if (p.id === inc.target || p.role === 'police' || DOWN.has(p.reaction)) continue;
@@ -539,6 +543,76 @@ export class PedestrianSystem {
     p.reactTimer = WOUND.flinchTime;
     ctx.emit({ type: 'npc_wounded', x: p.x, z: p.z, time: ctx.time, actor: 'player', target: p.id, detail: String(p.hp), dirX, dirZ });
     return 'wounded';
+  }
+
+  /**
+   * Onda expansiva de una explosión de vehículo: daña y empuja lejos a los peatones alrededor
+   * (los más cercanos mueren/caen al instante; los más alejados quedan heridos).
+   */
+  blast(
+    ex: number,
+    ez: number,
+    radius: number,
+    lethalRadius: number,
+    maxDamage: number,
+    pushSpeed: number,
+    ctx: Pick<PedContext, 'time' | 'emit'>,
+  ): number {
+    let affected = 0;
+    for (const p of this.peds) {
+      if (p.gone || p.reaction === 'shattered' || p.reaction === 'poof') continue;
+      const dx = p.x - ex;
+      const dz = p.z - ez;
+      const dist = Math.hypot(dx, dz);
+      if (dist > radius) continue;
+
+      const len = dist > 1e-3 ? dist : 1;
+      const dirX = dist > 1e-3 ? dx / len : 1;
+      const dirZ = dist > 1e-3 ? dz / len : 0;
+      const falloff = Math.max(0.2, Math.min(1, 1 - dist / radius));
+      const dmg = dist <= lethalRadius ? maxDamage : Math.round(maxDamage * falloff);
+
+      p.hp = Math.max(0, p.hp - dmg);
+      p.wounded = true;
+      p.hitFlash = 1;
+      p.bleedTimer = WOUND.bleedInterval;
+      p.retaliate = false;
+      this.strike(p, ex, ez, pushSpeed * falloff, ctx.time);
+      affected++;
+
+      if (p.hp <= 0) {
+        p.reaction = 'downed';
+        p.reactTimer = WOUND.downedTime;
+        p.vy = 0;
+        this.freeBench(p);
+        ctx.emit({
+          type: 'npc_downed',
+          x: p.x,
+          z: p.z,
+          time: ctx.time,
+          actor: 'explosion',
+          target: p.id,
+          detail: 'explosion',
+          dirX,
+          dirZ,
+        });
+      } else {
+        p.reaction = 'wounded_hit';
+        p.reactTimer = WOUND.flinchTime;
+        ctx.emit({
+          type: 'npc_wounded',
+          x: p.x,
+          z: p.z,
+          time: ctx.time,
+          actor: 'explosion',
+          target: p.id,
+          detail: String(p.hp),
+          dirX,
+          dirZ,
+        });
+      }
+    }
+    return affected;
   }
 
   /** Pegarle a alguien en el suelo: desaparece en un *puff* (nunca queda tirado). */

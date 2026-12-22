@@ -82,6 +82,7 @@ export class ProjectileRenderer {
     mesh.name = `weapon_${name}`;
     mesh.frustumCulled = false;
     mesh.count = 0;
+    mesh.visible = false;
     this.root.add(mesh);
     return mesh;
   }
@@ -100,7 +101,8 @@ export class ProjectileRenderer {
     }
     for (const id of WEAPON_ORDER) {
       this.shots[id].count = n[id];
-      this.shots[id].instanceMatrix.needsUpdate = true;
+      this.shots[id].visible = n[id] > 0;
+      if (n[id] > 0) this.shots[id].instanceMatrix.needsUpdate = true;
     }
 
     for (let i = 0; i < pickups.length; i++) {

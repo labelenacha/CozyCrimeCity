@@ -14,6 +14,7 @@ const WORDS = {
   click: { text: '¡clic!', fill: '#ece0cc' },
   alto: { text: '¡alto!', fill: '#bcd0f2' },
   boom: { text: '¡bum!', fill: '#ff9b54' },
+  kaboom: { text: '¡KABOOM!', fill: '#ff5a36' },
   exec: { text: '¡ZAS!', fill: '#ff4f9a' },
   ko: { text: '¡K.O.!', fill: '#7ce8ff' },
 } as const;
@@ -22,7 +23,7 @@ export type EffectWord = keyof typeof WORDS;
 const OUTLINE = '#6b4a3a';
 const FONT = "800 72px ui-rounded, 'SF Pro Rounded', 'Nunito', 'Varela Round', system-ui, sans-serif";
 
-type Kind = 'word' | 'star' | 'dust' | 'puff' | 'blood' | 'flash' | 'spark';
+type Kind = 'word' | 'star' | 'dust' | 'puff' | 'blood' | 'flash' | 'spark' | 'smoke' | 'fire' | 'mushroom';
 
 /** Tonos carmesí/rojo oscuro de sangre estilizada. */
 const BLOOD_COLORS = ['#c41e24', '#9e1218', '#dc2626', '#7f0e14'];
@@ -104,7 +105,7 @@ export class CozyEffects {
   private readonly bloodPoolTex: THREE.Texture;
   private readonly flashTex: THREE.Texture;
 
-  constructor(capacity = 220, poolCapacity = 64, gibCapacity = 320) {
+  constructor(capacity = 380, poolCapacity = 64, gibCapacity = 320) {
     this.root.name = 'cozy_effects';
     this.starTex = canvasTexture(64, 64, drawStar);
     this.cloudTex = canvasTexture(64, 64, drawCloud);
@@ -329,16 +330,223 @@ export class CozyEffects {
   }
 
   /** Onda acústica expansiva al disparar un arma ruidosa (muestra el alcance del cebo sonoro). */
-  soundWave(x: number, groundY: number, z: number, radius: number): void {
+  soundWave(x: number, groundY: number, z: number, radius: number, color = '#00e5ff', life = 0.48): void {
     const r = this.rings.find((o) => !o.mesh.visible) ?? this.rings[0];
     if (!r) return;
     r.age = 0;
-    r.life = 0.48;
+    r.life = life;
     r.maxRadius = Math.min(radius, 18);
     r.mesh.position.set(x, groundY + 0.06, z);
     r.mesh.scale.setScalar(0.5);
-    r.material.opacity = 0.42;
+    r.material.color.set(color);
+    r.material.opacity = 0.55;
     r.mesh.visible = true;
+  }
+
+  /** Humo que sube desde el motor de un vehículo dañado (claro al inicio, gris oscuro cuando empeora). */
+  engineSmoke(x: number, y: number, z: number, heavy: boolean): void {
+    const colors = heavy ? ['#524c49', '#6e6763', '#3b3634'] : ['#d6d1cc', '#beb8b2', '#e5e0db'];
+    const count = heavy ? 2 : 1;
+    for (let i = 0; i < count; i++) {
+      const p = this.take('smoke');
+      if (!p) break;
+      p.material.map = this.cloudTex;
+      p.material.color.set(colors[Math.floor(Math.random() * colors.length)]!);
+      p.material.depthTest = true;
+      this.launch(
+        p,
+        x + (Math.random() - 0.5) * 0.32,
+        y + Math.random() * 0.14,
+        z + (Math.random() - 0.5) * 0.32,
+        (Math.random() - 0.5) * 0.55,
+        (heavy ? 1.5 : 1.15) + Math.random() * 0.65,
+        (Math.random() - 0.5) * 0.55,
+        (heavy ? 0.95 : 0.78) + Math.random() * 0.3,
+        (heavy ? 0.46 : 0.32) + Math.random() * 0.18,
+      );
+    }
+  }
+
+  /** Humo rojo y llamas saliendo del motor cuando el vehículo está ardiendo a punto de explotar. */
+  engineFire(x: number, y: number, z: number, urgency = 0.5): void {
+    const redSmokeColors = ['#c9382a', '#a62620', '#d9482e', '#6e2320'];
+    const flameColors = ['#ff3b1f', '#ff6a22', '#ffae34', '#ffe066'];
+
+    // Humo rojo espeso subiendo del motor.
+    const smokeCount = urgency > 0.6 ? 2 : 1;
+    for (let i = 0; i < smokeCount; i++) {
+      const s = this.take('smoke');
+      if (!s) break;
+      s.material.map = this.cloudTex;
+      s.material.color.set(redSmokeColors[Math.floor(Math.random() * redSmokeColors.length)]!);
+      s.material.depthTest = true;
+      this.launch(
+        s,
+        x + (Math.random() - 0.5) * 0.42,
+        y + 0.12 + Math.random() * 0.18,
+        z + (Math.random() - 0.5) * 0.42,
+        (Math.random() - 0.5) * 0.75,
+        2.0 + Math.random() * 0.9 + urgency * 0.6,
+        (Math.random() - 0.5) * 0.75,
+        0.9 + Math.random() * 0.3,
+        0.52 + urgency * 0.28 + Math.random() * 0.2,
+      );
+    }
+
+    // Llamas vivas saliendo del capó.
+    const flameCount = urgency > 0.5 ? 2 : 1;
+    for (let i = 0; i < flameCount; i++) {
+      const f = this.take('fire');
+      if (!f) break;
+      f.material.map = this.cloudTex;
+      f.material.color.set(flameColors[Math.floor(Math.random() * flameColors.length)]!);
+      f.material.depthTest = true;
+      this.launch(
+        f,
+        x + (Math.random() - 0.5) * 0.34,
+        y + 0.05 + Math.random() * 0.14,
+        z + (Math.random() - 0.5) * 0.34,
+        (Math.random() - 0.5) * 0.5,
+        1.5 + Math.random() * 0.9 + urgency * 0.7,
+        (Math.random() - 0.5) * 0.5,
+        0.34 + Math.random() * 0.16,
+        0.42 + urgency * 0.24 + Math.random() * 0.16,
+      );
+    }
+
+    if (Math.random() < 0.35 + urgency * 0.45) {
+      const sp = this.take('spark');
+      if (sp) {
+        const a = Math.random() * Math.PI * 2;
+        const spd = 1.4 + Math.random() * 2.2;
+        sp.material.map = this.flashTex;
+        sp.material.color.set(Math.random() < 0.5 ? '#ffe680' : '#ff6b2b');
+        sp.material.depthTest = true;
+        this.launch(sp, x, y + 0.15, z, Math.cos(a) * spd, 2.2 + Math.random() * 1.8, Math.sin(a) * spd, 0.28, 0.18);
+      }
+    }
+  }
+
+  /**
+   * Gran explosión en forma de hongo (tallo de fuego/humo + copa ancha expansiva + onda de choque
+   * + escombros 3D volando) cuando explota un vehículo.
+   */
+  mushroomExplosion(x: number, y: number, z: number): void {
+    // 1. Destello central cegador.
+    const core = this.take('flash');
+    if (core) {
+      core.material.map = this.flashTex;
+      core.material.color.set('#fff6c4');
+      core.material.depthTest = true;
+      this.launch(core, x, y + 0.6, z, 0, 0.5, 0, 0.34, 4.2);
+      core.material.rotation = Math.random() * Math.PI * 2;
+    }
+
+    // 2. Onda expansiva en el suelo.
+    this.soundWave(x, Math.max(0, y - 0.3), z, 12.5, '#ff6b2b', 0.62);
+
+    // 3. Falda de polvo y fuego a ras del suelo.
+    const skirtColors = ['#ff7a2e', '#d94826', '#7a706b', '#524b47'];
+    for (let i = 0; i < 14; i++) {
+      const p = this.take('puff');
+      if (!p) break;
+      const a = (i / 14) * Math.PI * 2 + Math.random() * 0.2;
+      const spd = 4.2 + Math.random() * 3.8;
+      p.material.map = this.cloudTex;
+      p.material.color.set(skirtColors[i % skirtColors.length]!);
+      p.material.depthTest = true;
+      this.launch(
+        p,
+        x + Math.cos(a) * 0.5,
+        y + 0.25 + Math.random() * 0.35,
+        z + Math.sin(a) * 0.5,
+        Math.cos(a) * spd,
+        0.55 + Math.random() * 0.8,
+        Math.sin(a) * spd,
+        0.95 + Math.random() * 0.4,
+        1.15 + Math.random() * 0.65,
+      );
+    }
+
+    // 4. Tallo ascendente del hongo (columna vertical de fuego y humo oscuro).
+    const stemColors = ['#ff5a26', '#e63928', '#ff9e3b', '#5c524e', '#3e3836'];
+    for (let i = 0; i < 12; i++) {
+      const p = this.take('mushroom');
+      if (!p) break;
+      const a = (i / 12) * Math.PI * 2;
+      const r = 0.25 + Math.random() * 0.55;
+      p.material.map = this.cloudTex;
+      p.material.color.set(stemColors[i % stemColors.length]!);
+      p.material.depthTest = true;
+      this.launch(
+        p,
+        x + Math.cos(a) * r,
+        y + 0.3 + (i / 12) * 1.4,
+        z + Math.sin(a) * r,
+        Math.cos(a) * 0.7,
+        2.6 + (i / 12) * 3.4 + Math.random() * 0.8,
+        Math.sin(a) * 0.7,
+        1.35 + Math.random() * 0.45,
+        1.05 + Math.random() * 0.5,
+      );
+    }
+
+    // 5. Copa del hongo (gran domo/anillo de fuego rojo-naranja y humo denso arriba).
+    const capColors = ['#ff3b1f', '#ff6b2b', '#ff9d3b', '#ffd166', '#c42b23', '#4d4542'];
+    for (let i = 0; i < 24; i++) {
+      const p = this.take('mushroom');
+      if (!p) break;
+      const a = (i / 24) * Math.PI * 2 + Math.random() * 0.25;
+      const ring = i < 16 ? 2.8 + Math.random() * 2.2 : 0.7 + Math.random() * 1.3;
+      const lift = i < 16 ? 4.8 + Math.random() * 2.0 : 6.4 + Math.random() * 2.2;
+      p.material.map = this.cloudTex;
+      p.material.color.set(capColors[i % capColors.length]!);
+      p.material.depthTest = true;
+      this.launch(
+        p,
+        x + Math.cos(a) * 0.65,
+        y + 1.5 + Math.random() * 0.9,
+        z + Math.sin(a) * 0.65,
+        Math.cos(a) * ring,
+        lift,
+        Math.sin(a) * ring,
+        1.55 + Math.random() * 0.55,
+        1.45 + Math.random() * 0.85,
+      );
+    }
+
+    // 6. Escombros 3D chamuscados y brasas volando en todas direcciones.
+    const debrisPalette = ['#2f2b2a', '#4a4340', '#ff6a22', '#ff3b1f', '#ffd166', '#615955'];
+    for (let i = 0; i < 36; i++) {
+      const g = this.takeGib();
+      if (!g) break;
+      const a = Math.random() * Math.PI * 2;
+      const radial = 3.2 + Math.random() * 8.5;
+      g.active = true;
+      g.age = 0;
+      g.life = 3.2 + Math.random() * 2.6;
+      g.x = x + (Math.random() - 0.5) * 1.1;
+      g.y = y + 0.3 + Math.random() * 0.8;
+      g.z = z + (Math.random() - 0.5) * 1.1;
+      g.groundY = Math.max(0, y - 0.45);
+      g.vx = Math.cos(a) * radial;
+      g.vy = 5.5 + Math.random() * 9.5;
+      g.vz = Math.sin(a) * radial;
+      g.rx = Math.random() * Math.PI * 2;
+      g.ry = Math.random() * Math.PI * 2;
+      g.rz = Math.random() * Math.PI * 2;
+      g.vrx = (Math.random() - 0.5) * 20;
+      g.vry = (Math.random() - 0.5) * 20;
+      g.vrz = (Math.random() - 0.5) * 20;
+      const base = 0.65 + Math.random() * 1.3;
+      g.sx = base * (0.7 + Math.random() * 0.8);
+      g.sy = base * (0.35 + Math.random() * 0.55);
+      g.sz = base * (0.7 + Math.random() * 0.8);
+      g.color.set(debrisPalette[i % debrisPalette.length]!);
+    }
+
+    this.spark(x, y + 0.6, z);
+    this.word('kaboom', x, y + 2.6, z);
   }
 
   /** Chispas al impactar una bala contra un muro o un auto. */
@@ -535,6 +743,27 @@ export class CozyEffects {
           p.vy *= Math.exp(-3 * dt);
           scale *= 0.6 + t * 0.9;
           p.material.opacity = (1 - t) * 0.9;
+          break;
+        case 'smoke':
+          p.vx *= Math.exp(-1.8 * dt);
+          p.vz *= Math.exp(-1.8 * dt);
+          p.vy *= Math.exp(-0.7 * dt);
+          scale *= 0.65 + t * 1.45;
+          p.material.opacity = t < 0.15 ? (t / 0.15) * 0.82 : (1 - (t - 0.15) / 0.85) * 0.82;
+          break;
+        case 'fire':
+          p.vx *= Math.exp(-3 * dt);
+          p.vz *= Math.exp(-3 * dt);
+          p.vy *= Math.exp(-1.1 * dt);
+          scale *= 1.1 - t * 0.65;
+          p.material.opacity = (1 - t * t) * 0.95;
+          break;
+        case 'mushroom':
+          p.vx *= Math.exp(-1.9 * dt);
+          p.vz *= Math.exp(-1.9 * dt);
+          p.vy *= Math.exp(-1.85 * dt);
+          scale *= 0.55 + Math.pow(t, 0.55) * 1.65;
+          p.material.opacity = t < 0.12 ? (t / 0.12) * 0.94 : (1 - (t - 0.12) / 0.88) * 0.94;
           break;
       }
       s.scale.set(scale, scale, 1);

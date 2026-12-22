@@ -21,6 +21,7 @@ type LivestockSpecies = 'cow' | 'sheep';
 
 interface LivestockUnit {
   species: LivestockSpecies;
+  clusterIndex: number;
   speciesIndex: number;
   shadowIndex: number;
   homeX: number;
@@ -37,6 +38,17 @@ interface LivestockUnit {
   wait: number;
   phase: number;
   scale: number;
+}
+
+interface LivestockCluster {
+  cowBatch: SpeciesBatch | null;
+  sheepBatch: SpeciesBatch | null;
+  shadowMesh: THREE.InstancedMesh | null;
+}
+
+interface WaveChunk {
+  mesh: THREE.InstancedMesh;
+  spots: WaveSpot[];
 }
 
 interface SpeciesBatch {
@@ -105,27 +117,33 @@ function shortestAngleDiff(from: number, to: number): number {
   return d;
 }
 
+function applyBounds(mesh: THREE.InstancedMesh, box: THREE.Box3): void {
+  mesh.boundingBox = box.clone();
+  mesh.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+}
+
 function createSpeciesBatch(
   name: string,
   geos: QuadrupedGeometries,
   count: number,
   toonMat: THREE.Material,
   outlineMat: THREE.Material,
+  bounds: THREE.Box3,
 ): SpeciesBatch {
   const make = (geo: THREE.BufferGeometry, mat: THREE.Material, n: number, suffix: string, castShadow: boolean) => {
     const m = new THREE.InstancedMesh(geo, mat, n);
     m.name = `${name}-${suffix}`;
     m.castShadow = castShadow;
     m.receiveShadow = castShadow;
-    m.frustumCulled = false;
+    applyBounds(m, bounds);
     return m;
   };
   return {
-    body: make(geos.body, toonMat, count, 'body', true),
+    body: make(geos.body, toonMat, count, 'body', false),
     bodyOutline: make(geos.bodyOutline, outlineMat, count, 'body-outline', false),
-    head: make(geos.head, toonMat, count, 'head', true),
+    head: make(geos.head, toonMat, count, 'head', false),
     headOutline: make(geos.headOutline, outlineMat, count, 'head-outline', false),
-    leg: make(geos.leg, toonMat, count * 4, 'legs', true),
+    leg: make(geos.leg, toonMat, count * 4, 'legs', false),
     legOutline: make(geos.legOutline, outlineMat, count * 4, 'legs-outline', false),
     tail: make(geos.tail, toonMat, count, 'tail', false),
   };
@@ -142,13 +160,10 @@ export class WorldProps {
   readonly root = new THREE.Group();
   private readonly rotors: THREE.Object3D[] = [];
   private readonly livestock: LivestockUnit[] = [];
-  private readonly cowBatch: SpeciesBatch | null = null;
-  private readonly sheepBatch: SpeciesBatch | null = null;
-  private readonly shadowMesh: THREE.InstancedMesh | null = null;
+  private readonly livestockClusters: LivestockCluster[] = [];
   private readonly wheatMesh: THREE.InstancedMesh | null = null;
   private readonly wheatSpots: WheatSpot[] = [];
-  private readonly waveMesh: THREE.InstancedMesh | null = null;
-  private readonly waveSpots: WaveSpot[] = [];
+  private readonly waveChunks: WaveChunk[] = [];
   private readonly dummy = new THREE.Object3D();
   private readonly tmpRoot = new THREE.Matrix4();
   private readonly tmpLocal = new THREE.Matrix4();
@@ -202,15 +217,21 @@ export class WorldProps {
       this.rotors.push(rotor);
     }
 
-    // 2. Ganado chibi cuadrúpedo (vacas y ovejas) dentro de los potreros
-    let cowCount = 0;
-    let sheepCount = 0;
+    // 2. Ganado chibi cuadrúpedo (vacas y ovejas) dentro de los potreros, agrupado en clusters
+    // espaciales para que su esfera envolvente no invada otras zonas al hacer frustum culling.
+    const clusterCounts = [
+      { cow: 0, sheep: 0, total: 0 },
+      { cow: 0, sheep: 0, total: 0 },
+    ];
     for (const inst of layout.instances) {
       if (inst.piece !== 'farm_pasture') continue;
+      const clusterIndex = inst.x < -30 ? 0 : 1;
+      const counts = clusterCounts[clusterIndex]!;
       const count = 2 + (this.rng() < 0.45 ? 1 : 0);
       for (let i = 0; i < count; i++) {
         const species: LivestockSpecies = this.rng() < 0.55 ? 'cow' : 'sheep';
-        const speciesIndex = species === 'cow' ? cowCount++ : sheepCount++;
+        const speciesIndex = species === 'cow' ? counts.cow++ : counts.sheep++;
+        const shadowIndex = counts.total++;
         const ox = (this.rng() * 2 - 1) * 1.65;
         const oz = -0.3 + this.rng() * 2.1;
         const x = inst.x + ox;
@@ -218,8 +239,9 @@ export class WorldProps {
         const yaw = this.rng() * Math.PI * 2;
         this.livestock.push({
           species,
+          clusterIndex,
           speciesIndex,
-          shadowIndex: this.livestock.length,
+          shadowIndex,
           homeX: inst.x,
           homeZ: inst.z + 0.35,
           x,
@@ -238,38 +260,68 @@ export class WorldProps {
       }
     }
 
-    if (cowCount > 0) {
-      this.cowBatch = createSpeciesBatch('livestock-cow', buildCowGeometries(), cowCount, farmToonMat, outlineMat);
-      this.addBatch(this.cowBatch);
+    const cowGeos = buildCowGeometries();
+    const sheepGeos = buildSheepGeometries();
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: blobTexture(),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const shadowGeo = new THREE.PlaneGeometry(1, 1);
+    shadowGeo.rotateX(-Math.PI / 2);
+
+    const livestockBounds = (clusterIndex: number, species?: LivestockSpecies): THREE.Box3 => {
+      const box = new THREE.Box3();
+      const p = new THREE.Vector3();
+      for (const a of this.livestock) {
+        if (a.clusterIndex !== clusterIndex) continue;
+        if (species && a.species !== species) continue;
+        // Cada animal pasea en home ± 1,85 m; agregamos margen por cuerpo y altura.
+        box.expandByPoint(p.set(a.homeX - 3, 0, a.homeZ - 3));
+        box.expandByPoint(p.set(a.homeX + 3, 2, a.homeZ + 3));
+      }
+      return box;
+    };
+
+    for (let c = 0; c < clusterCounts.length; c++) {
+      const counts = clusterCounts[c]!;
+      let cowBatch: SpeciesBatch | null = null;
+      let sheepBatch: SpeciesBatch | null = null;
+      let shadowMesh: THREE.InstancedMesh | null = null;
+      if (counts.cow > 0) {
+        cowBatch = createSpeciesBatch(
+          `livestock-cow-${c}`,
+          cowGeos,
+          counts.cow,
+          farmToonMat,
+          outlineMat,
+          livestockBounds(c, 'cow'),
+        );
+        this.addBatch(cowBatch);
+      }
+      if (counts.sheep > 0) {
+        sheepBatch = createSpeciesBatch(
+          `livestock-sheep-${c}`,
+          sheepGeos,
+          counts.sheep,
+          farmToonMat,
+          outlineMat,
+          livestockBounds(c, 'sheep'),
+        );
+        this.addBatch(sheepBatch);
+      }
+      if (counts.total > 0) {
+        shadowMesh = new THREE.InstancedMesh(shadowGeo, shadowMat, counts.total);
+        shadowMesh.name = `livestock-shadows-${c}`;
+        shadowMesh.renderOrder = 1;
+        applyBounds(shadowMesh, livestockBounds(c));
+        this.root.add(shadowMesh);
+      }
+      this.livestockClusters.push({ cowBatch, sheepBatch, shadowMesh });
     }
-    if (sheepCount > 0) {
-      this.sheepBatch = createSpeciesBatch(
-        'livestock-sheep',
-        buildSheepGeometries(),
-        sheepCount,
-        farmToonMat,
-        outlineMat,
-      );
-      this.addBatch(this.sheepBatch);
-    }
-    if (this.livestock.length > 0) {
-      const shadowMat = new THREE.MeshBasicMaterial({
-        map: blobTexture(),
-        transparent: true,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-      });
-      const shadowGeo = new THREE.PlaneGeometry(1, 1);
-      shadowGeo.rotateX(-Math.PI / 2);
-      const shadowMesh = new THREE.InstancedMesh(shadowGeo, shadowMat, this.livestock.length);
-      shadowMesh.name = 'livestock-shadows';
-      shadowMesh.renderOrder = 1;
-      shadowMesh.frustumCulled = false;
-      this.shadowMesh = shadowMesh;
-      this.root.add(shadowMesh);
-      this.syncLivestockMeshes();
-    }
+    if (this.livestock.length > 0) this.syncLivestockMeshes();
 
     // 3. Campos de trigo dorado (animado con brisa) y plantaciones de cultivos variados
     const cabbageTransforms: Array<{ x: number; y: number; z: number; rotY: number; s: number }> = [];
@@ -337,7 +389,7 @@ export class WorldProps {
       const wheatGeo = buildWheatClumpGeometry();
       const mesh = new THREE.InstancedMesh(wheatGeo, farmToonMat, this.wheatSpots.length);
       mesh.name = 'farm-wheat-clumps';
-      mesh.castShadow = true;
+      mesh.castShadow = false;
       mesh.receiveShadow = true;
       this.wheatMesh = mesh;
       this.root.add(mesh);
@@ -350,21 +402,37 @@ export class WorldProps {
     this.addStaticCropLayer('farm-pumpkins', buildPumpkinGeometry(), farmToonMat, pumpkinTransforms);
     this.addStaticCropLayer('farm-carrots', buildCarrotGeometry(), farmToonMat, carrotTransforms);
 
-    // 4. Olas/espuma animadas en el agua de la playa (1 sola InstancedMesh)
+    // 4. Olas/espuma animadas en el agua de la playa (divididas en tramos X para frustum culling)
+    const waveBuckets = new Map<number, WaveSpot[]>();
     for (const inst of layout.instances) {
       if (inst.piece !== 'beach_water') continue;
-      this.waveSpots.push(
+      const bucketKey = Math.floor((inst.x + 60) / 30);
+      let bucket = waveBuckets.get(bucketKey);
+      if (!bucket) {
+        bucket = [];
+        waveBuckets.set(bucketKey, bucket);
+      }
+      bucket.push(
         { x: inst.x - 1.1 + this.rng() * 0.6, z: inst.z - 0.8 + this.rng() * 1.2, phase: this.rng() * Math.PI * 2 },
         { x: inst.x + 1.0 + this.rng() * 0.6, z: inst.z + 0.9 + this.rng() * 1.0, phase: this.rng() * Math.PI * 2 },
       );
     }
-    if (this.waveSpots.length > 0) {
+    if (waveBuckets.size > 0) {
       const waveGeo = new THREE.BoxGeometry(1.5, 0.03, 0.24);
-      const mesh = new THREE.InstancedMesh(waveGeo, waveMat, this.waveSpots.length);
-      mesh.name = 'ocean-waves';
-      this.waveMesh = mesh;
-      this.root.add(mesh);
+      for (const [k, spots] of waveBuckets) {
+        const mesh = new THREE.InstancedMesh(waveGeo, waveMat, spots.length);
+        mesh.name = `ocean-waves-${k}`;
+        this.waveChunks.push({ mesh, spots });
+        this.root.add(mesh);
+      }
       this.updateWaves();
+      for (const { mesh } of this.waveChunks) {
+        mesh.computeBoundingBox();
+        if (mesh.boundingBox) {
+          mesh.boundingBox.expandByVector(new THREE.Vector3(1, 0.2, 1));
+          mesh.boundingSphere = mesh.boundingBox.getBoundingSphere(new THREE.Sphere());
+        }
+      }
     }
   }
 
@@ -392,7 +460,7 @@ export class WorldProps {
     }
     const mesh = new THREE.InstancedMesh(geo, mat, items.length);
     mesh.name = name;
-    mesh.castShadow = true;
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     for (let i = 0; i < items.length; i++) {
       const it = items[i]!;
@@ -458,8 +526,9 @@ export class WorldProps {
   private syncLivestockMeshes(): void {
     const unitScale = this.tmpScale;
     for (const a of this.livestock) {
-      const batch = a.species === 'cow' ? this.cowBatch : this.sheepBatch;
-      if (!batch) continue;
+      const cluster = this.livestockClusters[a.clusterIndex];
+      const batch = a.species === 'cow' ? cluster?.cowBatch : cluster?.sheepBatch;
+      if (!cluster || !batch) continue;
       const rig = SPECIES_RIG[a.species];
       const bob = Math.abs(Math.sin(a.walkPhase)) * 0.035 * a.strideBlend;
       const roll = Math.sin(a.walkPhase) * 0.035 * a.strideBlend;
@@ -514,28 +583,30 @@ export class WorldProps {
       batch.tail.setMatrixAt(a.speciesIndex, this.tmpOut);
 
       // Sombra suave bajo el animal
-      if (this.shadowMesh) {
+      if (cluster.shadowMesh) {
         const [sw, sd] = rig.shadowScale;
         this.tmpPos.set(a.x, CURB + 0.015, a.z);
         this.tmpEuler.set(0, a.yaw, 0, 'YXZ');
         this.tmpQuat.setFromEuler(this.tmpEuler);
         unitScale.set(sw * a.scale, 1, sd * a.scale);
         this.tmpOut.compose(this.tmpPos, this.tmpQuat, unitScale);
-        this.shadowMesh.setMatrixAt(a.shadowIndex, this.tmpOut);
+        cluster.shadowMesh.setMatrixAt(a.shadowIndex, this.tmpOut);
       }
     }
 
-    for (const batch of [this.cowBatch, this.sheepBatch]) {
-      if (!batch) continue;
-      batch.body.instanceMatrix.needsUpdate = true;
-      batch.bodyOutline.instanceMatrix.needsUpdate = true;
-      batch.head.instanceMatrix.needsUpdate = true;
-      batch.headOutline.instanceMatrix.needsUpdate = true;
-      batch.leg.instanceMatrix.needsUpdate = true;
-      batch.legOutline.instanceMatrix.needsUpdate = true;
-      batch.tail.instanceMatrix.needsUpdate = true;
+    for (const cluster of this.livestockClusters) {
+      for (const batch of [cluster.cowBatch, cluster.sheepBatch]) {
+        if (!batch) continue;
+        batch.body.instanceMatrix.needsUpdate = true;
+        batch.bodyOutline.instanceMatrix.needsUpdate = true;
+        batch.head.instanceMatrix.needsUpdate = true;
+        batch.headOutline.instanceMatrix.needsUpdate = true;
+        batch.leg.instanceMatrix.needsUpdate = true;
+        batch.legOutline.instanceMatrix.needsUpdate = true;
+        batch.tail.instanceMatrix.needsUpdate = true;
+      }
+      if (cluster.shadowMesh) cluster.shadowMesh.instanceMatrix.needsUpdate = true;
     }
-    if (this.shadowMesh) this.shadowMesh.instanceMatrix.needsUpdate = true;
   }
 
   private updateWheat(): void {
@@ -553,16 +624,17 @@ export class WorldProps {
   }
 
   private updateWaves(): void {
-    if (!this.waveMesh) return;
-    for (let i = 0; i < this.waveSpots.length; i++) {
-      const w = this.waveSpots[i]!;
-      const wave = Math.sin(this.time * 1.6 + w.phase);
-      this.dummy.position.set(w.x + wave * 0.35, 0.045, w.z + Math.cos(this.time * 1.2 + w.phase) * 0.18);
-      this.dummy.rotation.set(0, 0, 0);
-      this.dummy.scale.set(0.85 + wave * 0.2, 1, 1);
-      this.dummy.updateMatrix();
-      this.waveMesh.setMatrixAt(i, this.dummy.matrix);
+    for (const { mesh, spots } of this.waveChunks) {
+      for (let i = 0; i < spots.length; i++) {
+        const w = spots[i]!;
+        const wave = Math.sin(this.time * 1.6 + w.phase);
+        this.dummy.position.set(w.x + wave * 0.35, 0.045, w.z + Math.cos(this.time * 1.2 + w.phase) * 0.18);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(0.85 + wave * 0.2, 1, 1);
+        this.dummy.updateMatrix();
+        mesh.setMatrixAt(i, this.dummy.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
     }
-    this.waveMesh.instanceMatrix.needsUpdate = true;
   }
 }

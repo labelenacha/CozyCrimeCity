@@ -31,6 +31,14 @@ import { stepAttack, stunPlayer } from './systems/combat';
 import { BREAKABLE_PIECE_IDS, BreakableLampSystem } from './systems/breakable-lamps';
 import { buildDriveInput, createEjectedDriver, findNearestVehicle, stepEjectedDriver } from './systems/driving';
 import { VehicleCollisionTracker, type VehicleCollisionBody } from './systems/vehicle-collisions';
+import {
+  VEHICLE_DAMAGE,
+  computeExplosionVehicleEffects,
+  computeVehicleCrashDamage,
+  computeWallImpact,
+  worldDirToVehicleLocal,
+  worldPointToVehicleLocal,
+} from './systems/vehicle-damage';
 import type { Incident } from './systems/incidents';
 import { addFlash, addHitstop, addShake, computeLookAhead, createJuiceState, resetJuice, stepJuice } from './systems/juice';
 import { createPickups, stepPickups } from './systems/pickups';
@@ -83,6 +91,10 @@ declare global {
         z: number;
         occupiedBy: string;
         speed: number;
+        hp: number;
+        maxHp: number;
+        damageStage: string;
+        dents: number;
       }>;
       ejectedDrivers(): Array<{ phase: string; x: number; z: number }>;
       cameraViewHeight(): number;
@@ -250,6 +262,8 @@ async function boot(): Promise<void> {
   const vehicleModels: VehicleModel[] = [];
   const vehicleCollisions = new VehicleCollisionTracker();
   const preStepVels = new Map<string, { vx: number; vz: number }>();
+  const smokeTimers = new Map<string, number>();
+  const crashedThisStep = new Set<string>();
   const createVehicle = (def: VehicleSpawnDef): Vehicle => {
     const v = new Vehicle(rapier, world, def);
     const model = new VehicleModel(v, vehicleLib.get(v.kind));
@@ -339,6 +353,11 @@ async function boot(): Promise<void> {
     player.teleport(layout.spawn);
     life.resetForRestart();
     vehicleCollisions.reset();
+    smokeTimers.clear();
+    for (const v of vehicles) {
+      if (v.ai) v.resetDamage();
+      else v.respawn();
+    }
     breakableLamps.reset();
     spawnLampColliders();
     for (const prop of breakableLamps.props) {
@@ -520,6 +539,131 @@ async function boot(): Promise<void> {
     }
     audio.playCrash(involvesPlayer ? 0.9 : 0.65);
   });
+  let explodingVehicles = false;
+  /**
+   * Detona un vehículo con gran explosión en hongo: mata a su conductor, daña a quienes están
+   * alrededor y arroja lejos (como un rebote) a todos los vehículos cercanos.
+   */
+  const triggerVehicleExplosion = (initial: Vehicle): void => {
+    if (explodingVehicles) return;
+    explodingVehicles = true;
+    const queue: Vehicle[] = [initial];
+    const E = VEHICLE_DAMAGE.explosion;
+
+    while (queue.length > 0) {
+      const v = queue.shift()!;
+      const ex = v.currentPos.x;
+      const ey = v.currentPos.y;
+      const ez = v.currentPos.z;
+
+      if (v.ai) life.releaseFromTraffic(v);
+
+      // 1. Mata al conductor del vehículo.
+      if (v === activeVehicle) {
+        activeVehicle = null;
+        v.occupiedBy = 'none';
+        player.setDriving(false);
+        rig.setTargetViewHeight(FOOT_VIEW_HEIGHT);
+        touch.setMode('foot');
+        effects.bloodBurst(ex, ey + 0.6, ez, 0, 0, 2.2);
+        triggerPlayerDeath(run, 'EL VEHÍCULO EXPLOTÓ CONTIGO ADENTRO', score);
+        audio.playDeath();
+      } else if (v.occupiedBy === 'npc') {
+        v.occupiedBy = 'none';
+        const seat = v.seatWorldPosition();
+        effects.bloodBurst(seat.x, seat.y + 0.4, seat.z, 0, 0, 1.6);
+      }
+
+      // 2. Daña o mata al jugador si está a pie cerca de la explosión.
+      if (run.phase !== 'dead' && !activeVehicle) {
+        const pdx = player.current.x - ex;
+        const pdz = player.current.z - ez;
+        const pdist = Math.hypot(pdx, pdz);
+        if (pdist <= E.playerLethalRadius) {
+          const dirX = pdist > 1e-3 ? pdx / pdist : 1;
+          const dirZ = pdist > 1e-3 ? pdz / pdist : 0;
+          effects.bloodBurst(player.current.x, player.current.y + 0.6, player.current.z, dirX, dirZ, 2.0);
+          triggerPlayerDeath(run, 'ALCANZADO POR UNA EXPLOSIÓN', score);
+          audio.playDeath();
+        } else if (pdist <= E.playerBlastRadius) {
+          const dirX = pdist > 1e-3 ? pdx / pdist : 1;
+          const dirZ = pdist > 1e-3 ? pdz / pdist : 0;
+          const falloff = Math.max(0.25, 1 - pdist / E.playerBlastRadius);
+          if (run.hotlineMode) {
+            triggerPlayerDeath(run, 'ALCANZADO POR UNA EXPLOSIÓN', score);
+            audio.playDeath();
+          } else {
+            stunPlayer(player.stun, dirX, dirZ, 11 * falloff, 0.9);
+            effects.bloodBurst(player.current.x, player.current.y + 0.55, player.current.z, dirX, dirZ, 1.1);
+            effects.word('ay', player.current.x, player.current.y + 1.4, player.current.z);
+          }
+        }
+      }
+
+      // 3. Daña a los peatones alrededor y alerta por sonido.
+      life.peds.blast(ex, ez, E.pedRadius, E.pedLethalRadius, E.pedMaxDamage, E.pedPushSpeed, {
+        time: life.now,
+        emit: (inc) => life.incidents.emit(inc),
+      });
+      life.peds.investigateSound(ex, ez, 24);
+
+      // 4. Arroja lejos a todos los vehículos alrededor (rebote explosivo) y hace saltar al que explotó.
+      const targets = vehicles
+        .filter((o) => o.active)
+        .map((o) => ({
+          id: o.id,
+          kind: o.kind,
+          mass: o.spec.mass,
+          x: o.currentPos.x,
+          y: o.currentPos.y,
+          z: o.currentPos.z,
+          yaw: o.yaw,
+          spec: o.spec,
+        }));
+      for (const eff of computeExplosionVehicleEffects(v.id, ex, ey, ez, targets)) {
+        const target = vehicles.find((o) => o.id === eff.id);
+        if (!target) continue;
+        if (target.ai) life.releaseFromTraffic(target);
+        target.launchCrash(eff.impulse);
+        if (eff.impact) {
+          const res = target.applyImpact(eff.impact);
+          if (res.justIgnited) {
+            life.incidents.emit({
+              type: 'vehicle_burning',
+              x: target.currentPos.x,
+              z: target.currentPos.z,
+              time: life.now,
+              target: target.id,
+            });
+          }
+          if (res.justExploded) {
+            queue.push(target);
+          }
+        }
+      }
+
+      // 5. Gran explosión en forma de hongo + audio + sacudida.
+      effects.mushroomExplosion(ex, ey, ez);
+      audio.playExplosion();
+      addShake(juice, 1.15);
+      addHitstop(juice, 0.055);
+      addFlash(juice, 0.72, 'kill');
+      life.incidents.emit({
+        type: 'vehicle_exploded',
+        x: ex,
+        z: ez,
+        time: life.now,
+        actor: v.id,
+        target: v.id,
+      });
+    }
+    explodingVehicles = false;
+  };
+  life.incidents.on('vehicle_exploded', (inc) => {
+    if (explodingVehicles) return;
+    const v = vehicles.find((o) => o.id === inc.target);
+    if (v) triggerVehicleExplosion(v);
+  });
   life.incidents.on('pickup_taken', (inc) => {
     effects.stars(inc.x, player.current.y + 0.7, inc.z, 6);
   });
@@ -632,7 +776,7 @@ async function boot(): Promise<void> {
     const match = findNearestVehicle(
       player.current,
       vehicles
-        .filter((v) => v.active)
+        .filter((v) => v.active && !v.isExploded)
         .map((v) => ({ id: v.id, x: v.currentPos.x, y: v.currentPos.y, z: v.currentPos.z, v })),
     );
     return match ? match.v : null;
@@ -882,14 +1026,58 @@ async function boot(): Promise<void> {
           ai: v.ai,
         });
       }
+      crashedThisStep.clear();
       for (const crash of vehicleCollisions.detect(collisionBodies, dt)) {
         const va = vehicles.find((o) => o.id === crash.aId);
         const vb = vehicles.find((o) => o.id === crash.bId);
         if (!va || !vb) continue;
+        crashedThisStep.add(va.id);
+        crashedThisStep.add(vb.id);
         if (va.ai) life.releaseFromTraffic(va);
         if (vb.ai) life.releaseFromTraffic(vb);
         if (crash.launchA) va.launchCrash(crash.launchA);
         if (crash.launchB) vb.launchCrash(crash.launchB);
+
+        // Abolladuras y daño progresivo en ambos vehículos del choque.
+        const applyPairDamage = (self: Vehicle, other: Vehicle): void => {
+          const cd = computeVehicleCrashDamage(crash.intensity, self.spec.mass, other.spec.mass, self.spec);
+          const localPt = worldPointToVehicleLocal(
+            crash.x,
+            crash.y,
+            crash.z,
+            self.currentPos.x,
+            self.currentPos.y,
+            self.currentPos.z,
+            self.yaw,
+          );
+          const dx = self.currentPos.x - crash.x;
+          const dz = self.currentPos.z - crash.z;
+          const localIn = worldDirToVehicleLocal(dx, 0.08, dz, self.yaw);
+          const res = self.applyImpact({
+            damage: cd.damage,
+            lx: localPt.x,
+            ly: localPt.y,
+            lz: localPt.z,
+            nx: localIn.x,
+            ny: localIn.y,
+            nz: localIn.z,
+            radius: cd.radius,
+            depth: cd.depth,
+          });
+          if (res.justIgnited) {
+            life.incidents.emit({
+              type: 'vehicle_burning',
+              x: self.currentPos.x,
+              z: self.currentPos.z,
+              time: life.now,
+              target: self.id,
+            });
+          }
+          if (res.justExploded) triggerVehicleExplosion(self);
+        };
+        applyPairDamage(va, vb);
+        applyPairDamage(vb, va);
+
         life.incidents.emit({
           type: 'vehicle_crash',
           x: crash.x,
@@ -899,6 +1087,67 @@ async function boot(): Promise<void> {
           target: crash.bId,
           detail: crash.kind,
         });
+      }
+
+      // Choques contra muros, casas u otros obstáculos fijos: abollan y dañan el vehículo.
+      for (const v of vehicles) {
+        if (!v.active || v.ai || v.isExploded || crashedThisStep.has(v.id) || v.damage.wallCooldown > 0) continue;
+        const pre = preStepVels.get(v.id);
+        if (!pre) continue;
+        const lv = v.body.linvel();
+        const wallImpact = computeWallImpact(pre.vx, pre.vz, lv.x, lv.z, v.yaw, v.spec);
+        if (!wallImpact) continue;
+        v.damage.wallCooldown = VEHICLE_DAMAGE.wallImpactCooldown;
+        const res = v.applyImpact(wallImpact);
+        effects.spark(v.currentPos.x, v.currentPos.y + 0.35, v.currentPos.z);
+        effects.dust(v.currentPos.x, Math.max(0.1, v.currentPos.y - 0.2), v.currentPos.z);
+        if (v === activeVehicle) {
+          addShake(juice, 0.34);
+          audio.playCrash(0.65);
+        }
+        if (res.justIgnited) {
+          life.incidents.emit({
+            type: 'vehicle_burning',
+            x: v.currentPos.x,
+            z: v.currentPos.z,
+            time: life.now,
+            target: v.id,
+          });
+        }
+        if (res.justExploded) triggerVehicleExplosion(v);
+      }
+
+      // Avanza temporizadores de fuego → explosión y emite humo/fuego desde el motor.
+      for (const v of vehicles) {
+        if (!v.active) continue;
+        if (v.stepDamage(dt)) {
+          triggerVehicleExplosion(v);
+        }
+        const stage = v.damage.stage;
+        if (stage === 'intact') continue;
+        if (stage === 'exploded' && v.damage.wreckSmokeTimer <= 0) continue;
+
+        const period =
+          stage === 'burning'
+            ? 0.075
+            : stage === 'smoke_heavy'
+              ? 0.13
+              : stage === 'smoke_light'
+                ? 0.24
+                : 0.32;
+        const acc = (smokeTimers.get(v.id) ?? 0) + dt;
+        if (acc >= period) {
+          smokeTimers.set(v.id, acc - period);
+          const ep = v.engineWorldPosition();
+          if (stage === 'burning') {
+            const urgency = 1 - v.damage.burnTimer / VEHICLE_DAMAGE.burnDuration;
+            effects.engineFire(ep.x, ep.y, ep.z, urgency);
+          } else {
+            effects.engineSmoke(ep.x, ep.y, ep.z, stage !== 'smoke_light');
+          }
+        } else {
+          smokeTimers.set(v.id, acc);
+        }
       }
 
       // Props rompibles al chocar con un vehículo.
@@ -1132,6 +1381,10 @@ async function boot(): Promise<void> {
         z: v.currentPos.z,
         occupiedBy: v.occupiedBy,
         speed: v.speed,
+        hp: v.damage.hp,
+        maxHp: v.damage.maxHp,
+        damageStage: v.damage.stage,
+        dents: v.damage.dents.length,
       })),
     ejectedDrivers: () =>
       ejectedDrivers.map((d) => ({ phase: d.state.phase, x: d.state.x, z: d.state.z })),

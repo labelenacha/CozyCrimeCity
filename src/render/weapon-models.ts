@@ -1,11 +1,36 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WEAPONS, WEAPON_ORDER, type WeaponId } from '../data/weapons';
 import { toonGradient, toonMaterial } from './materials';
 
 /** Contorno oscuro fino para que el arma resalte en el estilo toon del juego. */
 const WEAPON_OUTLINE_COLOR = '#2b2220';
 const WEAPON_OUTLINE_WIDTH = 0.0038;
+
+let sharedVertexToon: THREE.MeshToonMaterial | null = null;
+function weaponVertexToon(): THREE.MeshToonMaterial {
+  if (!sharedVertexToon) {
+    sharedVertexToon = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
+  }
+  return sharedVertexToon;
+}
+
+function paintGeometry(geo: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry {
+  const n = geo.index ? geo.toNonIndexed() : geo.clone();
+  for (const name of Object.keys(n.attributes)) {
+    if (name !== 'position' && name !== 'normal') n.deleteAttribute(name);
+  }
+  const count = n.getAttribute('position').count;
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = color.r;
+    colors[i * 3 + 1] = color.g;
+    colors[i * 3 + 2] = color.b;
+  }
+  n.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return n;
+}
 
 function createOutlineMaterial(width: number): THREE.MeshBasicMaterial {
   const mat = new THREE.MeshBasicMaterial({ color: WEAPON_OUTLINE_COLOR, side: THREE.BackSide });
@@ -83,29 +108,33 @@ export async function loadWeaponModels(baseUrl: string): Promise<Record<WeaponId
       const def = WEAPONS[id];
       try {
         const gltf = await loader.loadAsync(base + def.model);
+        gltf.scene.updateMatrixWorld(true);
         const group = new THREE.Group();
         group.name = `weapon_${id}`;
-        const meshes: THREE.Mesh[] = [];
+        const painted: THREE.BufferGeometry[] = [];
         gltf.scene.traverse((o) => {
           if (!(o instanceof THREE.Mesh)) return;
           const old = o.material as THREE.MeshStandardMaterial;
           const color = old.color ? old.color.clone() : new THREE.Color('#73787e');
-          const mat = new THREE.MeshToonMaterial({ color, gradientMap: toonGradient() });
-          o.material = mat;
+          const geo = o.geometry.clone();
+          geo.applyMatrix4(o.matrixWorld);
+          painted.push(paintGeometry(geo, color));
+          geo.dispose();
           old.dispose();
-          o.castShadow = false;
-          o.receiveShadow = true;
-          meshes.push(o);
+          o.geometry.dispose();
         });
-        for (const m of meshes) {
-          const hull = new THREE.Mesh(m.geometry, outlineMat);
-          hull.position.copy(m.position);
-          hull.quaternion.copy(m.quaternion);
-          hull.scale.copy(m.scale);
-          hull.name = `${m.name}_outline`;
-          m.parent?.add(hull);
-        }
-        group.add(gltf.scene);
+        const merged = painted.length > 0 ? mergeGeometries(painted, false) : null;
+        for (const g of painted) g.dispose();
+        if (!merged) return [id, createWeaponModel(id)];
+        const body = new THREE.Mesh(merged, weaponVertexToon());
+        body.name = `weapon_${id}_mesh`;
+        body.castShadow = false;
+        body.receiveShadow = true;
+        const hull = new THREE.Mesh(merged, outlineMat);
+        hull.name = `weapon_${id}_outline`;
+        hull.castShadow = false;
+        hull.receiveShadow = false;
+        group.add(body, hull);
         // Proporción ligeramente más robusta para lectura clara desde la cámara isométrica.
         if (id === 'bazooka') group.scale.set(1.3, 1.25, 1.12);
         else group.scale.set(1.4, 1.32, 1.18);

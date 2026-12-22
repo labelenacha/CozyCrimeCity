@@ -82,6 +82,12 @@ export class VehicleModel {
   private readonly npcDriver: THREE.Mesh;
   /** Barrita de luces de la patrulla (H7), que gira como una sirena de juguete. */
   private siren: THREE.Mesh | null = null;
+  /** Malla deformable de la carrocería + copia intacta de vértices y colores para abollar/restaurar. */
+  private bodyMesh: THREE.Mesh | null = null;
+  private basePositions: Float32Array | null = null;
+  private baseColors: Float32Array | null = null;
+  private bodyYOffset = 0;
+  private appliedDentVersion = -1;
 
   private readonly qPrev = new THREE.Quaternion();
   private readonly qCurr = new THREE.Quaternion();
@@ -135,11 +141,136 @@ export class VehicleModel {
       wheel.rotation.x = v.wheelSpin;
     }
 
-    this.npcDriver.visible = !v.spec.hasRoof && v.occupiedBy === 'npc';
-    if (this.siren) this.siren.rotation.y += 0.18;
+    this.npcDriver.visible = !v.spec.hasRoof && v.occupiedBy === 'npc' && !v.isExploded;
+    if (this.siren && !v.isExploded) this.siren.rotation.y += 0.18;
+
+    if (this.appliedDentVersion !== v.damage.dentVersion) {
+      this.applyDeformation();
+      this.appliedDentVersion = v.damage.dentVersion;
+    }
 
     const groundY = Math.max(0, this.root.position.y - v.spec.height * 0.5 - v.spec.groundClearance);
     this.shadow.update(this.root.position.x, groundY + 0.02, this.root.position.z, groundY, v.yaw);
+  }
+
+  /** Registra la malla principal de la carrocería para aplicar abolladuras 3D y chamuscado. */
+  private registerDeformableBody(mesh: THREE.Mesh, yOffset: number): void {
+    this.bodyMesh = mesh;
+    this.bodyYOffset = yOffset;
+    const pos = mesh.geometry.getAttribute('position');
+    const col = mesh.geometry.getAttribute('color');
+    if (pos) this.basePositions = new Float32Array(pos.array as Float32Array);
+    if (col) this.baseColors = new Float32Array(col.array as Float32Array);
+    this.appliedDentVersion = this.vehicle.damage.dentVersion;
+  }
+
+  /** Recalcula los vértices y colores del chasis según las abolladuras acumuladas y si explotó. */
+  private applyDeformation(): void {
+    if (!this.bodyMesh || !this.basePositions || !this.baseColors) return;
+    const geo = this.bodyMesh.geometry;
+    const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
+    const colAttr = geo.getAttribute('color') as THREE.BufferAttribute;
+    const pos = posAttr.array as Float32Array;
+    const col = colAttr.array as Float32Array;
+    const basePos = this.basePositions;
+    const baseCol = this.baseColors;
+
+    const { dents, stage } = this.vehicle.damage;
+    const exploded = stage === 'exploded';
+
+    if (dents.length === 0 && !exploded) {
+      pos.set(basePos);
+      col.set(baseCol);
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+      geo.computeVertexNormals();
+      return;
+    }
+
+    const s = this.vehicle.spec;
+    const yOff = this.bodyYOffset;
+    const maxDisp = Math.min(s.width * 0.36, 0.42);
+    const count = posAttr.count;
+
+    for (let i = 0; i < count; i++) {
+      const i3 = i * 3;
+      const bx = basePos[i3]!;
+      const by = basePos[i3 + 1]!;
+      const bz = basePos[i3 + 2]!;
+
+      let dx = 0;
+      let dy = 0;
+      let dz = 0;
+      let dentSum = 0;
+
+      // Arruga determinista por posición para que los paneles planos se doblen con facetas.
+      const crinkle = 0.8 + 0.4 * Math.sin(bx * 17.3 + by * 23.1 + bz * 13.7);
+
+      for (let j = 0; j < dents.length; j++) {
+        const d = dents[j]!;
+        const dlx = bx - d.lx;
+        const dly = by - (d.ly + yOff);
+        const dlz = bz - d.lz;
+        const dist = Math.hypot(dlx, dly, dlz);
+        if (dist >= d.radius) continue;
+        const w = 1 - dist / d.radius;
+        const falloff = w * w;
+        const amt = d.depth * falloff * crinkle;
+        dx += d.nx * amt;
+        dy += d.ny * amt;
+        dz += d.nz * amt;
+        dentSum += falloff;
+      }
+
+      if (exploded) {
+        // Deformación global de chasis retorcido tras explotar.
+        const cy = by - yOff;
+        const len = Math.hypot(bx, cy, bz) || 1;
+        const warp = 0.1 + 0.08 * Math.sin(bx * 11.7 + bz * 9.3 + by * 15.1);
+        dx -= (bx / len) * warp;
+        dy -= (cy / len) * warp * 0.7;
+        dz -= (bz / len) * warp;
+        dentSum += 0.8;
+      }
+
+      // Limitamos el desplazamiento para no invertir la malla hacia el lado opuesto.
+      const dispLen = Math.hypot(dx, dy, dz);
+      if (dispLen > maxDisp) {
+        const k = maxDisp / dispLen;
+        dx *= k;
+        dy *= k;
+        dz *= k;
+      }
+
+      pos[i3] = bx + dx;
+      pos[i3 + 1] = by + dy;
+      pos[i3 + 2] = bz + dz;
+
+      const br = baseCol[i3]!;
+      const bg = baseCol[i3 + 1]!;
+      const bb = baseCol[i3 + 2]!;
+
+      if (exploded) {
+        // Chasis chamuscado y ennegrecido.
+        col[i3] = br * 0.16 + 0.04;
+        col[i3 + 1] = bg * 0.15 + 0.035;
+        col[i3 + 2] = bb * 0.15 + 0.035;
+      } else if (dentSum > 0.01) {
+        // Oscurece levemente la pintura en la zona abollada (raspones y pliegues).
+        const shade = 1 - Math.min(0.42, dentSum * 0.34);
+        col[i3] = br * shade;
+        col[i3 + 1] = bg * shade;
+        col[i3 + 2] = bb * shade;
+      } else {
+        col[i3] = br;
+        col[i3 + 1] = bg;
+        col[i3 + 2] = bb;
+      }
+    }
+
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    geo.computeVertexNormals();
   }
 
   /**
@@ -176,6 +307,7 @@ export class VehicleModel {
       const bodyMesh = mergedMesh(bodyGeos);
       bodyMesh.add(makeOutlineMesh(bodyMesh.geometry, outline));
       modelRoot.add(bodyMesh);
+      this.registerDeformableBody(bodyMesh, -modelRoot.position.y);
     }
 
     // 2. Motos (2 ruedas): conjunto de dirección (`steer`) + rueda delantera + rueda trasera.
@@ -333,7 +465,9 @@ export class VehicleModel {
       );
     }
 
-    this.root.add(mergedMesh(parts));
+    const bodyMesh = mergedMesh(parts);
+    this.root.add(bodyMesh);
+    this.registerDeformableBody(bodyMesh, 0);
 
     // 4 ruedas (1 malla por rueda; las 2 delanteras giran con el volante).
     const wheelGeo = buildWheelGeometry(s.wheelRadius, s.wheelWidth);
@@ -365,7 +499,9 @@ export class VehicleModel {
       colored(new THREE.BoxGeometry(0.42, 0.14, 0.58).translate(0, 0.3, -0.26), SEAT_COLOR),
       colored(new THREE.BoxGeometry(0.18, 0.1, 0.06).translate(0, 0.16, -0.69), TAILLIGHT_COLOR),
     ];
-    this.root.add(mergedMesh(bodyParts));
+    const bodyMesh = mergedMesh(bodyParts);
+    this.root.add(bodyMesh);
+    this.registerDeformableBody(bodyMesh, 0);
 
     // Columna delantera + escudo + manubrio + faro (1 sola malla en un pivote de dirección).
     const steerGroup = new THREE.Group();

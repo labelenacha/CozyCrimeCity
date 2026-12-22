@@ -13,7 +13,7 @@ import {
 } from '../data/city-pieces';
 import type { PieceId, RoadKind, Side } from '../world/city/types';
 import { stairsBlocks } from '../world/city/ramps';
-import { toonMaterial } from './materials';
+import { toonGradient, toonMaterial } from './materials';
 import { PALETTE } from './palette';
 
 /** Una sub-malla de una pieza: una por material (y una más si va teñida por instancia). */
@@ -68,12 +68,56 @@ function layer(layers: Layers, color: string, tint = false): THREE.BufferGeometr
   return l.geos;
 }
 
+let sharedVertexMat: THREE.MeshToonMaterial | null = null;
+function vertexToon(): THREE.MeshToonMaterial {
+  if (!sharedVertexMat) {
+    sharedVertexMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonGradient() });
+  }
+  return sharedVertexMat;
+}
+
+/** Pinta todos los vértices de una geometría con `hex` (en espacio lineal, igual que `toonMaterial`). */
+function paint(geo: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
+  const n = geo.index ? geo.toNonIndexed() : geo;
+  for (const name of Object.keys(n.attributes)) {
+    if (name !== 'position' && name !== 'normal') n.deleteAttribute(name);
+  }
+  const count = n.getAttribute('position').count;
+  const c = new THREE.Color(hex);
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  n.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return n;
+}
+
 function toParts(layers: Layers): PiecePart[] {
-  return [...layers.values()].map((l) => ({
-    geometry: merge(l.geos),
-    material: toonMaterial(l.color),
-    tint: l.tint,
-  }));
+  const parts: PiecePart[] = [];
+  const staticGeos: THREE.BufferGeometry[] = [];
+  for (const l of layers.values()) {
+    if (l.tint) {
+      parts.push({
+        geometry: merge(l.geos),
+        material: toonMaterial(l.color),
+        tint: true,
+      });
+    } else {
+      for (const g of l.geos) staticGeos.push(paint(g, l.color));
+    }
+  }
+  if (staticGeos.length > 0) {
+    const merged = mergeGeometries(staticGeos, false);
+    if (!merged) throw new Error('city-greybox: no se pudo unir la geometría');
+    parts.unshift({
+      geometry: merged,
+      material: vertexToon(),
+      tint: false,
+    });
+  }
+  return parts;
 }
 
 /** Lados abiertos (conectan con otra calle) de cada pieza de calle en su orientación base. */
