@@ -51,23 +51,34 @@ test('disparar la pistola a un peatón lo hiere y le baja la vida', async ({ pag
 });
 
 test('una ráfaga de pistola derriba a un peatón con npc_downed', async ({ page }) => {
+  test.setTimeout(45_000);
   await ready(page);
-  await expect(async () => {
-    const id = await aimAtPedestrian(page);
-    await page.keyboard.down('KeyK');
+  const id = await aimAtPedestrian(page);
+  await page.keyboard.down('KeyK');
+  try {
+    // Plazo amplio: en CI el juego corre más lento que el reloj real.
     await expect
       .poll(
-        () => page.evaluate((id) => window.__ccc!.incidents().some((i) => i.type === 'npc_downed' && i.target === id), id),
-        { timeout: 3000 },
+        () =>
+          page.evaluate((id) => {
+            const ccc = window.__ccc!;
+            // Sin policía que aturda al gatito, y con la mira siguiendo al herido si huye.
+            if (ccc.wanted().level > 0) ccc.setWanted(0);
+            const ped = ccc.pedestrians().find((p) => p.id === id);
+            if (ped) ccc.aimAt(ped.x, ped.z);
+            return ccc.incidents().some((i) => i.type === 'npc_downed' && i.target === id);
+          }, id),
+        { timeout: 20_000, intervals: [100] },
       )
       .toBe(true);
+  } finally {
     await page.keyboard.up('KeyK');
-    const ped = await page.evaluate((id) => window.__ccc!.pedestrians().find((p) => p.id === id), id);
-    if (ped) {
-      expect(ped.hp).toBe(0);
-      expect(ped.reaction).toBe('downed');
-    }
-  }).toPass({ timeout: 20_000 });
+  }
+  const ped = await page.evaluate((id) => window.__ccc!.pedestrians().find((p) => p.id === id), id);
+  if (ped) {
+    expect(ped.hp).toBe(0);
+    expect(ped.reaction).toBe('downed');
+  }
 });
 
 test('la munición de la pistola baja y se recarga sola al vaciar el cargador', async ({ page }) => {
