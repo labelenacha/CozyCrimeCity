@@ -5,6 +5,8 @@ test('rendimiento simulado: móvil horizontal, CPU 4× más lenta', async ({ pag
   test.setTimeout(90_000);
   await page.goto('./');
   await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', { timeout: 30_000 });
+  await page.locator('#start-play-btn').click();
+  await expect(page.locator('body')).toHaveAttribute('data-screen', 'playing');
 
   const renderer = await page.evaluate(() => {
     const gl = document.createElement('canvas').getContext('webgl2')!;

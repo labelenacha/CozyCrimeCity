@@ -10,14 +10,17 @@ export interface Projectile {
   weapon: WeaponId;
   /** Quién disparó el proyectil (el jugador o un NPC armado). */
   owner: 'player' | 'npc';
+  /** Identificador del tirador (p. ej. `player`, `cop-0`, `ped-3`). */
+  actor?: string;
   x: number;
   y: number;
   z: number;
   /** Dirección horizontal normalizada. */
   dx: number;
   dz: number;
-  /** Distancia recorrida (m). */
+  /** Distancia recorrida y alcance total (m). */
   traveled: number;
+  range: number;
   /** Orden de disparo (para reciclar el más viejo). */
   seq: number;
 }
@@ -25,6 +28,7 @@ export interface Projectile {
 export interface ProjectileHit {
   weapon: WeaponId;
   owner?: 'player' | 'npc';
+  actor?: string;
   /** Punto del impacto o estallido. */
   x: number;
   z: number;
@@ -72,7 +76,7 @@ export class ProjectilePool {
   constructor(capacity = 32) {
     const def = WEAPON_ORDER[0]!;
     for (let i = 0; i < capacity; i++) {
-      this.pool.push({ active: false, weapon: def, owner: 'player', x: 0, y: 0, z: 0, dx: 0, dz: 1, traveled: 0, seq: 0 });
+      this.pool.push({ active: false, weapon: def, owner: 'player', x: 0, y: 0, z: 0, dx: 0, dz: 1, traveled: 0, range: 1, seq: 0 });
     }
   }
 
@@ -87,19 +91,30 @@ export class ProjectilePool {
   }
 
   /** Dispara desde (x, y, z) en la dirección (dirX, dirZ); si el pool está lleno recicla el más viejo. */
-  fire(weapon: WeaponDef, x: number, y: number, z: number, dirX: number, dirZ: number, owner: 'player' | 'npc' = 'player'): void {
+  fire(
+    weapon: WeaponDef,
+    x: number,
+    y: number,
+    z: number,
+    dirX: number,
+    dirZ: number,
+    owner: 'player' | 'npc' = 'player',
+    actor?: string,
+  ): void {
     let p = this.pool.find((o) => !o.active);
     if (!p) p = this.pool.reduce((a, b) => (b.seq < a.seq ? b : a));
     const len = Math.hypot(dirX, dirZ) || 1;
     p.active = true;
     p.weapon = weapon.id;
     p.owner = owner;
+    p.actor = actor;
     p.x = x;
     p.y = y;
     p.z = z;
     p.dx = dirX / len;
     p.dz = dirZ / len;
     p.traveled = 0;
+    p.range = weapon.range;
     p.seq = ++this.seq;
     this.specs.set(p, weapon);
   }
@@ -183,6 +198,7 @@ export class ProjectilePool {
     const hit: ProjectileHit = {
       weapon: w.id,
       owner: p.owner,
+      ...(p.actor ? { actor: p.actor } : {}),
       x: p.x,
       z: p.z,
       dirX: p.dx,

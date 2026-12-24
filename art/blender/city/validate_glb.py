@@ -27,8 +27,35 @@ ROADS = {
     'road_cross': {'N', 'E', 'S', 'W'},
     'road_end': {'N'},
 }
-PIECES = [*ROADS, 'house_small', 'tree_autumn', 'street_lamp']
-BUDGET = {'house_small': 5000}
+BUILDINGS = {
+    'house_small': (2.7, 3.3, True),
+    'police_station': (4.8, 6.2, False),
+    'farm_barn': (3.8, 5.5, False),
+    'farm_cottage': (2.8, 3.8, True),
+    'farm_windmill': (5.2, 6.4, False),
+    'ind_factory': (5.5, 7.2, True),
+    'ind_silo': (4.8, 6.2, False),
+    'ind_yard': (2.8, 3.9, True),
+    'city_tower_a': (10.5, 13.0, True),
+    'city_tower_b': (14.5, 18.0, True),
+}
+PROPS = {
+    # nombre: (alto_min, alto_max, necesita_tint, presupuesto_tris, tol_centro)
+    'tree_autumn': (2.6, 3.4, False, 2400, 0.45),
+    'street_lamp': (2.8, 3.3, False, 2000, 0.20),
+    'bench': (0.70, 1.00, False, 2400, 0.25),
+    'palm_tree': (3.4, 4.3, False, 2400, 0.65),
+    'beach_umbrella': (2.1, 2.6, True, 1600, 0.20),
+    'beach_towel': (0.10, 0.30, True, 1600, 0.25),
+    'beach_volleyball_net': (1.6, 2.1, False, 2400, 0.30),
+    'farm_fence': (0.80, 1.05, False, 2400, 0.25),
+    'farm_pasture': (0.80, 1.25, False, 2400, 2.50),
+}
+PIECES = [*ROADS, *BUILDINGS, *PROPS]
+BUDGET = {
+    **{name: 5000 for name in BUILDINGS},
+    **{name: spec[3] for name, spec in PROPS.items()},
+}
 CELL = 6.0
 CURB = 0.15
 SIDEWALK = 0.8
@@ -196,7 +223,8 @@ def validate(name: str) -> list:
         errors.append(f'la base no está en el suelo (min Y = {lo[1]:.3f})')
     ref_lo, ref_hi = (bbox(parts['walls_tint'][0]) if name == 'house_small' and 'walls_tint' in parts else (lo, hi))
     cx, cz = (ref_lo[0] + ref_hi[0]) / 2, (ref_lo[2] + ref_hi[2]) / 2
-    if abs(cx) > 0.05 or abs(cz) > 0.05:
+    center_tol = 0.05 if name in ROADS or name == 'house_small' else (PROPS[name][4] if name in PROPS else 0.45)
+    if abs(cx) > center_tol or abs(cz) > center_tol:
         errors.append(f'no está centrada en X/Z (centro {cx:.3f}, {cz:.3f})')
 
     if name in ROADS:
@@ -218,6 +246,18 @@ def validate(name: str) -> list:
         door = [v for v in others if abs(v[0]) < 0.5 and 0.3 < v[1] < 1.4]
         if not door or max(v[2] for v in door) < 2.0 or min(v[2] for v in door) < -1.9:
             errors.append('la puerta no está en el frente (+Z)')
+    elif name in BUILDINGS:
+        h_lo, h_hi, needs_tint = BUILDINGS[name]
+        if needs_tint and not any(n.endswith('_tint') for n in parts):
+            errors.append('falta una malla *_tint')
+        if not h_lo <= hi[1] <= h_hi:
+            errors.append(f'alto {hi[1]:.2f} m (esperado {h_lo}–{h_hi} m)')
+    elif name in PROPS:
+        h_lo, h_hi, needs_tint, _, _ = PROPS[name]
+        if needs_tint and not any(n.endswith('_tint') for n in parts):
+            errors.append('falta una malla *_tint')
+        if not h_lo <= hi[1] <= h_hi:
+            errors.append(f'alto {hi[1]:.2f} m (esperado {h_lo}–{h_hi} m)')
     else:
         if not 2.6 <= hi[1] <= 3.4:
             errors.append(f'alto {hi[1]:.2f} m (≈ 3 m)')

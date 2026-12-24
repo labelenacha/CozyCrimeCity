@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FIRE } from '../data/combat';
 import { WEAPONS, WEAPON_ORDER, type WeaponId } from '../data/weapons';
 import type { Pickup } from '../systems/pickups';
 import type { Projectile } from '../systems/projectiles';
@@ -9,7 +10,7 @@ import { toonMaterial } from './materials';
  */
 export class ProjectileRenderer {
   readonly root = new THREE.Group();
-  private readonly shots: Record<WeaponId, THREE.InstancedMesh>;
+  private readonly shots: Partial<Record<WeaponId, THREE.InstancedMesh>>;
   private readonly pickupRoot = new THREE.Group();
   private readonly pickupVisuals = new Map<string, { group: THREE.Group; weapon: THREE.Object3D; ring: THREE.Mesh }>();
   private readonly ringGeo = new THREE.RingGeometry(0.34, 0.5, 20);
@@ -39,7 +40,13 @@ export class ProjectileRenderer {
     ];
     const rocketGeo = new THREE.LatheGeometry(rocketProfile, 10).rotateX(Math.PI / 2);
     const rocketMat = new THREE.MeshBasicMaterial({ color: '#ff8a3d' });
+    // Botella girando con la mecha encendida.
+    const bottle = [0.001, 0.06, 0.06, 0.022, 0.022, 0.045, 0.001];
+    const bottleY = [-0.13, -0.13, 0.05, 0.11, 0.17, 0.2, 0.32];
+    const bottleGeo = new THREE.LatheGeometry(bottle.map((r, i) => new THREE.Vector2(r, bottleY[i]!)), 10);
     this.shots = {
+      pistol: this.add('pistol_bullet', bulletGeo, bulletMat, capacity),
+      molotov: this.add('molotov_bottle', bottleGeo, new THREE.MeshBasicMaterial({ color: '#ff9a3d' }), capacity),
       ak47: this.add('ak47_bullet', bulletGeo, bulletMat, capacity),
       bazooka: this.add('bazooka_rocket', rocketGeo, rocketMat, capacity),
     };
@@ -95,14 +102,22 @@ export class ProjectileRenderer {
       const yaw = Math.atan2(p.dx, p.dz);
       this.q.setFromEuler(this.e.set(0, yaw, 0));
       this.v.set(p.x, p.y, p.z);
+      if (WEAPONS[p.weapon].kind === 'thrown') {
+        const t = Math.min(1, p.traveled / p.range);
+        this.v.y += FIRE.arcHeight * 4 * t * (1 - t) - 0.5 * t;
+        this.q.setFromEuler(this.e.set(t * 11, yaw, 0, 'YXZ'));
+        this.e.order = 'XYZ';
+      }
       this.s.setScalar(1);
       this.m.compose(this.v, this.q, this.s);
-      this.shots[p.weapon].setMatrixAt(n[p.weapon]++, this.m);
+      this.shots[p.weapon]?.setMatrixAt(n[p.weapon]++, this.m);
     }
     for (const id of WEAPON_ORDER) {
-      this.shots[id].count = n[id];
-      this.shots[id].visible = n[id] > 0;
-      if (n[id] > 0) this.shots[id].instanceMatrix.needsUpdate = true;
+      const mesh = this.shots[id];
+      if (!mesh) continue;
+      mesh.count = n[id];
+      mesh.visible = n[id] > 0;
+      if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
     }
 
     for (let i = 0; i < pickups.length; i++) {

@@ -160,7 +160,7 @@ export function computeExitCandidates(
   const cos = Math.cos(yaw);
   const toWorld = (lx: number, ly: number, lz: number): Vec3Like => ({
     x: pos.x + lx * cos + lz * sin,
-    y: Math.max(pos.y, 0) + ly,
+    y: Math.max(pos.y, -2) + ly,
     z: pos.z - lx * sin + lz * cos,
   });
   const side = Math.abs(spec.exitOffset.x);
@@ -173,93 +173,4 @@ export function computeExitCandidates(
     toWorld(0, y, rear),
     toWorld(0, y, front),
   ];
-}
-
-/* ---------- Conductor animalito sacado al robar un auto ---------- */
-
-export type EjectedPhase = 'ejected' | 'tantrum' | 'fleeing' | 'done';
-
-export interface EjectedDriverState {
-  phase: EjectedPhase;
-  timer: number;
-  x: number;
-  y: number;
-  z: number;
-  /** Dirección en la que salta/huye (unitaria en XZ). */
-  dirX: number;
-  dirZ: number;
-  facing: number;
-  color: string;
-}
-
-const EJECT_DURATION = 0.45;
-const TANTRUM_DURATION = 1.6;
-const FLEE_DURATION = 3.5;
-const EJECT_SPEED = 3.2;
-const FLEE_SPEED = 3.6;
-
-/** Crea un conductor recién bajado por la fuerza del auto robado. */
-export function createEjectedDriver(
-  origin: Vec3Like,
-  ejectDirX: number,
-  ejectDirZ: number,
-  color: string,
-): EjectedDriverState {
-  const len = Math.hypot(ejectDirX, ejectDirZ);
-  const dx = len > 1e-4 ? ejectDirX / len : 1;
-  const dz = len > 1e-4 ? ejectDirZ / len : 0;
-  return {
-    phase: 'ejected',
-    timer: 0,
-    x: origin.x,
-    y: origin.y,
-    z: origin.z,
-    dirX: dx,
-    dirZ: dz,
-    // Mira hacia el auto robado mientras patalea enojado.
-    facing: Math.atan2(-dx, -dz),
-    color,
-  };
-}
-
-/** Avanza el estado del conductor sacado: salto → pataleo con nubecitas → huida → fin. */
-export function stepEjectedDriver(state: EjectedDriverState, dt: number): void {
-  if (state.phase === 'done') return;
-  state.timer += dt;
-
-  if (state.phase === 'ejected') {
-    const t = clamp(state.timer / EJECT_DURATION, 0, 1);
-    state.x += state.dirX * EJECT_SPEED * dt;
-    state.z += state.dirZ * EJECT_SPEED * dt;
-    // Pequeño arco caricaturesco al salir del vehículo.
-    state.y = Math.sin(t * Math.PI) * 0.65;
-    if (state.timer >= EJECT_DURATION) {
-      state.phase = 'tantrum';
-      state.timer = 0;
-      state.y = 0;
-    }
-    return;
-  }
-
-  if (state.phase === 'tantrum') {
-    // Saltitos de enojo en el lugar.
-    state.y = Math.abs(Math.sin(state.timer * 14)) * 0.16;
-    if (state.timer >= TANTRUM_DURATION) {
-      state.phase = 'fleeing';
-      state.timer = 0;
-      state.y = 0;
-      state.facing = Math.atan2(state.dirX, state.dirZ);
-    }
-    return;
-  }
-
-  if (state.phase === 'fleeing') {
-    state.x += state.dirX * FLEE_SPEED * dt;
-    state.z += state.dirZ * FLEE_SPEED * dt;
-    state.y = Math.abs(Math.sin(state.timer * 12)) * 0.08;
-    if (state.timer >= FLEE_DURATION) {
-      state.phase = 'done';
-      state.y = 0;
-    }
-  }
 }

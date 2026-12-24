@@ -207,6 +207,3 @@ export const TRAFFIC = {
   /** Patrulla (H7): a esta distancia de su objetivo se queda quieta encerrándolo en vez de adelantarlo. */
   chaseHold: 4.5,
 } as const;
-
-/** Colores del tráfico y de sus conductores. */
-export const TRAFFIC_DRIVER_COLORS: readonly string[] = ['#c9a6e8', '#a6d4f2', '#f2c6a6', '#b8e0c2', '#f2a6c4'];

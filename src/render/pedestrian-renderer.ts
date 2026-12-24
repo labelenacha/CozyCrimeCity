@@ -2,12 +2,15 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { KO, RUN_OVER, WOUND } from '../data/combat';
+import { KO, RUN_OVER, WOUND, type BodyZone } from '../data/combat';
 import { ALL_SPECIES, type EarShape } from '../data/npcs';
 import { POLICE } from '../data/wanted';
 import type { WeaponId } from '../data/weapons';
-import { HOP_TIME, type PedAnim, type Pedestrian, type PedestrianSystem } from '../systems/pedestrians';
+import { VOLLEY_HOP_TIME } from '../systems/beach-volleyball';
+import { HOP_TIME, isOneLegged, TOWEL_HEIGHT, type PedAnim, type Pedestrian, type PedestrianSystem } from '../systems/pedestrians';
+import { BodyModel, FLESH_COLOR, makePiece, PART_IDS, type BodyPiece, type PartId } from './body-parts';
 import { blobTexture } from './blob-shadow';
+import { applyDrivingPose, buildDriverRig, raiseArms, type DriverRig, type DrivingPoseInput } from './cat-model';
 import { toonGradient, toonMaterial } from './materials';
 import { PALETTE } from './palette';
 
@@ -18,11 +21,14 @@ const OUTLINE_COLOR = '#502817';
 const OUTLINE_WIDTH = 0.011;
 /** Pajaritos que giran sobre la cabeza de un peatón mareado o K.O. */
 const BIRDS = 3;
+/** Lado de la marca de bala (m). */
+const BULLET_MARK_SIZE = 0.15;
 
 interface SpeciesTemplate {
   readonly scene: THREE.Group;
   readonly clips: readonly THREE.AnimationClip[];
   readonly normScale: number;
+  readonly body: BodyModel;
 }
 
 interface PedVisual {
@@ -33,6 +39,24 @@ interface PedVisual {
   readonly material: THREE.MeshToonMaterial | null;
   readonly weaponMesh: THREE.Object3D | null;
   currentClip: string | null;
+  /** Malla y contorno, a los que se les quitan las partes perdidas. */
+  readonly meshes: readonly THREE.SkinnedMesh[];
+  readonly bones: ReadonlyMap<string, THREE.Object3D>;
+  lostCount: number;
+  /** Esqueleto de la pose sentada, solo si está manejando. */
+  rig: DriverRig | null;
+  /** Animación limpia de cada hueso, sin las poses que se suman encima. */
+  readonly cleanPose: Map<THREE.Object3D, THREE.Quaternion>;
+  /** Marcas de bala ya ubicadas (mismo orden que `bulletMarks`). */
+  readonly marks: ReturnType<BodyModel['placeMark']>[];
+}
+
+/** NPC al volante: se dibuja sentado en `seat`, con la orientación del vehículo. */
+export interface SeatedDriver {
+  readonly ped: Pedestrian;
+  readonly seat: THREE.Vector3;
+  readonly quaternion: THREE.Quaternion;
+  readonly pose: DrivingPoseInput;
 }
 
 function createOutlineMaterial(width: number): THREE.MeshBasicMaterial {
@@ -51,6 +75,7 @@ function mapClip(anim: PedAnim): string {
     case 'walk':
       return 'walk';
     case 'run':
+    case 'burning':
       return 'run';
     case 'airborne':
     case 'hood':
@@ -112,6 +137,17 @@ export class PedestrianRenderer {
     // Manchas de sangre estilizadas sobre el cuerpo de NPCs heridos o derribados.
     const woundMark = this.add('wound_mark', new THREE.SphereGeometry(0.09, 10, 8).scale(1.1, 0.85, 0.25), toonMaterial('#b3171d'), 2);
     woundMark.renderOrder = 3;
+    // Agujeros de bala pegados a la piel y tapones de carne donde se arrancó una parte.
+    const holeMat = new THREE.MeshBasicMaterial({
+      map: bulletHoleTexture(),
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+    });
+    this.add('bullet_hole', new THREE.PlaneGeometry(1, 1), holeMat, 4).renderOrder = 3;
+    this.add('stump', new THREE.SphereGeometry(1, 10, 8), toonMaterial(FLESH_COLOR), 2);
     // Barra de vida compacta sobre NPCs heridos en pie (fondo oscuro + relleno rojo).
     const hpBg = this.add('hp_bg', new THREE.BoxGeometry(0.46, 0.065, 0.025), new THREE.MeshBasicMaterial({ color: '#3b2420' }), 1);
     hpBg.renderOrder = 8;
@@ -158,7 +194,7 @@ export class PedestrianRenderer {
             o.castShadow = false;
             o.receiveShadow = true;
           });
-          this.templates.set(sp.id, { scene: gltf.scene, clips: gltf.animations, normScale });
+          this.templates.set(sp.id, { scene: gltf.scene, clips: gltf.animations, normScale, body: new BodyModel(gltf.scene, normScale) });
         })
         .catch((err) => {
           console.warn(`PedestrianRenderer: no se pudo cargar ${sp.id} (${String(err)}); se usa greybox.`);
@@ -166,10 +202,11 @@ export class PedestrianRenderer {
     }
   }
 
-  private getOrCreateVisual(p: Pedestrian, tpl: SpeciesTemplate): PedVisual {
+  private getOrCreateVisual(p: Pedestrian, tpl: SpeciesTemplate, driving = false): PedVisual {
     const existing = this.visuals.get(p.id);
-    if (existing && existing.speciesId === p.species.id) return existing;
+    if (existing && existing.speciesId === p.species.id && (existing.rig !== null) === driving) return existing;
     if (existing) {
+      existing.material?.dispose();
       this.modelsRoot.remove(existing.group);
       this.visuals.delete(p.id);
     }
@@ -187,6 +224,7 @@ export class PedestrianRenderer {
       }
       if (o instanceof THREE.SkinnedMesh) skinned.push(o);
     });
+    const hulls: THREE.SkinnedMesh[] = [];
     for (const mesh of skinned) {
       const hull = new THREE.SkinnedMesh(mesh.geometry, this.outlineMat);
       hull.bind(mesh.skeleton, mesh.bindMatrix);
@@ -195,7 +233,12 @@ export class PedestrianRenderer {
       hull.scale.copy(mesh.scale);
       hull.name = `${mesh.name}_outline`;
       mesh.parent?.add(hull);
+      hulls.push(hull);
     }
+    const bones = new Map<string, THREE.Object3D>();
+    cloned.traverse((o) => {
+      if (o instanceof THREE.Bone) bones.set(o.name, o);
+    });
 
     const group = new THREE.Group();
     group.add(cloned);
@@ -224,9 +267,46 @@ export class PedestrianRenderer {
       material: visMat,
       weaponMesh,
       currentClip: null,
+      meshes: [...skinned, ...hulls],
+      bones,
+      lostCount: 0,
+      rig: driving ? buildDriverRig(group, cloned) : null,
+      cleanPose: new Map([...bones.values()].map((b) => [b, b.quaternion.clone()])),
+      marks: [],
     };
     this.visuals.set(p.id, vis);
     return vis;
+  }
+
+  /**
+   * Partes sueltas del peatón en su pose actual, para que salgan volando. Sin `ids`, el cuerpo entero
+   * (menos lo que ya había perdido).
+   */
+  pieces(p: Pedestrian, ids?: readonly BodyZone[]): BodyPiece[] {
+    const wanted: readonly PartId[] = ids ?? PART_IDS.filter((id) => id === 'head' || !p.lost.has(id));
+    const vis = this.visuals.get(p.id);
+    const tpl = this.templates.get(p.species.id);
+    const matrix = new THREE.Matrix4();
+    if (vis) matrix.compose(vis.group.position, vis.group.quaternion, vis.group.scale);
+    else matrix.compose(new THREE.Vector3(p.x, p.y, p.z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, p.facing, 0)), new THREE.Vector3().setScalar(p.species.size));
+    if (tpl) {
+      let material: THREE.Material | undefined;
+      tpl.scene.traverse((o) => {
+        if (o instanceof THREE.Mesh) material ??= o.material as THREE.Material;
+      });
+      // Entero, el cráneo sale pegado a la cabeza como un segundo pedazo de la misma explosión.
+      return wanted.map((id) => tpl.body.piece(id, material!, this.outlineMat, matrix));
+    }
+    // Greybox: las mismas piezas instanciadas, sueltas.
+    const at: Partial<Record<PartId, readonly [string, number, number]>> = {
+      torso: ['body', 0, 0.42], head: ['head', 0, 0.76], arm_l: ['arms', 0.24, 0.55], arm_r: ['arms', -0.24, 0.55], leg_l: ['legs', 0.1, 0.25], leg_r: ['legs', -0.1, 0.25],
+    };
+    return wanted.flatMap((id) => {
+      const spot = at[id];
+      if (!spot) return [];
+      const m = matrix.clone().multiply(new THREE.Matrix4().makeTranslation(spot[1], spot[2], 0));
+      return [makePiece(this.parts[spot[0]]!.geometry, toonMaterial(p.color), null, m)];
+    });
   }
 
   private add(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, perPed: number): THREE.InstancedMesh {
@@ -246,7 +326,13 @@ export class PedestrianRenderer {
     return Object.keys(this.parts).length + this.visuals.size;
   }
 
-  sync(system: PedestrianSystem, viewCenter: { x: number; z: number }, viewRadius: number, dt = 1 / 60): void {
+  sync(
+    system: PedestrianSystem,
+    drivers: readonly SeatedDriver[],
+    viewCenter: { x: number; z: number },
+    viewRadius: number,
+    dt = 1 / 60,
+  ): void {
     for (const k of Object.keys(this.parts)) this.counts[k] = 0;
     this.activeIds.clear();
     const stepDt = Math.min(Math.max(dt, 0), 0.1);
@@ -256,6 +342,12 @@ export class PedestrianRenderer {
       if (Math.hypot(p.x - viewCenter.x, p.z - viewCenter.z) > effectiveRadius) continue;
       this.activeIds.add(p.id);
       this.drawPed(p, system.anim(p), stepDt);
+    }
+
+    for (const d of drivers) {
+      if (Math.hypot(d.seat.x - viewCenter.x, d.seat.z - viewCenter.z) > effectiveRadius) continue;
+      this.activeIds.add(d.ped.id);
+      this.drawDriver(d, stepDt);
     }
 
     // Limpiar instancias de peatones fuera de vista o eliminados.
@@ -276,6 +368,26 @@ export class PedestrianRenderer {
     }
   }
 
+  private drawDriver({ ped, seat, quaternion, pose }: SeatedDriver, dt: number): void {
+    const tpl = this.templates.get(ped.species.id);
+    if (!tpl) return;
+    const vis = this.getOrCreateVisual(ped, tpl, true);
+    // Sin la escala de la especie: así las manos llegan justo al volante, como las del gatito.
+    vis.group.position.copy(seat);
+    vis.group.quaternion.copy(quaternion);
+    if (vis.weaponMesh) vis.weaponMesh.visible = false;
+    if (!vis.currentClip) {
+      vis.actions.get('idle')?.play();
+      vis.currentClip = 'idle';
+    }
+    // La pose se suma sobre la animación: hay que partir siempre de la limpia para que no se acumule.
+    for (const [bone, q] of vis.cleanPose) bone.quaternion.copy(q);
+    vis.mixer.update(dt);
+    for (const [bone, q] of vis.cleanPose) q.copy(bone.quaternion);
+    applyDrivingPose(vis.rig!, pose);
+    this.drawWounds(ped, vis, tpl.body);
+  }
+
   private drawPed(p: Pedestrian, anim: PedAnim, dt: number): void {
     const t = p.animTime;
     const size = p.species.size;
@@ -292,6 +404,8 @@ export class PedestrianRenderer {
     let jitter = 0;
     let roll = 0;
     let lift = 0;
+    let offX = 0;
+    let offZ = 0;
     let scale = 1;
     let scaleX = 1;
     let scaleY = 1;
@@ -300,8 +414,9 @@ export class PedestrianRenderer {
 
     switch (anim) {
       case 'walk':
-      case 'run': {
-        const run = anim === 'run';
+      case 'run':
+      case 'burning': {
+        const run = anim !== 'walk';
         const w = Math.sin(t * (run ? 16 : 10) * Math.max(0.6, speed / 1.2) ** 0.3);
         const amp = run ? 0.9 : 0.55;
         legL = w * amp;
@@ -310,12 +425,43 @@ export class PedestrianRenderer {
         armR = w * amp * 0.8;
         bob = Math.abs(w) * (run ? 0.06 : 0.035);
         lean = run ? 0.18 : 0.04;
+        if (anim === 'burning') {
+          armL = armR = 0;
+          armSideL = -2.6 + Math.sin(t * 19) * 0.28;
+          armSideR = 2.6 + Math.sin(t * 19) * 0.28;
+        }
         break;
       }
       case 'sit':
         legL = legR = -1.45;
         armL = armR = -0.3;
         break;
+      case 'sunbathe':
+        lean = -Math.PI / 2;
+        lift = 0.14 + Math.sin(t * 1.8) * 0.01;
+        offX = Math.sin(p.facing) * 0.42 * size;
+        offZ = Math.cos(p.facing) * 0.42 * size;
+        armSideL = -0.38;
+        armSideR = 0.38;
+        legL = 0.05;
+        legR = -0.05;
+        break;
+      case 'volleyball':
+        bob = Math.abs(Math.sin(t * 4.5)) * 0.035;
+        armL = armR = -0.55;
+        armSideL = -0.25;
+        armSideR = 0.25;
+        lean = 0.08;
+        break;
+      case 'volleyball_hit': {
+        const u = 1 - Math.max(0, p.volleyHop) / VOLLEY_HOP_TIME;
+        bob = Math.sin(u * Math.PI) * 0.38;
+        armL = armR = -2.35;
+        armSideL = -0.2;
+        armSideR = 0.2;
+        lean = -0.14;
+        break;
+      }
       case 'wave': {
         const w = Math.sin(t * 11);
         armSideR = 2.6 + w * 0.35;
@@ -424,21 +570,30 @@ export class PedestrianRenderer {
       lean = 0.15;
     }
 
+    const moving = anim === 'walk' || anim === 'run' || anim === 'burning';
+    const hopping = isOneLegged(p) && moving;
     // Cojera visible si el NPC está herido y caminando/huyendo.
-    if (p.wounded && (anim === 'walk' || anim === 'run')) {
-      roll += Math.sin(t * 8) * 0.18 + 0.1;
-      lean += 0.18;
-      bob *= 0.5;
+    if ((p.wounded || p.burns > 0) && moving && (hopping || anim !== 'burning')) {
+      if (hopping) {
+        // En una sola pierna: saltitos, con el cuerpo cargado sobre la que le queda.
+        bob = Math.abs(Math.sin(t * 7)) * 0.17;
+        roll += (p.lost.has('leg_l') ? 1 : -1) * 0.16 + Math.sin(t * 7) * 0.08;
+        lean = 0.12 + Math.cos(t * 14) * 0.08;
+      } else {
+        roll += Math.sin(t * 8) * 0.18 + 0.1;
+        lean += 0.18;
+        bob *= 0.5;
+      }
     }
 
     const tpl = this.templates.get(p.species.id);
     const useModel = Boolean(tpl);
     // Para el modelo GLB animado, walk/run ya traen su propio rebote en el esqueleto (salvo inclinación por herida).
-    const rootBob = useModel && (anim === 'walk' || anim === 'run') ? 0 : bob;
-    const rootLean = useModel && (anim === 'walk' || anim === 'run') && !p.wounded ? 0 : lean;
+    const rootBob = useModel && !hopping && moving ? 0 : bob;
+    const rootLean = useModel && moving && !p.wounded && p.burns === 0 ? 0 : lean;
 
     this.q.setFromEuler(this.e.set(rootLean, p.facing, roll, 'YXZ'));
-    this.v.set(p.x + jitter, p.y + rootBob + lift * size, p.z);
+    this.v.set(p.x + jitter + offX, p.y + rootBob + lift * size, p.z + offZ);
     this.s.set(size * scale * scaleX, size * scale * scaleY, size * scale * scaleZ);
     this.tmpRoot.compose(this.v, this.q, this.s);
 
@@ -449,7 +604,12 @@ export class PedestrianRenderer {
       vis.group.scale.copy(this.s);
       if (vis.weaponMesh) {
         vis.weaponMesh.visible =
+          p.weapon !== null &&
           p.hp > 0 &&
+          anim !== 'burning' &&
+          anim !== 'sunbathe' &&
+          anim !== 'volleyball' &&
+          anim !== 'volleyball_hit' &&
           p.reaction !== 'downed' &&
           p.reaction !== 'squashed' &&
           p.reaction !== 'shattered' &&
@@ -464,6 +624,8 @@ export class PedestrianRenderer {
         } else {
           vis.material.color.set('#ffffff');
         }
+        // Pelaje chamuscado: queda para siempre.
+        if (p.burns > 0) vis.material.color.lerp(this.color.set('#2a1d18'), 0.25 + p.burns * 0.6);
       }
 
       const desired = mapClip(anim);
@@ -480,9 +642,15 @@ export class PedestrianRenderer {
       if (active) {
         if (vis.currentClip === 'walk') active.timeScale = THREE.MathUtils.clamp(speed / Math.max(0.5, p.walkSpeed), 0.5, 1.8);
         else if (vis.currentClip === 'run') active.timeScale = THREE.MathUtils.clamp(speed / 3.2, 0.7, 1.6);
+        else if (anim === 'sunbathe') active.timeScale = 0.25;
         else active.timeScale = 1;
       }
+      // Los brazos en alto se suman sobre la animación: hay que partir siempre de la pose limpia.
+      for (const [bone, q] of vis.cleanPose) bone.quaternion.copy(q);
       vis.mixer.update(dt);
+      for (const [bone, q] of vis.cleanPose) q.copy(bone.quaternion);
+      if (anim === 'burning') raiseArms(vis.group, vis.bones, t);
+      this.drawWounds(p, vis, tpl.body);
     } else {
       // Respaldo greybox instanciado mientras cargan los GLB.
       this.color.set(p.color);
@@ -501,18 +669,21 @@ export class PedestrianRenderer {
 
       if (p.role === 'police' && this.parts.cap) this.put('cap', 0, 0.94, 0.01, -0.12 + headTilt, 0, 0, 1, 1, 1, false);
 
-      this.put('arms', -0.24, 0.55, 0, armL, 0, armSideL, 1, 1, 1, true);
-      this.put('arms', 0.24, 0.55, 0, armR, 0, armSideR, 1, 1, 1, true);
-      this.put('legs', -0.1, 0.25, 0, legL, 0, 0, 1, 1, 1, true);
-      this.put('legs', 0.1, 0.25, 0, legR, 0, 0, 1, 1, 1, true);
+      // `_l` es la izquierda del personaje: mirando a +Z queda en +X.
+      if (!p.lost.has('arm_r')) this.put('arms', -0.24, 0.55, 0, armL, 0, armSideL, 1, 1, 1, true);
+      if (!p.lost.has('arm_l')) this.put('arms', 0.24, 0.55, 0, armR, 0, armSideR, 1, 1, 1, true);
+      if (!p.lost.has('leg_r')) this.put('legs', -0.1, 0.25, 0, legL, 0, 0, 1, 1, 1, true);
+      if (!p.lost.has('leg_l')) this.put('legs', 0.1, 0.25, 0, legR, 0, 0, 1, 1, 1, true);
     }
 
     if (birds) this.drawBirds(t, size * scale);
-    if (p.wounded && scale > 0.1) {
+    if ((p.wounded || p.burns > 0) && scale > 0.1) {
       const hurt = 1 - p.hp / Math.max(1, p.maxHp);
       const ms = 0.72 + hurt * 0.45;
-      this.put('wound_mark', 0.03, 0.44, 0.15, 0, 0, 0.3, ms, ms, ms, false);
-      if (hurt >= 0.5) this.put('wound_mark', -0.05, 0.38, -0.14, 0, 0, -0.4, ms * 0.85, ms * 0.85, ms * 0.85, false);
+      // Golpes y atropellos; las balas dejan sus propias marcas.
+      const bruised = p.wounded && p.bulletHits === 0;
+      if (bruised) this.put('wound_mark', 0.03, 0.44, 0.15, 0, 0, 0.3, ms, ms, ms, false);
+      if (bruised && hurt >= 0.5) this.put('wound_mark', -0.05, 0.38, -0.14, 0, 0, -0.4, ms * 0.85, ms * 0.85, ms * 0.85, false);
       if (p.hp > 0 && p.reaction !== 'downed' && p.reaction !== 'squashed') this.drawHpBar(p, size * scale);
     }
 
@@ -521,13 +692,47 @@ export class PedestrianRenderer {
     const elevated = p.reaction === 'airborne' || p.reaction === 'hood';
     const height = elevated ? Math.max(0, p.y - p.groundY) : bob;
     const k = (1 / (1 + height * 2)) * scale;
-    const groundY = elevated ? p.groundY : p.activity === 'sit' ? p.y - 0.3 : p.y;
+    const groundY = elevated
+      ? p.groundY
+      : p.activity === 'sit'
+        ? p.y - 0.3
+        : p.activity === 'sunbathe'
+          ? p.y - TOWEL_HEIGHT
+          : p.y;
     const flatStretch = p.reaction === 'squashed' ? 1.35 : 1;
+    const sunbatheZ = p.activity === 'sunbathe' ? 1.75 : 1;
     this.v.set(p.x, groundY + 0.02, p.z);
-    this.q.identity();
-    this.s.set(0.62 * size * k * flatStretch, 1, 0.5 * size * k * flatStretch);
+    if (p.activity === 'sunbathe') this.q.setFromEuler(this.e.set(0, p.facing, 0));
+    else this.q.identity();
+    this.s.set(0.62 * size * k * flatStretch, 1, 0.5 * size * k * flatStretch * sunbatheZ);
     this.tmpOut.compose(this.v, this.q, this.s);
     sh.setMatrixAt(this.counts.shadow!++, this.tmpOut);
+  }
+
+  /** Quita de la malla lo que perdió y dibuja carne en los cortes y agujeros de bala, siguiendo los huesos. */
+  private drawWounds(p: Pedestrian, vis: PedVisual, body: BodyModel): void {
+    if (p.bulletHits === 0) return;
+    if (vis.lostCount !== p.lost.size) {
+      vis.lostCount = p.lost.size;
+      const geo = body.geometryWithout(p.lost);
+      for (const m of vis.meshes) m.geometry = geo;
+    }
+    vis.group.updateMatrixWorld(true);
+    for (const zone of p.lost) {
+      const stump = body.parts.get(zone)!.stump;
+      if (stump) this.putOnBone('stump', vis, stump);
+    }
+    p.bulletMarks.forEach((mark, i) => {
+      const spot = (vis.marks[i] ??= body.placeMark(mark.zone, mark.angle, mark.seed, BULLET_MARK_SIZE));
+      if (spot && !p.lost.has(mark.zone)) this.putOnBone('bullet_hole', vis, spot);
+    });
+  }
+
+  private putOnBone(name: string, vis: PedVisual, at: { bone: string; local: THREE.Matrix4 }): void {
+    const mesh = this.parts[name]!;
+    const bone = vis.bones.get(at.bone);
+    if (!bone || this.counts[name]! >= mesh.instanceMatrix.count) return;
+    mesh.setMatrixAt(this.counts[name]!++, this.tmpOut.multiplyMatrices(bone.matrixWorld, at.local));
   }
 
   /** Barra de vida compacta sobre un NPC herido en pie (alineada con la cámara isométrica). */
@@ -589,4 +794,29 @@ export class PedestrianRenderer {
     mesh.setMatrixAt(i, this.tmpOut);
     if (fur) mesh.setColorAt(i, this.color);
   }
+}
+
+/** Orificio oscuro con borde de carne desgarrada y sangre que chorrea. */
+function bulletHoleTexture(): THREE.Texture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  const ragged = (r: number, rough: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2;
+      const k = r * (1 + rough * Math.sin(i * 2.4) * Math.cos(i * 1.3));
+      ctx.lineTo(32 + Math.cos(a) * k, 28 + Math.sin(a) * k);
+    }
+    ctx.fill();
+  };
+  ctx.fillStyle = '#8f1016';
+  for (const [x, w, h] of [[25, 5, 24], [33, 6, 34], [41, 4, 19]] as const) ctx.fillRect(x - w / 2, 28, w, h);
+  ragged(20, 0.4, '#a3141a');
+  ragged(13, 0.25, '#5c090d');
+  ragged(8.5, 0.15, '#160304');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }

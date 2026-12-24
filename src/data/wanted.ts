@@ -1,11 +1,13 @@
 /** Datos de la búsqueda y la policía (H7). 100 % data-driven. */
 
 import type { IncidentType } from '../systems/incidents';
+import { BASIC_WEAPON } from './weapons';
 
 /** Puntos de búsqueda que suma cada delito visto por un testigo. */
 export const CRIME_POINTS: Partial<Record<IncidentType, number>> = {
   npc_hit: 1,
   npc_shot: 1,
+  npc_ignited: 2,
   vehicle_stolen: 2,
   npc_run_over: 3,
   npc_downed: 3,
@@ -82,12 +84,21 @@ export const POLICE = {
   leaveRadius: 14,
   /** Cada cuánto se repone la dotación. */
   spawnPeriod: 0.5,
-  /** Perrito policía: pelaje y gorrita. */
+  /** Arma reglamentaria que portan los pingüinos policía. */
+  weapon: BASIC_WEAPON,
+  /** Distancia máxima a la que un pingüino policía abre fuego al ver a un criminal (m). */
+  shootRange: 10,
+  /** Por debajo de esta distancia prioriza atraparlo cuerpo a cuerpo (m). */
+  shootMinRange: 2.2,
+  /** Tiempo entre disparos de un pingüino policía (s). */
+  shootCooldown: 0.95,
+  /** Retardo inicial al avistar al criminal antes del primer disparo (s). */
+  shootWindup: 0.35,
+  /** Pingüino policía: plumaje y gorrita. */
   color: '#4f6fa8',
   capColor: '#2f3f66',
-  /** Colores de la patrulla y de su conductor. */
+  /** Color de la patrulla. */
   carColor: '#f4f6fb',
-  driverColor: '#4f6fa8',
   /** El gatito atrapado queda quieto esto antes de ir a la comisaría. */
   caughtFreeze: 1.2,
   /** Duración del cartel "¡Atrapado!". */

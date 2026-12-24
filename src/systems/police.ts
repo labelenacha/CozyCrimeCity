@@ -1,11 +1,13 @@
-import { POLICE, POLICE_LEVELS } from '../data/wanted';
+import { POLICE, POLICE_LEVELS, WANTED } from '../data/wanted';
 import { POPULATION } from '../data/npcs';
+import type { WeaponId } from '../data/weapons';
 import { isDown, type Pedestrian, type PedestrianSystem } from './pedestrians';
 import type { TrafficSystem } from './traffic';
 
 /**
- * Policía cozy (H7): perritos a pie y patrullas que persiguen al gatito según el nivel de
- * búsqueda, van a la última posición vista si lo pierden y lo atrapan con un toque.
+ * Policía (H7): pingüinos policía armados a pie y patrullas que persiguen al criminal según el
+ * nivel de búsqueda, le disparan cuando lo tienen a la vista, van a la última posición vista si lo
+ * pierden y lo atrapan de cerca.
  * Lógica pura: los policías son peatones con `role: 'police'` y las patrullas, autos del tráfico.
  */
 
@@ -15,12 +17,31 @@ export interface PoliceContext {
   level: number;
   /** ¿Algún policía ve al gatito en este paso? */
   seen: boolean;
+  /** ¿El jugador está escondido entre arbustos de un parque? */
+  hidden?: boolean;
   player: { x: number; z: number; onFoot: boolean; speed: number };
+  /** Línea de vista desde un oficial en (ax, az) hacia el criminal dentro de `range` m. */
+  canSeePlayer?: (ax: number, az: number, range: number) => boolean;
   /** Crea una patrulla fuera de cámara, ya en el tráfico; devuelve su id o `null` si no hay lugar. */
   spawnCar(): string | null;
 }
 
-export type PoliceEvent = { type: 'caught' } | { type: 'deploy'; carId: string; officerId: string; x: number; z: number };
+export type PoliceEvent =
+  | { type: 'caught' }
+  | { type: 'deploy'; carId: string; officerId: string; x: number; z: number }
+  | {
+      type: 'shoot';
+      officerId: string;
+      x: number;
+      y: number;
+      z: number;
+      dirX: number;
+      dirZ: number;
+      weapon: WeaponId;
+    };
+
+/** Caído o en llamas: no dispara ni atrapa a nadie. */
+const isOut = (p: Pedestrian): boolean => isDown(p) || p.burning > 0;
 
 export class PoliceSystem {
   /** Patrullas (ids de autos del tráfico) que responden a la policía. */
@@ -129,12 +150,38 @@ export class PoliceSystem {
       }
     }
 
-    // Objetivos.
+    // Objetivos y disparos de los pingüinos policía al ver al criminal.
+    const maxShootRange = Math.min(POLICE.shootRange, ctx.hidden ? WANTED.hiddenSight : WANTED.sight);
     for (const p of officers) {
       if (p.gone || p.role !== 'police' || this.retiring(p)) continue;
       if (!ctx.seen && Math.hypot(p.x - target.x, p.z - target.z) < 1.5) this.searched.add(p.id);
       if (this.searched.has(p.id)) this.peds.setChase(p, null);
       else this.peds.setChase(p, target, def.footSpeed);
+
+      p.attackCooldown = Math.max(0, p.attackCooldown - dt);
+      if (!p.weapon || isOut(p)) continue;
+      const dx = player.x - p.x;
+      const dz = player.z - p.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < POLICE.shootMinRange || dist > maxShootRange) continue;
+      const sees = ctx.canSeePlayer ? ctx.canSeePlayer(p.x, p.z, maxShootRange) : ctx.seen;
+      if (!sees) continue;
+      const dirX = dx / dist;
+      const dirZ = dz / dist;
+      p.facing = Math.atan2(dirX, dirZ);
+      if (p.attackCooldown <= 0) {
+        p.attackCooldown = POLICE.shootCooldown;
+        events.push({
+          type: 'shoot',
+          officerId: p.id,
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          dirX,
+          dirZ,
+          weapon: p.weapon,
+        });
+      }
     }
     this.carTimer -= dt;
     if (this.carTimer <= 0) {
@@ -166,7 +213,7 @@ export class PoliceSystem {
     } else if (player.onFoot) {
       this.carCatch = 0;
       const near = this.officers().some(
-        (p) => !isDown(p) && Math.hypot(p.x - player.x, p.z - player.z) <= POLICE.catchRadius,
+        (p) => !isOut(p) && Math.hypot(p.x - player.x, p.z - player.z) <= POLICE.catchRadius,
       );
       this.footCatch = near ? this.footCatch + dt : Math.max(0, this.footCatch - dt);
     } else {
@@ -174,7 +221,7 @@ export class PoliceSystem {
       const copNear =
         slow &&
         this.officers().some(
-          (p) => !isDown(p) && Math.hypot(p.x - player.x, p.z - player.z) <= POLICE.vehicleCatchRadius,
+          (p) => !isOut(p) && Math.hypot(p.x - player.x, p.z - player.z) <= POLICE.vehicleCatchRadius,
         );
       this.footCatch = copNear ? this.footCatch + dt : Math.max(0, this.footCatch - dt);
       let carNear = false;

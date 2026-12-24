@@ -48,7 +48,9 @@ Son **solo inspiración de estilo**: todo el arte, personajes y ciudad deben ser
 - **Combate, armas reales y daño visual (actualizado 21 dic 2026):**
   - **Armas de fuego reales:** se descartan las armas de juguete anteriores (lanzaburbujas y cañón de confeti).
     El jugador usa armas reales modeladas en 3D con estilo low-poly que encaja con el mundo del juego.
-    Arma inicial definida: **rifle de asalto AK-47** (diseño base entregado en `art/references/weapons/ak47_ref.jpg`:
+    **Arma básica de todos** (gatito, policía y civiles armados; 23 dic 2026): **pistola 9 mm**. Además: AK-47 y bazuca
+    (se recogen), **bombas molotov** (fuego y quemaduras) y **katana** (especial y rara, corta partes del cuerpo).
+    Primera arma modelada: **rifle de asalto AK-47** (diseño base entregado en `art/references/weapons/ak47_ref.jpg`:
     culata, empuñadura y guardamanos en tonos madera cálida; cajón de mecanismos, cañón, mira frontal y cargador
     curvo en gris metálico).
   - **Disparos, sangre y heridas:** los disparos lanzan balas reales con fogonazo y traza. Al impactar en un NPC,
@@ -76,6 +78,8 @@ Son **solo inspiración de estilo**: todo el arte, personajes y ciudad deben ser
 - **Orientación y pivot:** origen en la empuñadura (punto de agarre en la mano del gato bípedo), cañón apuntando a `+Z`
   y eje superior en `+Y`, escalado a las proporciones del personaje (~1 m de alto).
 - Primera arma: **AK-47** (`art/references/weapons/ak47_ref.jpg` → `public/models/weapons/ak47.glb`).
+- Pistola, molotov y katana (23 dic 2026): `art/blender/weapons/handheld/build_handheld.py` genera los tres `.glb`
+  (432 / 388 / 648 tris; headless, con **ruta absoluta** en `--python`). Diseño propio hecho directo en Blender, **sin** hoja de Gemini.
 
 **Personajes en Blender** (decisión 14 dic 2026; reemplaza el intento en Blockbench, que se descartó).
 Proceso completo, inputs requeridos y checkpoints: [art/GUIA_PERSONAJE_BLENDER.md](art/GUIA_PERSONAJE_BLENDER.md).
@@ -133,20 +137,22 @@ Reglas para los modelos:
 ### 3.2 Acciones de crimen (núcleo)
 | Acción | Descripción | Presentación y efecto |
 |---|---|---|
-| **Robar autos** | Acercarse a un vehículo y tomarlo; el conductor sale indignado. | El conductor patalea, le salen nubecitas de enojo. |
+| **Robar autos** | Acercarse a un vehículo y tomarlo; el conductor (un NPC de los de la calle) cae y quiere recuperarlo. | Le salen nubecitas de enojo, persigue el auto, baja al gatito y le pelea. |
 | **Golpear peatones** | Ataque cuerpo a cuerpo básico. | Impacto físico, retroceso, daño y mareo/caída. |
-| **Disparar armas** | Armas de fuego reales a distancia con munición y recarga (AK-47). | Balas reales, fogonazo, **sangre** al impactar y NPCs **dañados y heridos**. |
+| **Disparar armas** | Armas de fuego reales a distancia con munición y recarga (pistola 9 mm, AK-47, bazuca). | Balas reales, fogonazo, **sangre** al impactar y NPCs **dañados y heridos**. |
+| **Lanzar molotov** | Botella en arco que deja un charco de fuego. | Los NPC huyen **en llamas con los brazos en alto** y quedan con quemaduras. |
+| **Cortar con katana** | Tajo cuerpo a cuerpo; arma única y escondida. | Cada corte arranca una parte del cuerpo. |
 | **Atropellar peatones** | Colisión vehículo ↔ peatón. | Vuelo en arco + rebote + daño y estado herido/caído. |
 
 ### 3.3 Vehículos
 - Tipos iniciales: auto compacto, scooter, bus/tranvía. **[PENDIENTE: lista final]**
-- Física arcade (aceleración, frenado, derrape leve, choques con rebote) sobre el controlador de vehículos de Rapier.
+- Física arcade (aceleración, frenado, derrape leve, choques con rebote suave; las motos casi no saltan) sobre el controlador de vehículos de Rapier.
 
 ### 3.4 Sistema de "búsqueda" (wanted)
 - Nivel de búsqueda de 1 a 5 (iconos tiernos, ej. donitas o estrellitas).
 - Sube con delitos, baja al esconderse o tras un tiempo sin ser visto.
-- La policía es cozy pero persistente: **pingüinos policía** a pie y en patrulla que atrapan con un toque (nunca golpean
-  ni disparan). Atrapado → comisaría y multa suave (decidido en H7, 15 dic 2026; especie actualizada a pingüinos policía).
+- La policía es cozy pero persistente: **pingüinos policía armados con pistola 9 mm** a pie y en patrulla que disparan
+  al ver a un criminal y también atrapan de cerca. Atrapado → comisaría y multa suave (actualizado: pingüinos policía armados).
 
 ### 3.5 Ciudad y NPCs
 - Mapa único pequeño pero denso (unos pocos barrios).
@@ -236,8 +242,13 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
 - Grafo de navegación: carriles por la derecha, senderos de peatones; cruces peatonales solo en T y cruces.
   Con el panel F3 visible, la tecla **N** muestra el grafo.
 - Ganchos `window.__ccc` de H2: `drawCalls`, `cityDrawCalls`, `cityStats`, `landmark`, `spawn`.
-- Ganchos `window.__ccc` de H3: `driving`, `vehicles`, `ejectedDrivers`, `cameraViewHeight`.
+- Ganchos `window.__ccc` de H3: `driving`, `vehicles` (con `driver`: id del NPC al volante), `cameraViewHeight`.
 - Vehículos (H3): datos en `src/data/vehicles.ts` (`compact`, `scooter`), lógica pura de conducción y robo en `src/systems/driving.ts`, física con `DynamicRayCastVehicleController` en `src/entities/vehicle.ts`. Controles: `E`/`F` subir/bajar, `W`/`S` acelerar/frenar/reversa, `A`/`D` girar, `Espacio` freno de mano (derrape leve); en táctil aparecen botones `Acelerar`, `Frenar` y `Bajar`.
+- Conductores (23 dic 2026): son peatones normales (`CityLife.driverOf`), sentados con la misma pose que el gatito
+  (`applyDrivingPose` en `src/render/cat-model.ts`); con techo cerrado no se dibujan. Al robarles el auto pasan a la calle
+  (`PedestrianSystem.eject`) con `stolenCar`: lo persiguen, bajan al gatito si va a menos de `OWNER.grabSpeed`, le pelean y,
+  si queda libre, se suben y vuelven al tráfico. Datos en `OWNER` (`src/data/combat.ts`). Incidentes: `owner_angry`,
+  `player_pulled_out`. `pedestrians()` incluye `stolenCar`.
 - Ciudad viva (H4): datos en `src/data/npcs.ts` (especies, personalidades `shy`/`brave`/`gossip`, población y
   parámetros del tráfico). Lógica pura: carriles en `src/world/city/lanes.ts` (maniobras por celda con Bézier),
   senderos en `src/world/city/walk.ts`, tráfico en `src/systems/traffic.ts` (reserva de cruces, distancia de
@@ -265,6 +276,21 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   cono de 40°), `R` recarga, `Q` cambia de arma; mando: RT dispara (correr queda en RB), cruceta izq./der. cambia,
   abajo recarga; táctil: botones "Disparar" y "Cambiar". No se dispara manejando.
   Incidentes: `shot_fired`, `npc_shot` (`detail`: `ak47`), `npc_wounded`, `npc_downed`, `npc_bleed`, `vehicle_shot`, `pickup_taken`.
+- Sangre y desmembramiento (23 dic 2026): datos en `DISMEMBER` (`src/data/combat.ts`). El primer balazo deja **marca**;
+  desde el segundo, la extremidad alcanzada **se arranca** (`Pedestrian.lost`, `bulletMarks`; en vida pierde a lo más una
+  pierna y huye saltando en la otra; el cráneo solo en el tiro mortal o después; sin un brazo suelta el arma). La bazuca arranca 3 partes.
+  Atropello a ≥ `RUN_OVER.shatterSpeed` **desmiembra** (también a cuerpos tirados y al ganado); ya no hay pedacitos de partículas.
+  `src/render/body-parts.ts` corta el `.glb` según los pesos del esqueleto (nombres de huesos comunes a todas las especies) y
+  simula los pedazos; `src/render/blood.ts` dibuja chorros, salpicaduras direccionales y charcos que se expanden (2 `InstancedMesh`; ~2 min).
+  Incidente `npc_dismembered` (`detail`: `BodyZone`); `pedestrians()` incluye `bulletMarks` y `lost`.
+- Más armas (23 dic 2026): `WeaponId` = `pistol`, `ak47`, `bazooka`, `molotov`, `katana`, con `kind` `gun`/`thrown`/`melee`;
+  `BASIC_WEAPON` (pistola) es la inicial del gatito, la de la policía y la de los civiles armados. Todas se usan con `K`/clic y se cambian con `Q`.
+  - **Molotov:** fuego en `src/systems/fire.ts` (datos en `FIRE`, `src/data/combat.ts`) y `src/render/fire-renderer.ts`. Quema a peatones,
+    policía, ganado, autos y también al gatito. `Pedestrian.burning` (segundos en llamas) y `burns` (0–1, pelaje chamuscado permanente);
+    brazos en alto con `raiseArms` (`src/render/cat-model.ts`). En llamas nadie dispara ni atrapa.
+  - **Katana:** `CityLife.slash`, sin munición; cada tajo arranca una parte. Hay **una por partida**, en un escondite al azar de `KATANA_SPOTS`
+    (`src/data/maps/cozy-world.ts`), y reaparece a los 300 s.
+  - Incidentes: `fire_started`, `npc_ignited`, `katana_slash`. Ganchos: `fires()`; `pedestrians()` incluye `burning` y `burns`.
 - Ganchos `window.__ccc` de H6: `weapons`, `projectiles`, `pickups`, `aimAt(x, z)` / `aimAt(null)`, `giveWeapon`.
 - Búsqueda y policía (H7): datos en `src/data/wanted.ts` (puntos por delito, umbrales, bajada, escondite, dotación y
   velocidades por nivel, atrapar, comisaría). Nivel, testigos y bajada en `src/systems/wanted.ts`; dotación, objetivos y
@@ -285,7 +311,7 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
 ## 5. Reglas para trabajar en este repo
 - Idioma del proyecto: **español** (docs, comentarios de diseño, commits). Código e identificadores en inglés.
 - Mantener el **contraste estético**: ciudad tipo maqueta y personajes animalitos tiernos en paleta pastel,
-  combinados con **armas de fuego reales** (empezando por el AK-47) que disparan balas, producen **sangre**
+  combinados con **armas reales** (pistola 9 mm, AK-47, bazuca, molotov y katana) que disparan balas, producen **sangre**
   y dejan a los NPCs **dañados y heridos** (no volver a armas de juguete como lanzaburbujas o confeti).
 - Todo asset y personaje debe ser **original** o basado en los diseños entregados por el equipo; no copiar mapas ni modelos de otros juegos.
 - Al modelar en Blender (scripts o MCP): seguir las reglas de escala, pivot, presupuesto y nombres del

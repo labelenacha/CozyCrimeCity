@@ -30,7 +30,7 @@ function makeBody(
   };
 }
 
-describe('colisiones vehículo-vehículo estilo GTA', () => {
+describe('colisiones vehículo-vehículo', () => {
   it('detecta solapamiento OBB entre dos vehículos cercanos e ignora vehículos separados', () => {
     const a = makeBody('a', 'compact', { x: 0, z: 0, yaw: 0 });
     const bNear = makeBody('b', 'compact', { x: 0, z: 2.7, yaw: 0 });
@@ -42,7 +42,7 @@ describe('colisiones vehículo-vehículo estilo GTA', () => {
     expect(testVehicleObbOverlap(a, bFar)).toBeNull();
   });
 
-  it('auto contra moto: la moto sale disparada por los aires con giro', () => {
+  it('auto contra moto: empuja la moto sin mandarla a volar', () => {
     const car = makeBody('car', 'compact', { x: 0, z: 0, vz: 12 });
     const moto = makeBody('moto', 'scooter', { x: 0, z: 2.1, vz: 0 });
 
@@ -52,18 +52,16 @@ describe('colisiones vehículo-vehículo estilo GTA', () => {
     expect(crash!.launchB).not.toBeNull();
     expect(crash!.launchA).not.toBeNull();
 
-    // La moto sale disparada con mucha velocidad horizontal, salto alto y giro.
-    const motoSpeed = Math.hypot(crash!.launchB!.vx, crash!.launchB!.vz);
-    expect(motoSpeed).toBeGreaterThan(15);
-    expect(crash!.launchB!.vy).toBeGreaterThan(6);
-    expect(Math.hypot(crash!.launchB!.ax, crash!.launchB!.ay, crash!.launchB!.az)).toBeGreaterThan(6);
-    expect(crash!.launchB!.vz).toBeGreaterThan(10);
+    // La moto avanza con el empujón, más lenta que el auto y casi a ras del suelo.
+    expect(crash!.launchB!.vz).toBeGreaterThan(5);
+    expect(crash!.launchB!.vz).toBeLessThan(12);
+    expect(crash!.launchB!.vy).toBeLessThan(1.5);
 
     // El auto apenas se frena y mantiene su dirección hacia +Z.
     expect(crash!.launchA!.vz).toBeGreaterThan(5);
   });
 
-  it('auto contra auto: ambos autos salen disparados en direcciones opuestas con salto', () => {
+  it('auto contra auto: ambos rebotan suave en direcciones opuestas', () => {
     const a = makeBody('car-a', 'compact', { x: 0, z: 0, vz: 12 });
     const b = makeBody('car-b', 'car_pickup', { x: 0, z: 2.8, vz: 0 });
 
@@ -73,16 +71,20 @@ describe('colisiones vehículo-vehículo estilo GTA', () => {
     expect(crash!.launchA).not.toBeNull();
     expect(crash!.launchB).not.toBeNull();
 
-    // Ambos autos salen despedidos con fuerza y salto vertical.
-    const speedA = Math.hypot(crash!.launchA!.vx, crash!.launchA!.vz);
-    const speedB = Math.hypot(crash!.launchB!.vx, crash!.launchB!.vz);
-    expect(speedA).toBeGreaterThan(8);
-    expect(speedB).toBeGreaterThan(8);
-    expect(crash!.launchA!.vy).toBeGreaterThan(3.5);
-    expect(crash!.launchB!.vy).toBeGreaterThan(3.5);
-    // Direcciones opuestas en Z.
-    expect(crash!.launchA!.vz).toBeLessThan(-5);
-    expect(crash!.launchB!.vz).toBeGreaterThan(5);
+    expect(crash!.launchA!.vz).toBeLessThan(-1);
+    expect(crash!.launchA!.vz).toBeGreaterThan(-8);
+    expect(crash!.launchB!.vz).toBeGreaterThan(1);
+    expect(crash!.launchB!.vz).toBeLessThan(8);
+    expect(crash!.launchA!.vy).toBeLessThan(2);
+    expect(crash!.launchB!.vy).toBeLessThan(2);
+  });
+
+  it('la moto que choca un auto quieto se frena en vez de salir despedida', () => {
+    const car = makeBody('car', 'compact');
+    const moto = makeBody('moto', 'moto_sport', { z: -2.4, vz: 15 });
+    const launch = computeVehicleCrash(moto, car, 0, 1)!.launchA!;
+    expect(Math.abs(launch.vz)).toBeLessThan(3);
+    expect(launch.vy).toBeLessThan(1.5);
   });
 
   it('ignora roces lentos por debajo de la velocidad mínima de choque', () => {

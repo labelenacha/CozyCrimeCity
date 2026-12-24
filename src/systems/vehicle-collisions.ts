@@ -49,7 +49,7 @@ export interface VehicleCrashEvent {
 }
 
 /** Velocidad mínima de aproximación (m/s) para disparar un choque arcade. */
-export const MIN_CRASH_SPEED = 2.4;
+export const MIN_CRASH_SPEED = 3.5;
 /** Margen sobre los OBB (m) para detectar contacto justo después de que Rapier resuelva la penetración. */
 const CONTACT_MARGIN = 0.16;
 /** Diferencia máxima de altura (m) entre centros para considerar choque. */
@@ -125,10 +125,35 @@ function normalize2D(x: number, z: number, fallbackX: number, fallbackZ: number)
 }
 
 /**
- * Calcula los impulsos de lanzamiento arcade (estilo GTA) para un par de vehículos que chocan.
- * - Auto vs Moto: la moto sale disparada por los aires con giro; el auto apenas pierde inercia.
- * - Auto vs Auto: ambos autos salen disparados en direcciones opuestas con salto y trompo.
- * - Moto vs Moto: ambas motos salen volando.
+ * Respuesta de una moto: la empuja lo que venía hacia ella, conserva lo que se deslizaba de lado y
+ * casi no salta. (`toX`, `toZ`) es la normal que apunta del otro vehículo hacia la moto.
+ */
+function motoResponse(
+  moto: VehicleCollisionBody,
+  other: VehicleCollisionBody,
+  toX: number,
+  toZ: number,
+  impactSpeed: number,
+  intensity: number,
+  spinDir: number,
+): VehicleLaunchImpulse {
+  const push = clamp((other.vx * toX + other.vz * toZ) * 0.7 + impactSpeed * 0.1, -10, 10);
+  const motoN = moto.vx * toX + moto.vz * toZ;
+  return {
+    vx: toX * push + (moto.vx - toX * motoN) * 0.8,
+    vy: clamp(impactSpeed * 0.08, 0.2, 1.2),
+    vz: toZ * push + (moto.vz - toZ * motoN) * 0.8,
+    ax: 0,
+    ay: spinDir * (0.6 + intensity * 1.4),
+    az: 0,
+    duration: 0.35,
+  };
+}
+
+/**
+ * Calcula la respuesta arcade de un par de vehículos que chocan, proporcional al impacto.
+ * - Con motos: la moto es empujada casi a ras del suelo; el auto pierde algo de velocidad.
+ * - Auto vs Auto: rebotan en direcciones opuestas con un saltito y un giro leve.
  */
 export function computeVehicleCrash(
   a: VehicleCollisionBody,
@@ -157,7 +182,7 @@ export function computeVehicleCrash(
   const midZ = (a.z + b.z) * 0.5;
 
   if (aMoto !== bMoto) {
-    // Auto contra moto: la moto siempre sale disparada.
+    // Auto contra moto: la moto es empujada, sin salir volando.
     const motoIsB = bMoto;
     const car = motoIsB ? a : b;
     const moto = motoIsB ? b : a;
@@ -166,45 +191,28 @@ export function computeVehicleCrash(
     const toMotoZ = motoIsB ? nz : -nz;
 
     const carSpeed = Math.hypot(car.vx, car.vz);
-    const carDirX = carSpeed > 0.5 ? car.vx / carSpeed : toMotoX;
-    const carDirZ = carSpeed > 0.5 ? car.vz / carSpeed : toMotoZ;
-    // Mezcla dirección del impacto con el avance del auto para que salga proyectada hacia afuera y adelante.
-    const [lx, lz] = normalize2D(toMotoX * 0.72 + carDirX * 0.28, toMotoZ * 0.72 + carDirZ * 0.28, toMotoX, toMotoZ);
-
-    const motoLaunchSpeed = clamp(11.5 + impactSpeed * 1.15, 12.5, 26);
-    const motoVy = clamp(5.8 + impactSpeed * 0.34, 6.0, 10.8);
-    const tumble = 5.5 + intensity * 6.5;
-
-    const motoLaunch: VehicleLaunchImpulse = {
-      vx: lx * motoLaunchSpeed,
-      vy: motoVy,
-      vz: lz * motoLaunchSpeed,
-      ax: -lz * tumble,
-      ay: spinDir * (6.5 + intensity * 6.5),
-      az: lx * tumble,
-      duration: 1.15,
-    };
+    const motoLaunch = motoResponse(moto, car, toMotoX, toMotoZ, impactSpeed, intensity, spinDir);
 
     // El auto apenas siente un sacudón (salvo si estaba quieto y la moto lo chocó fuerte).
     const motoSpeed = Math.hypot(moto.vx, moto.vz);
-    const carJolt = carSpeed < 1.5 && motoSpeed > 4 ? clamp(2.5 + motoSpeed * 0.22, 2.5, 5.5) : 0;
+    const carJolt = carSpeed < 1.5 && motoSpeed > 4 ? clamp(motoSpeed * 0.1, 0.5, 1.8) : 0;
     const carLaunch: VehicleLaunchImpulse = carJolt > 0
       ? {
           vx: -toMotoX * carJolt,
-          vy: 1.6 + intensity * 1.2,
+          vy: 0.2 + intensity * 0.3,
           vz: -toMotoZ * carJolt,
           ax: 0,
-          ay: -spinDir * 1.6,
+          ay: -spinDir * 0.5,
           az: 0,
           duration: 0.3,
         }
       : {
-          vx: car.vx * 0.86 - toMotoX * (0.8 + intensity * 1.2),
-          vy: 1.2 + intensity * 0.9,
-          vz: car.vz * 0.86 - toMotoZ * (0.8 + intensity * 1.2),
-          ax: toMotoZ * 1.4,
-          ay: -spinDir * 1.2,
-          az: -toMotoX * 1.4,
+          vx: car.vx * 0.8 - toMotoX * intensity,
+          vy: 0.2 + intensity * 0.3,
+          vz: car.vz * 0.8 - toMotoZ * intensity,
+          ax: 0,
+          ay: -spinDir * 0.4,
+          az: 0,
           duration: 0.2,
         };
 
@@ -222,10 +230,6 @@ export function computeVehicleCrash(
   }
 
   if (aMoto && bMoto) {
-    // Moto contra moto: ambas salen disparadas en direcciones opuestas.
-    const launchSpeed = clamp(10.5 + impactSpeed * 0.9, 11.5, 22);
-    const vy = clamp(5.2 + impactSpeed * 0.3, 5.5, 9.5);
-    const tumble = 5.0 + intensity * 5.5;
     return {
       aId: a.id,
       bId: b.id,
@@ -234,28 +238,12 @@ export function computeVehicleCrash(
       y: midY,
       z: midZ,
       intensity,
-      launchA: {
-        vx: -nx * launchSpeed,
-        vy,
-        vz: -nz * launchSpeed,
-        ax: nz * tumble,
-        ay: -spinDir * (6.0 + intensity * 5.0),
-        az: -nx * tumble,
-        duration: 1.0,
-      },
-      launchB: {
-        vx: nx * launchSpeed,
-        vy,
-        vz: nz * launchSpeed,
-        ax: -nz * tumble,
-        ay: spinDir * (6.0 + intensity * 5.0),
-        az: nx * tumble,
-        duration: 1.0,
-      },
+      launchA: motoResponse(a, b, -nx, -nz, impactSpeed, intensity, -spinDir),
+      launchB: motoResponse(b, a, nx, nz, impactSpeed, intensity, spinDir),
     };
   }
 
-  // Auto contra auto: ambos autos salen disparados con salto, rebote y trompo tipo GTA.
+  // Auto contra auto: ambos rebotan según la fuerza del impacto, con salto y giro leves.
   const ratioA = clamp(b.mass / Math.max(a.mass, 1), 0.75, 1.35);
   const ratioB = clamp(a.mass / Math.max(b.mass, 1), 0.75, 1.35);
 
@@ -280,17 +268,17 @@ export function computeVehicleCrash(
     nz,
   );
 
-  // El vehículo más lento/impactado vuela un poco más lejos, pero ambos salen disparados con fuerza.
+  // El vehículo más lento/impactado rebota un poco más.
   const aBias = aSpeed >= bSpeed ? 0.92 : 1.08;
   const bBias = bSpeed >= aSpeed ? 0.92 : 1.08;
 
-  const speedA = clamp((7.8 + impactSpeed * 0.65) * ratioA * aBias, 8.2, 18.5);
-  const speedB = clamp((7.8 + impactSpeed * 0.65) * ratioB * bBias, 8.2, 18.5);
-  const vyA = clamp((3.6 + impactSpeed * 0.24) * ratioA, 3.6, 7.2);
-  const vyB = clamp((3.6 + impactSpeed * 0.24) * ratioB, 3.6, 7.2);
+  const speedA = clamp((1.2 + impactSpeed * 0.32) * ratioA * aBias, 1.5, 8);
+  const speedB = clamp((1.2 + impactSpeed * 0.32) * ratioB * bBias, 1.5, 8);
+  const vyA = clamp(impactSpeed * 0.1 * ratioA, 0.3, 2);
+  const vyB = clamp(impactSpeed * 0.1 * ratioB, 0.3, 2);
 
-  const rollA = 2.6 + intensity * 3.0;
-  const rollB = 2.8 + intensity * 3.2;
+  const rollA = intensity * 0.8;
+  const rollB = intensity * 0.8;
 
   return {
     aId: a.id,
@@ -305,18 +293,18 @@ export function computeVehicleCrash(
       vy: vyA,
       vz: dirAz * speedA,
       ax: -dirAz * rollA,
-      ay: -spinDir * (4.4 + intensity * 4.4),
+      ay: -spinDir * (0.8 + intensity * 1.6),
       az: dirAx * rollA,
-      duration: 0.65,
+      duration: 0.4,
     },
     launchB: {
       vx: dirBx * speedB,
       vy: vyB,
       vz: dirBz * speedB,
       ax: -dirBz * rollB,
-      ay: spinDir * (4.8 + intensity * 4.6),
+      ay: spinDir * (0.8 + intensity * 1.6),
       az: dirBx * rollB,
-      duration: 0.8,
+      duration: 0.45,
     },
   };
 }

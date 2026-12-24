@@ -14,6 +14,7 @@ import {
 import { cellCenter } from './map';
 import { rampTransform, stairsRamp } from './ramps';
 import { roadMask } from './roads';
+import { computeSeaProfile, seabedYAt, type SeaProfile } from './sea';
 import type { CityGrid, CityLayout, PieceId, Side } from './types';
 
 type Vec3 = { x: number; y: number; z: number };
@@ -204,4 +205,69 @@ export function pieceColliders(layout: CityLayout, exclude?: ReadonlySet<PieceId
     }
   }
   return out;
+}
+
+/**
+ * Colisionadores del mar:
+ * 1. Fondo marino inclinado por tramos (pendiente creciente al adentrarse en el mar) para que
+ *    autos y jugador entren suavemente desde la arena (`y = CURB`) y puedan volver a salir.
+ * 2. Barrera límite en `sea.limitZ` para no poder meterse mar adentro.
+ */
+export function seaColliders(grid: CityGrid, profile?: SeaProfile | null): ColliderBox[] {
+  const sea = profile === undefined ? computeSeaProfile(grid) : profile;
+  if (!sea) return [];
+
+  const boxes: ColliderBox[] = [];
+  const midX = (sea.minX + sea.maxX) / 2;
+  const halfX = (sea.maxX - sea.minX) / 2;
+  const slabHalfY = 0.25; // losa de 0,50 m de espesor bajo la superficie del fondo marino
+  const seamOverlap = 0.06;
+
+  // Segmentos inclinados hasta el límite transitable (y un pequeño tramo extra de soporte bajo la barrera).
+  const zPoints: number[] = [];
+  for (const s of sea.stops) {
+    const z = sea.shoreZ + s.distance;
+    if (z < sea.limitZ) zPoints.push(z);
+  }
+  zPoints.push(sea.limitZ);
+  if (sea.maxZ > sea.limitZ) zPoints.push(Math.min(sea.maxZ, sea.limitZ + 1.0));
+
+  for (let i = 1; i < zPoints.length; i++) {
+    const z0 = zPoints[i - 1]!;
+    const z1 = zPoints[i]!;
+    const dz = z1 - z0;
+    if (dz <= 1e-4) continue;
+    const y0 = seabedYAt(sea, z0);
+    const y1 = seabedYAt(sea, z1);
+    const drop = y0 - y1;
+    const angle = Math.atan2(drop, dz);
+    const hyp = Math.hypot(dz, drop);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    boxes.push({
+      center: {
+        x: midX,
+        y: (y0 + y1) / 2 - slabHalfY * cos,
+        z: (z0 + z1) / 2 - slabHalfY * sin,
+      },
+      halfExtents: {
+        x: halfX + 0.5,
+        y: slabHalfY,
+        z: hyp / 2 + seamOverlap,
+      },
+      // Rotación +angle alrededor de +X: +Z desciende y la normal superior apunta hacia (+0, cos, sin).
+      rotation: { x: Math.sin(angle / 2), y: 0, z: 0, w: Math.cos(angle / 2) },
+    });
+  }
+
+  // Barrera invisible en el límite de entrada al mar (cara norte exactamente en `sea.limitZ`).
+  const wallHalfZ = 0.5;
+  const wallHalfY = 2.5;
+  boxes.push({
+    center: { x: midX, y: 1.0, z: sea.limitZ + wallHalfZ },
+    halfExtents: { x: halfX + 0.5, y: wallHalfY, z: wallHalfZ },
+    rotation: IDENTITY,
+  });
+
+  return boxes;
 }

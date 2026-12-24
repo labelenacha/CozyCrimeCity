@@ -12,6 +12,7 @@ Medidas iguales al greybox (src/render/city-greybox.ts) y a las colisiones (src/
 """
 import json
 import math
+import sys
 from pathlib import Path
 
 import bmesh
@@ -533,6 +534,11 @@ def collection(name: str) -> bpy.types.Collection:
 
 
 def main() -> dict:
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import buildings
+    import props
+
     for o in list(bpy.data.objects):
         if o.type in ('MESH', 'LIGHT', 'CAMERA'):
             bpy.data.objects.remove(o, do_unlink=True)
@@ -542,11 +548,56 @@ def main() -> dict:
     built = {}
     for name in OPEN:
         built[name] = [make_object(name, road(name), collection(name))]
-    walls, rest = house()
-    col = collection('house_small')
-    built['house_small'] = [make_object('walls_tint', walls, col), make_object('house_small', rest, col)]
-    built['tree_autumn'] = [make_object('tree_autumn', tree(), collection('tree_autumn'))]
-    built['street_lamp'] = [make_object('street_lamp', lamp(), collection('street_lamp'))]
+
+    # Edificios con paredes teñibles (`walls_tint`)
+    tinted_buildings = {
+        'house_small': buildings.build_house_small,
+        'farm_cottage': buildings.build_farm_cottage,
+        'ind_factory': buildings.build_ind_factory,
+        'ind_yard': buildings.build_ind_yard,
+        'city_tower_a': buildings.build_city_tower_a,
+        'city_tower_b': buildings.build_city_tower_b,
+    }
+    for name, builder in tinted_buildings.items():
+        walls, rest = builder()
+        col = collection(name)
+        tint_name = 'walls_tint' if name == 'house_small' else f'{name}_walls_tint'
+        built[name] = [make_object(tint_name, walls, col), make_object(name, rest, col)]
+
+    # Edificios con paleta fija (sin tint)
+    fixed_buildings = {
+        'farm_barn': buildings.build_farm_barn,
+        'farm_windmill': buildings.build_farm_windmill,
+        'ind_silo': buildings.build_ind_silo,
+        'police_station': buildings.build_police_station,
+    }
+    for name, builder in fixed_buildings.items():
+        col = collection(name)
+        built[name] = [make_object(name, builder(), col)]
+
+    # Props pequeños con malla teñible (`*_tint`)
+    tinted_props = {
+        'beach_umbrella': props.build_beach_umbrella,
+        'beach_towel': props.build_beach_towel,
+    }
+    for name, builder in tinted_props.items():
+        tint_part, rest = builder()
+        col = collection(name)
+        built[name] = [make_object(f'{name}_tint', tint_part, col), make_object(name, rest, col)]
+
+    # Props pequeños con paleta fija
+    fixed_props = {
+        'tree_autumn': props.build_tree_autumn,
+        'street_lamp': props.build_street_lamp,
+        'bench': props.build_bench,
+        'palm_tree': props.build_palm_tree,
+        'beach_volleyball_net': props.build_beach_volleyball_net,
+        'farm_fence': props.build_farm_fence,
+        'farm_pasture': props.build_farm_pasture,
+    }
+    for name, builder in fixed_props.items():
+        col = collection(name)
+        built[name] = [make_object(name, builder(), col)]
     for m in bpy.data.meshes:
         if m.users == 0:
             bpy.data.meshes.remove(m)

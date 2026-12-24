@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { WEAPONS } from '../../src/data/weapons';
-import { createArsenal, fineArsenal, giveAmmo, giveWeapon, pickAimTarget, stepArsenal, type Arsenal } from '../../src/systems/weapons';
+import {
+  applyRecoil,
+  createArsenal,
+  createRecoilState,
+  fineArsenal,
+  giveAmmo,
+  giveWeapon,
+  pickAimTarget,
+  stepArsenal,
+  stepRecoil,
+  type Arsenal,
+} from '../../src/systems/weapons';
 
 const DT = 1 / 60;
 const NONE = { shoot: false, reload: false, switchWeapon: false };
@@ -12,59 +23,59 @@ function run(a: Arsenal, seconds: number, input = NONE): ('fired' | 'click' | nu
 }
 
 describe('arsenal', () => {
-  it('empieza con el AK-47, cargador lleno', () => {
+  it('empieza con la pistola 9 mm, cargador lleno', () => {
     const a = createArsenal();
-    expect(a.owned).toEqual(['ak47']);
-    expect(a.current).toBe('ak47');
-    expect(a.ammo.ak47.mag).toBe(WEAPONS.ak47.magazine);
-    expect(a.ammo.ak47.reserve).toBe(WEAPONS.ak47.startReserve);
+    expect(a.owned).toEqual(['pistol']);
+    expect(a.current).toBe('pistol');
+    expect(a.ammo.pistol.mag).toBe(WEAPONS.pistol.magazine);
+    expect(a.ammo.pistol.reserve).toBe(WEAPONS.pistol.startReserve);
   });
 
-  it('dispara a la cadencia del AK-47', () => {
+  it('dispara a la cadencia de la pistola', () => {
     const a = createArsenal();
     const shots = run(a, 1, { ...NONE, shoot: true }).filter((r) => r === 'fired').length;
-    const expected = 1 / WEAPONS.ak47.fireInterval;
+    const expected = 1 / WEAPONS.pistol.fireInterval;
     expect(shots).toBeGreaterThanOrEqual(expected - 1);
     expect(shots).toBeLessThanOrEqual(expected + 1);
-    expect(a.ammo.ak47.mag).toBe(WEAPONS.ak47.magazine - shots);
+    expect(a.ammo.pistol.mag).toBe(WEAPONS.pistol.magazine - shots);
   });
 
   it('recarga sola al vaciar el cargador', () => {
     const a = createArsenal();
-    const w = WEAPONS.ak47;
+    const w = WEAPONS.pistol;
     let fired = 0;
     while (fired < w.magazine) {
       if (stepArsenal(a, { ...NONE, shoot: true }, DT) === 'fired') fired++;
     }
-    expect(a.ammo.ak47.mag).toBe(0);
+    expect(a.ammo.pistol.mag).toBe(0);
     stepArsenal(a, NONE, DT);
     expect(a.reloading).toBeGreaterThan(0);
     run(a, w.reloadTime + 0.05);
     expect(a.reloading).toBe(0);
-    expect(a.ammo.ak47.mag).toBe(w.magazine);
-    expect(a.ammo.ak47.reserve).toBe(w.startReserve - w.magazine);
+    expect(a.ammo.pistol.mag).toBe(w.magazine);
+    expect(a.ammo.pistol.reserve).toBe(w.startReserve - w.magazine);
   });
 
   it('R recarga a mano solo si falta y hay reserva', () => {
     const a = createArsenal();
     stepArsenal(a, { ...NONE, reload: true }, DT);
     expect(a.reloading).toBe(0);
-    a.ammo.ak47.mag = 10;
+    a.ammo.pistol.mag = 10;
     stepArsenal(a, { ...NONE, reload: true }, DT);
     expect(a.reloading).toBeGreaterThan(0);
     a.reloading = 0;
-    a.ammo.ak47.reserve = 0;
+    a.ammo.pistol.reserve = 0;
     stepArsenal(a, { ...NONE, reload: true }, DT);
     expect(a.reloading).toBe(0);
   });
 
   it('sin munición hace clic y no recarga', () => {
     const a = createArsenal();
-    a.ammo.ak47.mag = 0;
-    a.ammo.ak47.reserve = 0;
+    a.ammo.pistol.mag = 0;
+    a.ammo.pistol.reserve = 0;
     for (let i = 0; i < 5; i++) {
       expect(stepArsenal(a, { ...NONE, shoot: true }, DT)).toBe('click');
-      run(a, 0.2);
+      run(a, 0.3);
     }
     expect(a.reloading).toBe(0);
   });
@@ -72,26 +83,46 @@ describe('arsenal', () => {
   it('switchWeapon con una sola arma no cambia', () => {
     const a = createArsenal();
     stepArsenal(a, { ...NONE, switchWeapon: true }, DT);
-    expect(a.current).toBe('ak47');
+    expect(a.current).toBe('pistol');
   });
 
   it('giveWeapon no duplica y giveAmmo respeta el tope', () => {
     const a = createArsenal();
-    giveWeapon(a, 'ak47');
-    expect(a.owned).toEqual(['ak47']);
-    giveAmmo(a, 'ak47', 10_000);
-    expect(a.ammo.ak47.reserve).toBe(WEAPONS.ak47.maxReserve);
+    giveWeapon(a, 'pistol');
+    expect(a.owned).toEqual(['pistol']);
+    giveAmmo(a, 'pistol', 10_000);
+    expect(a.ammo.pistol.reserve).toBe(WEAPONS.pistol.maxReserve);
   });
 
-  it('giveWeapon agrega la bazuca y switchWeapon alterna entre AK-47 y bazuca', () => {
+  it('giveWeapon agrega la bazuca y switchWeapon alterna entre pistola y bazuca', () => {
     const a = createArsenal();
     giveWeapon(a, 'bazooka');
-    expect(a.owned).toEqual(['ak47', 'bazooka']);
+    expect(a.owned).toEqual(['pistol', 'bazooka']);
     expect(a.ammo.bazooka).toEqual({ mag: WEAPONS.bazooka.magazine, reserve: WEAPONS.bazooka.startReserve });
     stepArsenal(a, { ...NONE, switchWeapon: true }, DT);
     expect(a.current).toBe('bazooka');
     stepArsenal(a, { ...NONE, switchWeapon: true }, DT);
-    expect(a.current).toBe('ak47');
+    expect(a.current).toBe('pistol');
+  });
+});
+
+describe('molotov y katana', () => {
+  it('la katana corta a su cadencia sin munición ni recarga', () => {
+    const a = createArsenal();
+    giveWeapon(a, 'katana');
+    a.current = 'katana';
+    const cuts = run(a, 3, { ...NONE, shoot: true, reload: true });
+    expect(cuts).not.toContain('click');
+    expect(cuts.filter((r) => r === 'fired').length).toBeGreaterThanOrEqual(Math.floor(3 / WEAPONS.katana.fireInterval) - 1);
+    expect(a.reloading).toBe(0);
+  });
+
+  it('las molotov se acaban', () => {
+    const a = createArsenal();
+    giveWeapon(a, 'molotov');
+    a.current = 'molotov';
+    const thrown = run(a, 6, { ...NONE, shoot: true }).filter((r) => r === 'fired').length;
+    expect(thrown).toBe(WEAPONS.molotov.magazine + WEAPONS.molotov.startReserve);
   });
 });
 
@@ -125,12 +156,41 @@ describe('multa al ser atrapado (H7)', () => {
     const a = createArsenal();
     giveWeapon(a, 'bazooka');
     a.current = 'bazooka';
-    a.ammo.ak47 = { mag: 5, reserve: 180 };
+    a.ammo.pistol = { mag: 5, reserve: 180 };
     a.reloading = 0.5;
     expect(fineArsenal(a)).toEqual(['bazooka']);
-    expect(a.owned).toEqual(['ak47']);
-    expect(a.current).toBe('ak47');
-    expect(a.ammo.ak47).toEqual(createArsenal().ammo.ak47);
+    expect(a.owned).toEqual(['pistol']);
+    expect(a.current).toBe('pistol');
+    expect(a.ammo.pistol).toEqual(createArsenal().ammo.pistol);
     expect(a.reloading).toBe(0);
+  });
+});
+
+describe('retroceso de armas (recoil)', () => {
+  function totalPush(weaponId: 'pistol' | 'bazooka'): { x: number; z: number } {
+    const r = createRecoilState();
+    applyRecoil(r, 0, 1, WEAPONS[weaponId]); // dispara hacia +Z
+    let x = 0;
+    let z = 0;
+    for (let i = 0; i < 60; i++) {
+      const d = stepRecoil(r, DT);
+      x += d.x;
+      z += d.z;
+    }
+    return { x, z };
+  }
+
+  it('la pistola empuja un poco hacia atrás en sentido opuesto al disparo', () => {
+    const d = totalPush('pistol');
+    expect(Math.abs(d.x)).toBeLessThan(1e-6);
+    expect(d.z).toBeLessThan(-0.08);
+    expect(d.z).toBeGreaterThan(-0.4);
+  });
+
+  it('la bazuca tiene un retroceso mucho mayor que la pistola', () => {
+    const ak = totalPush('pistol');
+    const baz = totalPush('bazooka');
+    expect(baz.z).toBeLessThan(-1.5);
+    expect(Math.abs(baz.z)).toBeGreaterThan(Math.abs(ak.z) * 5);
   });
 });

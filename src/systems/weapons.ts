@@ -1,5 +1,5 @@
 import { wrapAngle } from '../core/math';
-import { WEAPONS, WEAPON_ORDER, type WeaponId } from '../data/weapons';
+import { WEAPONS, WEAPON_ORDER, type WeaponDef, type WeaponId } from '../data/weapons';
 
 /**
  * Arsenal del gatito (H6): armas que tiene, munición, cadencia y recarga, y el auto-apuntado.
@@ -77,6 +77,10 @@ export function stepArsenal(a: Arsenal, input: ArsenalInput, dt: number): 'fired
   const s = a.ammo[a.current];
   if (s.mag === 0 && s.reserve > 0) startReload(a);
   if (!input.shoot || a.cooldown > 0 || a.reloading > 0) return null;
+  if (WEAPONS[a.current].kind === 'melee') {
+    a.cooldown = WEAPONS[a.current].fireInterval;
+    return 'fired';
+  }
   if (s.mag === 0) {
     a.cooldown = WEAPONS[a.current].fireInterval;
     return 'click';
@@ -122,4 +126,38 @@ export function fineArsenal(a: Arsenal): WeaponId[] {
   a.reloading = 0;
   a.cooldown = 0;
   return lost;
+}
+
+export interface RecoilState {
+  /** Tiempo restante de retroceso (s). */
+  timer: number;
+  /** Duración total del retroceso actual (s). */
+  total: number;
+  /** Velocidad inicial del retroceso en el plano (m/s), opuesta al disparo. */
+  vx: number;
+  vz: number;
+  /** Arma que provocó el retroceso (para escalar el gesto visual). */
+  weapon: WeaponId | null;
+}
+
+export function createRecoilState(): RecoilState {
+  return { timer: 0, total: 0, vx: 0, vz: 0, weapon: null };
+}
+
+/** Aplica retroceso al gatito en dirección opuesta al disparo `(dirX, dirZ)`. */
+export function applyRecoil(r: RecoilState, dirX: number, dirZ: number, weapon: WeaponDef): void {
+  const len = Math.hypot(dirX, dirZ) || 1;
+  r.vx = (-dirX / len) * weapon.recoilSpeed;
+  r.vz = (-dirZ / len) * weapon.recoilSpeed;
+  r.timer = r.total = weapon.recoilDuration;
+  r.weapon = weapon.id;
+}
+
+/** Desplazamiento de retroceso en este paso; patada inicial fuerte que se frena rápido. */
+export function stepRecoil(r: RecoilState, dt: number): { x: number; z: number } {
+  if (r.timer <= 0 || r.total <= 0) return { x: 0, z: 0 };
+  const k = r.timer / r.total;
+  r.timer = Math.max(0, r.timer - dt);
+  const factor = Math.pow(k, 1.3);
+  return { x: r.vx * factor * dt, z: r.vz * factor * dt };
 }

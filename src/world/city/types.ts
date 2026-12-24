@@ -76,6 +76,7 @@ export type PieceId =
   | 'lot_ground'
   | 'plaza_floor'
   | 'house_small'
+  | 'police_station'
   | 'tree_autumn'
   | 'street_lamp'
   | 'bench'
@@ -100,6 +101,7 @@ export type PieceId =
   | 'beach_water'
   | 'beach_umbrella'
   | 'beach_towel'
+  | 'beach_volleyball_net'
   | 'palm_tree';
 
 /** Una pieza colocada en el mundo (x, y, z de su pivot en la base; `rotY` en radianes). */

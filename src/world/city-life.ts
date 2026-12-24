@@ -1,12 +1,15 @@
 import { ACOUSTIC, EXECUTION } from '../data/hotline';
-import { PLAYER_ATTACK } from '../data/combat';
-import { AIM, WEAPONS, type WeaponDef, type WeaponId } from '../data/weapons';
-import { POPULATION, TRAFFIC, TRAFFIC_DRIVER_COLORS } from '../data/npcs';
+import { FIRE, PLAYER_ATTACK } from '../data/combat';
+import { AIM, SLASH_ARC_DEG, WEAPONS, type WeaponDef, type WeaponId } from '../data/weapons';
+import { POPULATION, TRAFFIC } from '../data/npcs';
 import { CAR_KINDS, MOTORCYCLE_KINDS, VEHICLES, type VehicleKind, type VehicleSpawnDef } from '../data/vehicles';
 import type { Vehicle } from '../entities/vehicle';
+import { BeachVolleyballSystem } from '../systems/beach-volleyball';
 import { pickTarget } from '../systems/combat';
+import { FireSystem } from '../systems/fire';
 import { IncidentBus } from '../systems/incidents';
-import { PedestrianSystem, type PedVehicle } from '../systems/pedestrians';
+import { isLivestockDown, isLivestockSolid, LivestockSystem } from '../systems/livestock';
+import { PedestrianSystem, type Pedestrian, type PedVehicle } from '../systems/pedestrians';
 import { ProjectilePool, type ProjectileHit, type ProjectileWorld } from '../systems/projectiles';
 import { ThrowableSystem } from '../systems/throwables';
 import { pickAimTarget } from '../systems/weapons';
@@ -28,7 +31,7 @@ import type { Incident } from '../systems/incidents';
 import { cellCenter, kindAt } from './city/map';
 import { LaneNetwork, sampleMovement, type Movement } from './city/lanes';
 import type { CityGrid, CityLayout, NavGraph } from './city/types';
-import { WalkGraph, benchesFromLayout } from './city/walk';
+import { WalkGraph, benchesFromLayout, towelsFromLayout, volleyballCourtsFromLayout } from './city/walk';
 
 /** Lo que `CityLife` necesita saber del jugador cada paso. */
 export interface PlayerSnapshot {
@@ -38,12 +41,6 @@ export interface PlayerSnapshot {
   speed: number;
   /** Vehículo que maneja, si maneja. */
   vehicle: Vehicle | null;
-}
-
-/** Otros cuerpos sueltos que el tráfico debe esquivar (p. ej. conductores enojados). */
-export interface LooseObstacle {
-  x: number;
-  z: number;
 }
 
 /** Peso de cada paso en la media móvil de la velocidad de los vehículos (~0,25 s a 60 Hz). */
@@ -70,6 +67,8 @@ export class CityLife {
   readonly incidents = new IncidentBus();
   readonly traffic: TrafficSystem;
   readonly peds: PedestrianSystem;
+  readonly livestock: LivestockSystem;
+  readonly beachVolleyball: BeachVolleyballSystem;
   readonly lanes: LaneNetwork;
   readonly walk: WalkGraph;
   private readonly straightMovements: Movement[];
@@ -87,6 +86,9 @@ export class CityLife {
   readonly throwables = new ThrowableSystem();
   /** Radio extra de aturdimiento al lanzar un arma (máscara Don Juan). */
   throwSplashRadius = 0;
+  /** Charcos en llamas de las molotov. */
+  readonly fire = new FireSystem();
+  private playerBurnCooldown = 0;
   /** Impactos del último paso (para los efectos). */
   projectileHits: readonly ProjectileHit[] = NO_HITS;
   /** Rayo contra el mundo estático para los proyectiles (lo pone el juego, con Rapier). */
@@ -103,6 +105,10 @@ export class CityLife {
   private nextPoliceId = 0;
   private readonly policeVehicles = new Set<Vehicle>();
   private lastPlayer: PlayerSnapshot | null = null;
+  /** NPC que maneja cada vehículo (por id de vehículo); se crean al pedirlos. */
+  private readonly drivers = new Map<string, Pedestrian>();
+  /** Autos que su dueño recuperó y esperan un hueco para volver al tráfico. */
+  private readonly reclaimed = new Set<Vehicle>();
 
   constructor(
     layout: CityLayout,
@@ -116,17 +122,28 @@ export class CityLife {
     this.lanes = new LaneNetwork(layout.grid, nav);
     this.walk = new WalkGraph(layout.grid, nav);
     this.traffic = new TrafficSystem(this.lanes, rng);
-    this.peds = new PedestrianSystem(this.walk, benchesFromLayout(layout, this.walk), rng);
+    const towels = towelsFromLayout(layout, this.walk);
+    const courts = volleyballCourtsFromLayout(layout, this.walk);
+    this.peds = new PedestrianSystem(this.walk, benchesFromLayout(layout, this.walk), rng, towels, courts);
+    this.beachVolleyball = new BeachVolleyballSystem(courts, towels, rng, {
+      maxX: (layout.grid.cols * layout.grid.cell) / 2 - 1,
+      maxZ: (layout.grid.rows * layout.grid.cell) / 2 - 1,
+    });
+    this.livestock = new LivestockSystem(layout);
     this.straightMovements = this.lanes.all().filter((m) => !m.junction);
     this.grid = layout.grid;
     this.police = new PoliceSystem(this.peds, this.traffic);
-    const witness = (inc: Parameters<PedestrianSystem['onIncident']>[0]) =>
+    const witness = (inc: Parameters<PedestrianSystem['onIncident']>[0]) => {
       this.peds.onIncident(inc, (follow) => this.incidents.emit(follow));
+      this.livestock.onIncident(inc);
+    };
     this.incidents.on('vehicle_stolen', witness);
     this.incidents.on('npc_hit', witness);
     this.incidents.on('npc_run_over', witness);
     this.incidents.on('npc_shot', witness);
+    this.incidents.on('npc_ignited', witness);
     this.incidents.on('vehicle_exploded', witness);
+    this.incidents.on('shot_fired', (inc) => this.livestock.onIncident(inc));
     // Búsqueda (H7): los delitos vistos suman puntos; un chismoso que llama sube a 1.
     this.incidents.on('*', (inc) => this.onCrime(inc));
     this.incidents.on('police_called', () => this.applyWanted(reportPoliceCall(this.wanted)));
@@ -246,7 +263,6 @@ export class CityLife {
           yaw,
           color: POLICE.carColor,
           hasDriver: true,
-          driverColor: POLICE.driverColor,
           police: true,
         });
         this.policeVehicles.add(v);
@@ -261,7 +277,7 @@ export class CityLife {
     return null;
   }
 
-  /** Búsqueda y policía: quién ve al gatito, bajada del nivel, persecución y atrapar. */
+  /** Búsqueda y policía: quién ve al gatito, bajada del nivel, persecución, disparos y atrapar. */
   private stepPolice(dt: number, player: PlayerSnapshot): void {
     this.playerHidden = player.onFoot && player.speed < WANTED.hideSpeed && this.kindUnder(player.x, player.z) === 'park';
     this.policeSees = this.wanted.level > 0 && this.policeSeesPlayer(player.x, player.z, this.playerHidden);
@@ -270,17 +286,40 @@ export class CityLife {
       time: this.time,
       level: this.wanted.level,
       seen: this.policeSees,
+      hidden: this.playerHidden,
       player: { x: player.x, z: player.z, onFoot: player.onFoot, speed: player.speed },
+      canSeePlayer: (ax, az, range) => this.canSee(ax, az, player.x, player.z, range),
       spawnCar: () => this.spawnPatrol(player, this.wanted.level),
     });
     for (const e of events) {
       if (e.type === 'deploy') {
         this.incidents.emit({ type: 'police_deployed', x: e.x, z: e.z, time: this.time, actor: e.carId, target: e.officerId });
+      } else if (e.type === 'shoot') {
+        this.fireNpcWeapon(e.officerId, e.weapon, e.x, e.y, e.z, e.dirX, e.dirZ);
       } else {
         this.caughtCount++;
         this.incidents.emit({ type: 'player_caught', x: player.x, z: player.z, time: this.time });
       }
     }
+  }
+
+  /** Disparo de un NPC armado (civil valiente o pingüino policía). */
+  private fireNpcWeapon(actor: string, weapon: WeaponId, x: number, y: number, z: number, dirX: number, dirZ: number): void {
+    const spec = WEAPONS[weapon];
+    const npcSpec = { ...spec, speed: Math.min(spec.speed, 19) };
+    const mx = x + dirX * MUZZLE_FORWARD;
+    const mz = z + dirZ * MUZZLE_FORWARD;
+    this.projectiles.fire(npcSpec, mx, y + MUZZLE_HEIGHT, mz, dirX, dirZ, 'npc', actor);
+    this.incidents.emit({
+      type: 'shot_fired',
+      x,
+      z,
+      time: this.time,
+      actor,
+      dirX,
+      dirZ,
+      detail: weapon,
+    });
   }
 
   get now(): number {
@@ -299,8 +338,60 @@ export class CityLife {
     }
   }
 
-  /** El jugador se lleva un auto: si era del tráfico, vuelve a la física normal. */
-  steal(v: Vehicle): void {
+  /** El NPC al volante de `v`, o `null` si no maneja ninguno. */
+  driverOf(v: Vehicle): Pedestrian | null {
+    if (!v.active || v.isExploded || v.occupiedBy !== 'npc') {
+      this.drivers.delete(v.id);
+      return null;
+    }
+    let driver = this.drivers.get(v.id);
+    if (!driver) {
+      driver = this.peds.createDriver(v.kind === 'police' ? 'police' : 'civilian');
+      this.drivers.set(v.id, driver);
+    }
+    return driver;
+  }
+
+  /** El dueño se sube de nuevo a su auto recuperado. */
+  private boardCar(p: Pedestrian, carId: string): void {
+    const v = this.vehicles.find((o) => o.id === carId);
+    if (!v) return;
+    v.occupiedBy = 'npc';
+    this.drivers.set(v.id, p);
+    // Los del mapa no circulan (nunca se reciclan): el dueño se queda sentado en él.
+    if (this.owned.has(v)) this.reclaimed.add(v);
+  }
+
+  /** Devuelve al tráfico los autos recuperados que estén sobre un carril libre y bien orientados. */
+  private rejoinTraffic(): void {
+    for (const v of this.reclaimed) {
+      if (!v.active || v.ai || v.isExploded || v.occupiedBy !== 'npc') {
+        this.reclaimed.delete(v);
+        continue;
+      }
+      const { x, z } = v.currentPos;
+      for (const m of this.straightMovements) {
+        const start = sampleMovement(m, 0);
+        const s = (x - start.x) * start.tx + (z - start.z) * start.tz;
+        if (s < 0 || s > m.length) continue;
+        const p = sampleMovement(m, s);
+        const lateral = (x - p.x) * p.tz - (z - p.z) * p.tx;
+        const aligned = Math.sin(v.yaw) * p.tx + Math.cos(v.yaw) * p.tz;
+        if (Math.abs(lateral) > 2 || aligned < 0.8 || !this.traffic.canSpawnAt(m, s, [], 3)) continue;
+        this.reclaimed.delete(v);
+        v.setAi(true);
+        const size = { halfLength: v.spec.length / 2, halfWidth: v.spec.width / 2 };
+        // Arranca desde donde quedó y se acomoda solo en el carril.
+        this.traffic.spawn(v.id, m, s, size).lateral = lateral;
+        break;
+      }
+    }
+  }
+
+  /** El jugador se lleva un auto ocupado: vuelve a la física normal y su conductor cae en `exit`. */
+  steal(v: Vehicle, exit: { x: number; y: number; z: number }): void {
+    const driver = this.driverOf(v);
+    this.drivers.delete(v.id);
     this.releaseFromTraffic(v);
     this.incidents.emit({
       type: 'vehicle_stolen',
@@ -310,6 +401,8 @@ export class CityLife {
       actor: 'player',
       target: v.id,
     });
+    // Después del aviso: el dueño no cuenta como testigo de su propio robo.
+    if (driver) this.peds.eject(driver, exit, { id: v.id, x: v.currentPos.x, z: v.currentPos.z });
   }
 
   /**
@@ -321,29 +414,46 @@ export class CityLife {
     combo: 1 | 2,
     opts?: { reachMult?: number; lethal?: boolean },
   ): string | null {
-    const targets = this.peds.peds.filter(
-      (p) => p.reaction !== 'airborne' && p.reaction !== 'hood' && p.reaction !== 'squashed' && p.reaction !== 'shattered' && p.reaction !== 'poof',
-    );
+    const targets: Array<{ id: string; x: number; z: number }> = [
+      ...this.peds.peds.filter(
+        (p) => p.reaction !== 'airborne' && p.reaction !== 'hood' && p.reaction !== 'squashed' && p.reaction !== 'shattered' && p.reaction !== 'poof',
+      ),
+      ...this.livestock.animals.filter(
+        (a) => !a.gone && a.reaction !== 'airborne' && a.reaction !== 'hood' && a.reaction !== 'squashed' && a.reaction !== 'shattered' && a.reaction !== 'poof',
+      ),
+    ];
     const reach = PLAYER_ATTACK.reach * (opts?.reachMult ?? 1);
     const id = pickTarget(o, targets, reach, PLAYER_ATTACK.arcDeg);
     if (!id) return null;
-    return this.peds.hit(
-      id,
-      o.x,
-      o.z,
-      combo,
-      { time: this.time, emit: (inc) => this.incidents.emit(inc) },
-      opts?.lethal ?? false,
-    )
-      ? id
-      : null;
+    const ctx = { time: this.time, emit: (inc: Parameters<IncidentBus['emit']>[0]) => this.incidents.emit(inc) };
+    const hitRes = this.livestock.animals.some((a) => a.id === id)
+      ? this.livestock.hit(id, o.x, o.z, combo, ctx, opts?.lethal ?? false)
+      : this.peds.hit(id, o.x, o.z, combo, ctx, opts?.lethal ?? false);
+    return hitRes ? id : null;
   }
 
-  /** Ejecuta al NPC caído/mareado más cercano dentro del alcance (Hotline Miami). */
+  /** Busca el NPC o animal de granja caído/mareado más cercano ejecutable dentro de `reach` m. */
+  findExecutable(x: number, z: number, reach = EXECUTION.reach): { id: string; x: number; z: number; livestock: boolean } | null {
+    const ped = this.peds.findExecutable(x, z, reach);
+    const animal = this.livestock.findExecutable(x, z, reach);
+    if (!ped && !animal) return null;
+    if (ped && !animal) return { id: ped.id, x: ped.x, z: ped.z, livestock: false };
+    if (animal && !ped) return { id: animal.id, x: animal.x, z: animal.z, livestock: true };
+    const dp = Math.hypot(ped!.x - x, ped!.z - z);
+    const da = Math.hypot(animal!.x - x, animal!.z - z);
+    return da < dp
+      ? { id: animal!.id, x: animal!.x, z: animal!.z, livestock: true }
+      : { id: ped!.id, x: ped!.x, z: ped!.z, livestock: false };
+  }
+
+  /** Ejecuta al NPC o animal caído/mareado más cercano dentro del alcance (Hotline Miami). */
   executeNear(o: { x: number; z: number }, reach = EXECUTION.reach): string | null {
-    const target = this.peds.findExecutable(o.x, o.z, reach);
+    const target = this.findExecutable(o.x, o.z, reach);
     if (!target) return null;
-    const ok = this.peds.execute(target.id, o.x, o.z, { time: this.time, emit: (inc) => this.incidents.emit(inc) });
+    const ctx = { time: this.time, emit: (inc: Parameters<IncidentBus['emit']>[0]) => this.incidents.emit(inc) };
+    const ok = target.livestock
+      ? this.livestock.execute(target.id, o.x, o.z, ctx)
+      : this.peds.execute(target.id, o.x, o.z, ctx);
     return ok ? target.id : null;
   }
 
@@ -381,35 +491,101 @@ export class CityLife {
   /** Reinicio instantáneo de amenazas, proyectiles y armas lanzadas para el ciclo Hotline. */
   resetForRestart(): void {
     this.resetPolice();
+    this.peds.calmOwners();
+    this.livestock.reset();
     this.throwables.clear();
+    this.fire.clear();
     for (const p of this.projectiles.items) p.active = false;
     this.projectileHits = NO_HITS;
   }
 
+  /** Tajo de katana: corta a todos los que estén en el arco al frente. Devuelve la dirección. */
+  slash(o: { x: number; z: number; facing: number }, weapon: WeaponDef, aim: { x: number; z: number } | null): { dirX: number; dirZ: number } {
+    const facing = aim ? Math.atan2(aim.x - o.x, aim.z - o.z) : o.facing;
+    const dir = { dirX: Math.sin(facing), dirZ: Math.cos(facing) };
+    this.incidents.emit({ type: 'katana_slash', x: o.x, z: o.z, time: this.time, actor: 'player', ...dir });
+    const ctx = { time: this.time, emit: (inc: Incident) => this.incidents.emit(inc) };
+    let targets: { id: string; x: number; z: number }[] = [...this.peds.peds, ...this.livestock.animals.filter((a) => !a.gone)];
+    for (let id = pickTarget({ ...o, facing }, targets, weapon.range, SLASH_ARC_DEG); id; ) {
+      const hit = id;
+      if (this.livestock.animals.some((a) => a.id === hit)) this.livestock.shoot(hit, o.x, o.z, weapon.id, ctx);
+      else this.peds.shoot(hit, o.x, o.z, weapon.id, ctx);
+      targets = targets.filter((t) => t.id !== hit);
+      id = pickTarget({ ...o, facing }, targets, weapon.range, SLASH_ARC_DEG);
+    }
+    return dir;
+  }
+
+  /** Quema a quien pise las llamas: peatones, ganado y el propio gatito. */
+  private stepFire(dt: number, player: PlayerSnapshot): void {
+    this.fire.step(dt);
+    this.playerBurnCooldown = Math.max(0, this.playerBurnCooldown - dt);
+    if (this.fire.patches.length === 0) return;
+    const ctx = { time: this.time, emit: (inc: Incident) => this.incidents.emit(inc) };
+    // Copia: un testigo o la policía pueden cambiar la lista al enterarse.
+    for (const p of [...this.peds.peds]) {
+      const f = p.reaction === 'airborne' || p.reaction === 'hood' ? null : this.fire.at(p.x, p.z);
+      if (f) this.peds.ignite(p.id, f.x, f.z, ctx);
+    }
+    for (const a of this.livestock.animals) {
+      const f = a.gone ? null : this.fire.at(a.x, a.z);
+      if (f) this.livestock.ignite(a.id, f.x, f.z, ctx);
+    }
+    const f = player.onFoot && this.playerBurnCooldown === 0 ? this.fire.at(player.x, player.z) : null;
+    if (!f) return;
+    this.playerBurnCooldown = FIRE.playerCooldown;
+    const len = Math.hypot(player.x - f.x, player.z - f.z);
+    this.incidents.emit({
+      type: 'player_hit',
+      x: player.x,
+      z: player.z,
+      time: this.time,
+      actor: 'fire',
+      detail: 'molotov',
+      dirX: len > 1e-3 ? (player.x - f.x) / len : 1,
+      dirZ: len > 1e-3 ? (player.z - f.z) / len : 0,
+    });
+  }
+
   /**
-   * El gatito dispara el arma `weapon` desde `o`. Si `aim` es `null`, auto-apunta al peatón más
+   * El gatito dispara (o lanza) el arma `weapon` desde `o`. Si `aim` es `null`, auto-apunta al peatón más
    * cercano en el cono al frente (o recto al frente). Devuelve la dirección del disparo.
    */
   shoot(o: { x: number; y: number; z: number; facing: number }, weapon: WeaponDef, aim: { x: number; z: number } | null): { dirX: number; dirZ: number } {
     let tx: number;
     let tz: number;
+    let lob: number = FIRE.defaultThrow;
     if (aim) {
       tx = aim.x;
       tz = aim.z;
+      lob = Math.hypot(tx - o.x, tz - o.z);
     } else {
-      const targets = this.peds.peds.filter(
-        (p) =>
-          p.reaction !== 'airborne' &&
-          p.reaction !== 'hood' &&
-          p.reaction !== 'squashed' &&
-          p.reaction !== 'shattered' &&
-          p.reaction !== 'poof' &&
-          p.reaction !== 'downed',
-      );
+      const targets: Array<{ id: string; x: number; z: number }> = [
+        ...this.peds.peds.filter(
+          (p) =>
+            p.reaction !== 'airborne' &&
+            p.reaction !== 'hood' &&
+            p.reaction !== 'squashed' &&
+            p.reaction !== 'shattered' &&
+            p.reaction !== 'poof' &&
+            p.reaction !== 'downed',
+        ),
+        ...this.livestock.animals.filter(
+          (a) =>
+            !a.gone &&
+            a.reaction !== 'airborne' &&
+            a.reaction !== 'hood' &&
+            a.reaction !== 'squashed' &&
+            a.reaction !== 'shattered' &&
+            a.reaction !== 'poof' &&
+            a.reaction !== 'downed',
+        ),
+      ];
       const id = pickAimTarget(o, targets, weapon.range, AIM.coneDeg);
       const t = id ? targets.find((p) => p.id === id)! : null;
       tx = t ? t.x : o.x + Math.sin(o.facing);
       tz = t ? t.z : o.z + Math.cos(o.facing);
+      if (t) lob = Math.hypot(tx - o.x, tz - o.z);
     }
     let dirX = tx - o.x;
     let dirZ = tz - o.z;
@@ -421,25 +597,38 @@ export class CityLife {
       dirX /= len;
       dirZ /= len;
     }
+    if (weapon.kind === 'thrown') {
+      // La botella cae donde se apunta, no al final del alcance.
+      const range = Math.max(1.5, Math.min(weapon.range, lob - MUZZLE_FORWARD));
+      this.projectiles.fire({ ...weapon, range }, o.x + dirX * MUZZLE_FORWARD, o.y + MUZZLE_HEIGHT, o.z + dirZ * MUZZLE_FORWARD, dirX, dirZ);
+      this.incidents.emit({ type: 'weapon_thrown', x: o.x, z: o.z, time: this.time, actor: 'player', detail: weapon.id, dirX, dirZ });
+      return { dirX, dirZ };
+    }
     this.projectiles.fire(weapon, o.x + dirX * MUZZLE_FORWARD, o.y + MUZZLE_HEIGHT, o.z + dirZ * MUZZLE_FORWARD, dirX, dirZ);
     this.incidents.emit({ type: 'shot_fired', x: o.x, z: o.z, time: this.time, actor: 'player', detail: weapon.id, dirX, dirZ });
-    // Cebo acústico: las armas de fuego atraen a policías y valientes cercanos hacia el disparo.
-    const acousticRadius = weapon.id === 'bazooka' ? ACOUSTIC.bazookaRadius : ACOUSTIC.ak47Radius;
+    // Cebo acústico: las armas de fuego atraen a policías y valientes cercanos hacia el disparo y asustan al ganado.
+    const acousticRadius = weapon.id === 'bazooka' ? ACOUSTIC.bazookaRadius : weapon.id === 'ak47' ? ACOUSTIC.ak47Radius : ACOUSTIC.pistolRadius;
     this.peds.investigateSound(o.x, o.z, acousticRadius);
+    this.livestock.scareFromSound(o.x, o.z, acousticRadius);
     this.incidents.emit({ type: 'sound_alert', x: o.x, z: o.z, time: this.time, actor: 'player', detail: String(acousticRadius) });
     return { dirX, dirZ };
   }
 
-  /** Avanza los proyectiles y reparte sus impactos entre peatones y autos. */
+  /** Avanza los proyectiles y reparte sus impactos entre peatones, ganado y autos. */
   private stepProjectiles(dt: number): void {
     // Sin proyectiles en vuelo no se arma el mundo de choque (evita crear objetos en cada paso).
     if (this.projectiles.activeCount() === 0) {
       this.projectileHits = NO_HITS;
       return;
     }
-    const peds = this.peds.peds.filter(
-      (p) => p.reaction !== 'airborne' && p.reaction !== 'hood' && p.reaction !== 'shattered' && p.reaction !== 'poof',
-    );
+    const peds: Array<{ id: string; x: number; z: number }> = [
+      ...this.peds.peds.filter(
+        (p) => p.reaction !== 'airborne' && p.reaction !== 'hood' && p.reaction !== 'shattered' && p.reaction !== 'poof',
+      ),
+      ...this.livestock.animals.filter(
+        (a) => !a.gone && a.reaction !== 'airborne' && a.reaction !== 'hood' && a.reaction !== 'shattered' && a.reaction !== 'poof',
+      ),
+    ];
     const vehicles = this.vehicles
       .filter((v) => v.active)
       .map((v) => ({
@@ -467,18 +656,31 @@ export class CityLife {
           x: hit.x,
           z: hit.z,
           time: this.time,
-          actor: 'npc-shot',
+          actor: hit.actor ?? 'npc-shot',
           dirX: hit.dirX,
           dirZ: hit.dirZ,
           detail: hit.weapon,
         });
       }
-      for (const id of hit.targets) this.peds.shoot(id, fromX, fromZ, hit.weapon, ctx);
+      const molotov = WEAPONS[hit.weapon].kind === 'thrown';
+      if (molotov) {
+        this.fire.start(hit.x, hit.z, WEAPONS[hit.weapon].burstRadius);
+        this.incidents.emit({ type: 'fire_started', x: hit.x, z: hit.z, time: this.time, actor: 'player' });
+      }
+      // A los que están en el charco de la molotov los quema `stepFire`.
+      for (const id of molotov ? [] : hit.targets) {
+        if (this.livestock.animals.some((a) => a.id === id)) {
+          this.livestock.shoot(id, fromX, fromZ, hit.weapon, ctx);
+        } else {
+          this.peds.shoot(id, fromX, fromZ, hit.weapon, ctx);
+        }
+      }
       for (const id of hit.vehicles) {
         const v = this.vehicles.find((o) => o.id === id);
         if (!v) continue;
-        const isBlast = WEAPONS[hit.weapon].burstRadius > 0;
-        this.incidents.emit({ type: 'vehicle_shot', x: v.currentPos.x, z: v.currentPos.z, time: this.time, actor: 'player', target: id, detail: hit.weapon });
+        const isBlast = !molotov && WEAPONS[hit.weapon].burstRadius > 0;
+        const shooter = hit.owner === 'npc' ? (hit.actor ?? 'npc-shot') : 'player';
+        this.incidents.emit({ type: 'vehicle_shot', x: v.currentPos.x, z: v.currentPos.z, time: this.time, actor: shooter, target: id, detail: hit.weapon });
         const localPt = worldPointToVehicleLocal(
           hit.x,
           v.currentPos.y,
@@ -490,7 +692,7 @@ export class CityLife {
         );
         const localDir = worldDirToVehicleLocal(hit.dirX, 0, hit.dirZ, v.yaw);
         const dmgRes = v.applyImpact({
-          damage: isBlast ? 58 : 8,
+          damage: isBlast ? 85 : molotov ? FIRE.vehicleDamage : 8,
           lx: localPt.x,
           ly: localPt.y,
           lz: localPt.z,
@@ -520,7 +722,7 @@ export class CityLife {
   }
 
   /** Antes de `world.step()`: mueve tráfico y peatones y repuebla. */
-  step(dt: number, player: PlayerSnapshot, loose: readonly LooseObstacle[]): void {
+  step(dt: number, player: PlayerSnapshot): void {
     this.time += dt;
     this.lastPlayer = player;
     this.updateVelocities(dt);
@@ -547,7 +749,9 @@ export class CityLife {
       }
     }
     for (const p of this.peds.peds) external.push({ id: p.id, x: p.x, z: p.z, r: 0.35, static: false, ai: false, ped: true });
-    for (const o of loose) external.push({ id: 'loose', x: o.x, z: o.z, r: 0.35, static: false, ai: false, ped: true });
+    for (const a of this.livestock.animals) {
+      if (isLivestockSolid(a)) external.push({ id: a.id, x: a.x, z: a.z, r: a.radius, static: false, ai: false, ped: true });
+    }
     this.traffic.step(dt, external);
     for (const car of this.traffic.cars.values()) {
       const v = this.vehicles.find((x) => x.id === car.id);
@@ -573,50 +777,66 @@ export class CityLife {
         halfWidth: v.spec.width / 2,
         hoodHeight: v.spec.groundClearance + v.spec.height * 0.85,
         yaw: v.yaw,
+        wrecked: v.isExploded,
       });
     }
     this.peds.step(dt, {
       time: this.time,
-      player: { x: player.x, z: player.z, onFoot: player.onFoot, speed: player.speed },
+      player: { x: player.x, z: player.z, onFoot: player.onFoot, speed: player.speed, vehicleId: player.vehicle?.id },
       vehicles: pedVehicles,
       canCross: (cell, ax, az, bx, bz) => this.canCross(cell, (ax + bx) / 2, (az + bz) / 2, pedVehicles),
       emit: (inc) => this.incidents.emit(inc),
       npcShoot: (ped, dirX, dirZ) => {
         if (!ped.weapon) return;
-        const spec = WEAPONS[ped.weapon];
-        const npcSpec = { ...spec, speed: Math.min(spec.speed, 19) };
-        const mx = ped.x + dirX * MUZZLE_FORWARD;
-        const mz = ped.z + dirZ * MUZZLE_FORWARD;
-        this.projectiles.fire(npcSpec, mx, ped.y + MUZZLE_HEIGHT, mz, dirX, dirZ, 'npc');
-        this.incidents.emit({
-          type: 'shot_fired',
-          x: ped.x,
-          z: ped.z,
-          time: this.time,
-          actor: ped.id,
-          dirX,
-          dirZ,
-          detail: ped.weapon,
-        });
+        this.fireNpcWeapon(ped.id, ped.weapon, ped.x, ped.y, ped.z, dirX, dirZ);
       },
+      boardCar: (ped, carId) => this.boardCar(ped, carId),
+    });
+
+    this.livestock.step(dt, {
+      time: this.time,
+      player: { x: player.x, z: player.z, onFoot: player.onFoot, speed: player.speed },
+      vehicles: pedVehicles,
+      emit: (inc) => this.incidents.emit(inc),
+    });
+
+    this.beachVolleyball.step(dt, {
+      player: { x: player.x, z: player.z, onFoot: player.onFoot, speed: player.speed },
+      vehicles: pedVehicles,
+      players: this.peds.activeVolleyballPlayers(),
+      onNpcHit: (pedId) => this.peds.triggerVolleyHit(pedId),
+      onAimTarget: (pedId, x, z) => this.peds.setVolleyAim(pedId, x, z),
     });
 
     // Proyectiles (H6).
     this.stepProjectiles(dt);
+    this.stepFire(dt, player);
 
     // Armas lanzadas (Hotline Miami).
     if (this.throwables.items.length > 0) {
-      const throwTargets = this.peds.peds.map((p) => ({
-        id: p.id,
-        x: p.x,
-        z: p.z,
-        down: p.gone || isDown(p),
-      }));
+      const throwTargets = [
+        ...this.peds.peds.map((p) => ({
+          id: p.id,
+          x: p.x,
+          z: p.z,
+          down: p.gone || isDown(p),
+        })),
+        ...this.livestock.animals.map((a) => ({
+          id: a.id,
+          x: a.x,
+          z: a.z,
+          down: a.gone || isLivestockDown(a),
+        })),
+      ];
       const throwHits = this.throwables.step(dt, throwTargets, this.rayBlocked, this.throwSplashRadius);
       const ctx = { time: this.time, emit: (inc: Parameters<IncidentBus['emit']>[0]) => this.incidents.emit(inc) };
       for (const hit of throwHits) {
         for (const id of hit.targets) {
-          this.peds.knockdownFromThrow(id, hit.x - hit.dirX, hit.z - hit.dirZ, ctx);
+          if (this.livestock.animals.some((a) => a.id === id)) {
+            this.livestock.knockdownFromThrow(id, hit.x - hit.dirX, hit.z - hit.dirZ, ctx);
+          } else {
+            this.peds.knockdownFromThrow(id, hit.x - hit.dirX, hit.z - hit.dirZ, ctx);
+          }
         }
       }
     }
@@ -629,6 +849,7 @@ export class CityLife {
     if (this.spawnTimer <= 0) {
       this.spawnTimer = SPAWN_PERIOD;
       this.maintainPopulation(player, external);
+      this.rejoinTraffic();
       this.first = false;
     }
   }
@@ -729,7 +950,6 @@ export class CityLife {
       yaw,
       color: spec.colors[Math.floor(this.rng() * spec.colors.length)]!,
       hasDriver: true,
-      driverColor: TRAFFIC_DRIVER_COLORS[Math.floor(this.rng() * TRAFFIC_DRIVER_COLORS.length)]!,
     };
     const v = this.createVehicle(def);
     this.owned.add(v);

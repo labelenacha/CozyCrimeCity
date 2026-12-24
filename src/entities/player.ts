@@ -2,6 +2,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Input } from '../core/input';
 import { screenToGround } from '../core/iso';
 import { PLAYER_BODY, PLAYER_LOCOMOTION } from '../data/player';
+import type { WeaponDef } from '../data/weapons';
 import { createAttackState, createStunState, stepStun, type AttackState, type StunState } from '../systems/combat';
 import {
   createLocomotionState,
@@ -9,6 +10,7 @@ import {
   resolveMovement,
   type LocomotionState,
 } from '../systems/locomotion';
+import { applyRecoil, createRecoilState, stepRecoil, type RecoilState } from '../systems/weapons';
 import type { Rapier } from '../world/physics';
 
 export interface Vec3 {
@@ -42,6 +44,8 @@ export class Player {
   readonly attack: AttackState = createAttackState();
   /** Mareo tras el empujón de un peatón valiente (H5). */
   readonly stun: StunState = createStunState();
+  /** Retroceso físico al disparar un arma de fuego. */
+  readonly recoil: RecoilState = createRecoilState();
 
   constructor(rapier: Rapier, world: RAPIER.World, spawn: Vec3) {
     this.spawn = { ...spawn };
@@ -82,8 +86,9 @@ export class Player {
           };
     const desired = planMovement(this.loco, locoInput, dt, params);
     const shove = stepStun(this.stun, dt);
-    desired.x += shove.x;
-    desired.z += shove.z;
+    const kick = stepRecoil(this.recoil, dt);
+    desired.x += shove.x + kick.x;
+    desired.z += shove.z + kick.z;
     this.controller.computeColliderMovement(this.collider, desired);
     const actual = this.controller.computedMovement();
     const grounded = this.controller.computedGrounded();
@@ -95,6 +100,16 @@ export class Player {
 
   get isStunned(): boolean {
     return this.stun.timer > 0;
+  }
+
+  /** Intensidad normalizada (0..1) del retroceso activo al disparar. */
+  get recoilIntensity(): number {
+    return this.recoil.total > 0 ? this.recoil.timer / this.recoil.total : 0;
+  }
+
+  /** Aplica retroceso físico en dirección opuesta al disparo. */
+  kickBack(dirX: number, dirZ: number, weapon: WeaponDef): void {
+    applyRecoil(this.recoil, dirX, dirZ, weapon);
   }
 
   /** Gira al gatito hacia un ángulo (atan2(dx, dz)) al instante. */
@@ -126,6 +141,8 @@ export class Player {
       this.loco.velocity.x = this.loco.velocity.y = this.loco.velocity.z = 0;
       this.loco.grounded = true;
       this.loco.anim = 'idle';
+      this.recoil.timer = 0;
+      this.recoil.vx = this.recoil.vz = 0;
     }
   }
 
@@ -133,6 +150,8 @@ export class Player {
   teleport(p: Vec3): void {
     this.body.setTranslation({ x: p.x, y: p.y + PLAYER_CENTER_HEIGHT + CONTROLLER_OFFSET, z: p.z }, true);
     this.loco.velocity.x = this.loco.velocity.y = this.loco.velocity.z = 0;
+    this.recoil.timer = 0;
+    this.recoil.vx = this.recoil.vz = 0;
     Object.assign(this.current, p);
     Object.assign(this.previous, p);
   }

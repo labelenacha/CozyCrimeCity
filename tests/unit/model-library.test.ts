@@ -12,7 +12,7 @@ const IDS: PieceId[] = [
 ];
 
 /** Piezas sin `.glb` a propósito: se dibujan con su greybox. */
-const GREYBOX_IDS: PieceId[] = ['lot_ground', 'plaza_floor', 'bench', 'playground'];
+const GREYBOX_IDS: PieceId[] = ['lot_ground', 'plaza_floor', 'playground'];
 
 afterEach(() => vi.restoreAllMocks());
 

@@ -25,7 +25,7 @@ export interface Stage {
   followShadow(target: THREE.Vector3): void;
 }
 
-export function createStage(): Stage {
+export function createStage(seaShoreZ?: number): Stage {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(PALETTE.sky);
   scene.fog = new THREE.Fog(PALETTE.sky, 70, 120);
@@ -45,7 +45,7 @@ export function createStage(): Stage {
   sun.shadow.normalBias = 0.05;
   scene.add(sun, sun.target);
 
-  addGrass(scene);
+  addGrass(scene, seaShoreZ);
 
   return {
     scene,
@@ -60,12 +60,34 @@ export function createStage(): Stage {
 /**
  * Base de pasto alrededor de la maqueta: un solo plano apenas bajo y = 0 para no pelear en
  * profundidad con las losas de los lotes (su colisión es el suelo de `buildCityColliders`).
+ * Si el mapa tiene mar en `seaShoreZ`, el pasto termina en la orilla y al sur se dibuja un
+ * fondo oceánico profundo para que no traspase el agua translúcida ni el desnivel del fondo marino.
  */
-function addGrass(scene: THREE.Scene): void {
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(GRASS_SIZE, GRASS_SIZE), toonMaterial(PALETTE.grass));
+function addGrass(scene: THREE.Scene, seaShoreZ?: number): void {
+  if (seaShoreZ === undefined) {
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(GRASS_SIZE, GRASS_SIZE), toonMaterial(PALETTE.grass));
+    ground.name = 'grass';
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.01;
+    ground.receiveShadow = true;
+    scene.add(ground);
+    return;
+  }
+
+  const half = GRASS_SIZE / 2;
+  const northDepth = Math.max(10, seaShoreZ + half);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(GRASS_SIZE, northDepth), toonMaterial(PALETTE.grass));
   ground.name = 'grass';
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.01;
+  ground.position.set(0, -0.01, seaShoreZ - northDepth / 2);
   ground.receiveShadow = true;
   scene.add(ground);
+
+  const southDepth = Math.max(10, half - seaShoreZ);
+  const deepSea = new THREE.Mesh(new THREE.PlaneGeometry(GRASS_SIZE, southDepth), toonMaterial('#3b788c'));
+  deepSea.name = 'deep-sea-base';
+  deepSea.rotation.x = -Math.PI / 2;
+  deepSea.position.set(0, -1.12, seaShoreZ + southDepth / 2);
+  deepSea.receiveShadow = true;
+  scene.add(deepSea);
 }

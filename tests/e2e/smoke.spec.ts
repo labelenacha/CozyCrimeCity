@@ -6,6 +6,8 @@ import { parseMap } from '../../src/world/city/map';
 async function ready(page: Page): Promise<void> {
   await page.goto('./');
   await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', { timeout: 20_000 });
+  await page.locator('#start-play-btn').click();
+  await expect(page.locator('body')).toHaveAttribute('data-screen', 'playing');
   // Esperar a que el gatito esté apoyado en el suelo.
   await expect.poll(() => page.evaluate(() => window.__ccc!.playerState().grounded)).toBe(true);
 }
@@ -21,6 +23,28 @@ function firstCrossing(): { x: number; z: number } {
   if (!inst) throw new Error('El barrio no tiene cruces');
   return { x: inst.x, z: inst.z };
 }
+
+test('la pantalla de inicio muestra CozyCrimeCity, el trío 3D armado y entra al juego al pulsar Jugar', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', { timeout: 20_000 });
+  await expect(page.locator('body')).toHaveAttribute('data-screen', 'title');
+  await expect(page.locator('#start-screen')).toBeVisible();
+  await expect(page.locator('.start-title')).toHaveText('CozyCrimeCity');
+  await expect(page.locator('.start-stage-canvas')).toBeVisible();
+  await expect(page.locator('.hotline-hud')).toBeHidden();
+
+  // El escenario 3D con los personajes queda debajo de las letras del título.
+  const titleBox = await page.locator('.start-title').boundingBox();
+  const stageBox = await page.locator('.start-stage-canvas').boundingBox();
+  expect(titleBox).not.toBeNull();
+  expect(stageBox).not.toBeNull();
+  expect(stageBox!.y + stageBox!.height * 0.5).toBeGreaterThan(titleBox!.y + titleBox!.height);
+
+  await page.locator('#start-play-btn').click();
+  await expect(page.locator('body')).toHaveAttribute('data-screen', 'playing');
+  await expect(page.locator('#start-screen')).toHaveCount(0);
+  await expect(page.locator('.hotline-hud')).toBeVisible();
+});
 
 test('la maqueta carga, dibuja y simula sin errores', async ({ page }) => {
   const errors: string[] = [];
@@ -229,9 +253,15 @@ test.describe('escritorio', () => {
     await page.keyboard.press('KeyE');
 
     await expect.poll(() => page.evaluate(() => window.__ccc!.driving()?.vehicleId ?? null)).toBe(occ.id);
-    await expect.poll(() => page.evaluate(() => window.__ccc!.ejectedDrivers().length)).toBeGreaterThan(0);
-    const phase = await page.evaluate(() => window.__ccc!.ejectedDrivers()[0]?.phase);
-    expect(['ejected', 'tantrum']).toContain(phase);
+    // El que cae a la calle es el mismo NPC que manejaba.
+    const owner = await page.evaluate((id) => window.__ccc!.pedestrians().find((p) => p.stolenCar === id)?.id, occ.id);
+    expect(owner).toBe(occ.driver);
+
+    // Con el auto quieto, el dueño vuelve, baja al gatito y le pega.
+    await expect.poll(() => page.evaluate(() => window.__ccc!.driving()), { timeout: 10_000 }).toBeNull();
+    await expect
+      .poll(() => page.evaluate((id) => window.__ccc!.incidents().some((i) => i.actor === id && (i.type === 'player_hit' || i.type === 'shot_fired')), owner), { timeout: 10_000 })
+      .toBe(true);
   });
 });
 

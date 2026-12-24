@@ -42,7 +42,6 @@ export class Vehicle {
   readonly kind: VehicleKind;
   readonly spec: VehicleSpec;
   readonly color: string;
-  readonly driverColor: string;
   readonly body: RAPIER.RigidBody;
   readonly collider: RAPIER.Collider;
   readonly controller: RAPIER.DynamicRayCastVehicleController;
@@ -73,7 +72,6 @@ export class Vehicle {
     this.kind = spawn.kind;
     this.spec = VEHICLES[spawn.kind];
     this.color = spawn.color;
-    this.driverColor = spawn.driverColor ?? '#d9b5e8';
     this.occupiedBy = spawn.hasDriver ? 'npc' : 'none';
     this.spawn = spawn;
     this.damage = createVehicleDamage(spawn.kind);
@@ -198,6 +196,18 @@ export class Vehicle {
     // Avanza giro visual de las ruedas según velocidad.
     this.speed = this.controller.currentVehicleSpeed();
     this.wheelSpin += (this.speed * dt) / Math.max(this.spec.wheelRadius, 0.1);
+  }
+
+  /**
+   * Aplica resistencia hidrodinámica suave cuando el vehículo entra al mar:
+   * a mayor profundidad del agua (`waterDepth > 0`), más frena la velocidad horizontal,
+   * sin impedir que el motor pueda volver a salir a la playa.
+   */
+  applyWaterDrag(waterDepth: number, dt: number): void {
+    if (waterDepth <= 0 || !this.active || !this.body.isDynamic()) return;
+    const lv = this.body.linvel();
+    const damp = Math.max(0.5, 1 - waterDepth * 1.45 * dt);
+    this.body.setLinvel({ x: lv.x * damp, y: lv.y, z: lv.z * damp }, true);
   }
 
   /** Altura del centro del chasis con las ruedas apoyadas (manejado por el tráfico). */
@@ -349,7 +359,7 @@ export class Vehicle {
 
   /** Puntos candidatos para bajar del vehículo (evitando caer dentro de muros). */
   exitCandidates(): Vec3Like[] {
-    const groundY = Math.max(0, this.currentPos.y - this.spec.height * 0.5 - this.spec.groundClearance);
+    const groundY = Math.max(-2, this.currentPos.y - this.spec.height * 0.5 - this.spec.groundClearance);
     return computeExitCandidates(
       { x: this.currentPos.x, y: groundY, z: this.currentPos.z },
       this.yaw,

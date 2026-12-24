@@ -22,6 +22,10 @@ export type IncidentType =
   | 'police_called'
   /** Un peatón valiente empujó al gatito (`dirX`, `dirZ`: hacia dónde). */
   | 'player_hit'
+  /** El dueño de un auto robado echa humo de la rabia mientras lo persigue (`target`: el auto). */
+  | 'owner_angry'
+  /** El dueño bajó al gatito del auto robado (`target`: el auto). */
+  | 'player_pulled_out'
   /** El gatito disparó (`detail`: id del arma). */
   | 'shot_fired'
   /** Una bala alcanzó a un peatón (`detail`: id del arma; `dirX`/`dirZ`: dirección del tiro). */
@@ -30,6 +34,8 @@ export type IncidentType =
   | 'npc_wounded'
   /** Un peatón llegó a 0 HP y cayó herido sangrando en el suelo (`detail`: id del arma). */
   | 'npc_downed'
+  /** A un peatón se le arrancó una parte del cuerpo (`detail`: `BodyZone`). */
+  | 'npc_dismembered'
   /** Un peatón herido o caído gotea sangre en el suelo. */
   | 'npc_bleed'
   /** Una bala alcanzó a un auto (`detail`: id del arma). */
@@ -48,6 +54,12 @@ export type IncidentType =
   | 'player_caught'
   /** Una patrulla frenó y bajó un perrito policía (`actor`: patrulla, `target`: policía) (H7). */
   | 'police_deployed'
+  /** Una molotov se rompió y dejó un charco en llamas. */
+  | 'fire_started'
+  /** Alguien se prendió fuego. */
+  | 'npc_ignited'
+  /** El gatito dio un tajo con la katana (`dirX`, `dirZ`: hacia dónde). */
+  | 'katana_slash'
   /** El gatito lanzó su arma al estilo Hotline Miami (`detail`: id del arma). */
   | 'weapon_thrown'
   /** El gatito realizó una ejecución en el suelo sobre un NPC derribado (`detail`: método/máscara). */

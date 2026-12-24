@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { BARRIO_1_VEHICLES, CAR_KINDS, MOTORCYCLE_KINDS, VEHICLES } from '../../src/data/vehicles';
+import { computeDrivingPoseTargets } from '../../src/render/cat-model';
 import {
   buildDriveInput,
   computeDriveCommand,
   computeExitCandidates,
-  createEjectedDriver,
   findNearestVehicle,
-  stepEjectedDriver,
 } from '../../src/systems/driving';
 
 describe('catálogo de vehículos (datos)', () => {
@@ -148,24 +147,53 @@ describe('interacción y robo de vehículos', () => {
     expect(candidates[2]!.z).toBeLessThan(-1);
     expect(candidates[3]!.z).toBeGreaterThan(1);
   });
+});
 
-  it('el conductor sacado pasa por ejected → tantrum → fleeing → done y se aleja', () => {
-    const driver = createEjectedDriver({ x: 0, y: 0, z: 0 }, 1, 0, '#c9a6e8');
-    expect(driver.phase).toBe('ejected');
+describe('pose sentada y giro de brazos al conducir', () => {
+  it('en el descapotable apoya ambas manos simétricas al volante en recto y gira a derecha/izquierda', () => {
+    const straight = computeDrivingPoseTargets('car_convertible', 0, 0);
+    // Simetría en recto (+X = izquierda del gato, -X = derecha).
+    expect(straight.leftHand.x).toBeGreaterThan(0);
+    expect(straight.rightHand.x).toBeCloseTo(-straight.leftHand.x, 5);
+    expect(straight.leftHand.y).toBeCloseTo(straight.rightHand.y, 5);
+    expect(straight.leftHand.z).toBeCloseTo(straight.rightHand.z, 5);
+    expect(straight.spineYaw).toBe(0);
 
-    // Avanza 0.5 s: termina el salto y entra en pataleo (tantrum).
-    for (let i = 0; i < 30; i++) stepEjectedDriver(driver, 1 / 60);
-    expect(driver.phase).toBe('tantrum');
-    const tantrumX = driver.x;
-    expect(tantrumX).toBeGreaterThan(1.0);
+    // Girar a la derecha (steerNorm = -1): el promedio de brazos se desplaza a -X (derecha),
+    // la mano izquierda sube hacia la parte superior derecha y la derecha baja.
+    const right = computeDrivingPoseTargets('car_convertible', -1, -0.64);
+    const rightAvgX = (right.leftHand.x + right.rightHand.x) * 0.5;
+    expect(rightAvgX).toBeLessThan(-0.04);
+    expect(right.leftHand.x).toBeLessThan(straight.leftHand.x);
+    expect(right.leftHand.y).toBeGreaterThan(right.rightHand.y);
+    expect(right.spineYaw).toBeLessThan(0);
+    expect(right.headYaw).toBeLessThan(0);
 
-    // Avanza 1.7 s: termina el pataleo y empieza a huir.
-    for (let i = 0; i < 102; i++) stepEjectedDriver(driver, 1 / 60);
-    expect(driver.phase).toBe('fleeing');
+    // Girar a la izquierda (steerNorm = +1): el promedio de brazos se desplaza a +X (izquierda),
+    // la mano derecha sube hacia la parte superior izquierda y la izquierda baja.
+    const left = computeDrivingPoseTargets('car_convertible', 1, 0.64);
+    const leftAvgX = (left.leftHand.x + left.rightHand.x) * 0.5;
+    expect(leftAvgX).toBeGreaterThan(0.04);
+    expect(left.rightHand.x).toBeGreaterThan(straight.rightHand.x);
+    expect(left.rightHand.y).toBeGreaterThan(left.leftHand.y);
+    expect(left.spineYaw).toBeGreaterThan(0);
+    expect(left.headYaw).toBeGreaterThan(0);
+  });
 
-    // Avanza 3.6 s: se aleja mucho más y finaliza.
-    for (let i = 0; i < 216; i++) stepEjectedDriver(driver, 1 / 60);
-    expect(driver.phase).toBe('done');
-    expect(driver.x).toBeGreaterThan(tantrumX + 8);
+  it('en motos las manos siguen el giro del manubrio a izquierda y derecha', () => {
+    for (const moto of MOTORCYCLE_KINDS) {
+      const straight = computeDrivingPoseTargets(moto, 0, 0);
+      expect(straight.leftHand.x).toBeCloseTo(-straight.rightHand.x, 5);
+
+      const right = computeDrivingPoseTargets(moto, -1, -0.6);
+      // Al girar a la derecha (steerAngle < 0), el puño izquierdo avanza (+Z) y el derecho retrocede (-Z).
+      expect(right.leftHand.z).toBeGreaterThan(right.rightHand.z);
+      expect(right.spineYaw).toBeLessThan(0);
+
+      const left = computeDrivingPoseTargets(moto, 1, 0.6);
+      // Al girar a la izquierda (steerAngle > 0), el puño derecho avanza (+Z) y el izquierdo retrocede (-Z).
+      expect(left.rightHand.z).toBeGreaterThan(left.leftHand.z);
+      expect(left.spineYaw).toBeGreaterThan(0);
+    }
   });
 });

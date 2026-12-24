@@ -67,6 +67,11 @@ export function createWeaponModel(id: WeaponId): THREE.Group {
     const gripFront = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.09, 0.034), wood);
     gripFront.position.set(0, -0.03, 0.01);
     g.add(nozzle, wrap, tube, warhead, scope, gripRear, gripFront);
+  } else if (id !== 'ak47') {
+    const size = id === 'katana' ? 0.7 : 0.2;
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, size), toonMaterial(WEAPONS[id].color));
+    box.position.z = size / 2 - 0.05;
+    g.add(box);
   } else {
     const wood = toonMaterial('#c4733b');
     const metal = toonMaterial('#73787e');

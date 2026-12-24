@@ -62,6 +62,7 @@ export const THROW_WEAPON = {
 
 export const ACOUSTIC = {
   /** Radio de alerta sonora por arma (m). Golpes y lanzamientos son silenciosos (0 m). */
+  pistolRadius: 12,
   ak47Radius: 16,
   bazookaRadius: 24,
   /** Segundos que un NPC valiente o policía investiga el origen del disparo. */

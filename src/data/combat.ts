@@ -39,7 +39,7 @@ export const RUN_OVER = {
   minSpeed: 3,
   /** A partir de esta velocidad lo aplasta contra el pavimento (por debajo: lo empuja arriba del capó). */
   squashSpeed: 6.5,
-  /** A partir de esta velocidad lo destruye y despedaza en miles de pedacitos. */
+  /** A partir de esta velocidad lo desmiembra (también a los cuerpos ya tirados en el suelo). */
   shatterSpeed: 10,
   /** Margen alrededor del rectángulo del vehículo. */
   margin: 0.3,
@@ -78,6 +78,28 @@ export const RETALIATE = {
   stunTime: 1,
 } as const;
 
+/** Dueño de un auto robado: se levanta furioso, corre a recuperarlo, baja al gatito y le pelea (s, m, m/s). */
+export const OWNER = {
+  /** Tirado en la calle tras el tirón, antes de levantarse. */
+  floorTime: 0.5,
+  chaseSpeed: 5.2,
+  /** Distancia a la carrocería para agarrar la puerta o volver a subirse. */
+  grabReach: 0.9,
+  /** Si el auto va más rápido que esto no alcanza a agarrarlo. */
+  grabSpeed: 4,
+  /** Cuánto forcejea antes de bajar al gatito. */
+  grabTime: 0.5,
+  /** Pausa entre bajarlo y el primer golpe. */
+  firstPunch: 0.7,
+  /** Pelea si el gatito está a menos de `fightRadius`; una vez peleando lo sigue hasta `fightLeash`. */
+  fightRadius: 6,
+  fightLeash: 10,
+  /** Con el auto más lejos que esto, se resigna. */
+  giveUp: 30,
+  /** Cada cuánto le salen nubecitas de enojo. */
+  ragePeriod: 1.2,
+} as const;
+
 /** Testigos de una travesura. */
 export const WITNESS = {
   /** Radio en que los peatones se enteran (m). */
@@ -97,7 +119,48 @@ export const WOUND = {
   /** Cada cuántos segundos gotea sangre un NPC herido (s). */
   bleedInterval: 0.65,
   /** Tiempo que queda tirado herido sangrando tras llegar a 0 HP antes de desaparecer (s). */
-  downedTime: 6.0,
+  downedTime: 15.0,
   /** Duración del desvanecimiento final tras quedar derribado (s). */
   fadeOutTime: 0.6,
+} as const;
+
+/** Fuego de las molotov: charco en llamas y quemaduras (s, m, HP/s). */
+export const FIRE = {
+  /** Duración del charco en llamas. */
+  patchTime: 6,
+  /** Los últimos segundos se va apagando. */
+  patchFade: 1.2,
+  /** Cuánto sigue ardiendo alguien después de salir de las llamas. */
+  burnTime: 4,
+  /** Daño por segundo mientras arde: salir enseguida deja quemaduras graves; quedarse, mata. */
+  burnDps: 19,
+  /** Cuánto se chamusca por segundo (0 = intacto, 1 = carbonizado); la marca queda para siempre. */
+  charRate: 0.22,
+  /** Velocidad al huir en llamas respecto de la de paseo. */
+  panicFactor: 2.9,
+  /** Daño a un vehículo alcanzado por la botella. */
+  vehicleDamage: 45,
+  /** Distancia del tiro sin mira ni objetivo. */
+  defaultThrow: 7,
+  /** Altura del arco de la botella. */
+  arcHeight: 1.6,
+  /** Pausa entre quemaduras al gatito si pisa el fuego. */
+  playerCooldown: 1.2,
+} as const;
+
+/** Zonas del cuerpo donde pega una bala. `skull` es un pedazo del cráneo, no toda la cabeza. */
+export type BodyZone = 'torso' | 'arm_l' | 'arm_r' | 'leg_l' | 'leg_r' | 'skull';
+
+/** Marcas de bala y desmembramiento por disparos. */
+export const DISMEMBER = {
+  /** Desde este balazo, la extremidad alcanzada se arranca (antes solo queda la marca). */
+  minHits: 2,
+  /** Partes que arranca de una vez un arma explosiva. */
+  explosiveParts: 3,
+  /** Probabilidad relativa de cada zona (el cráneo solo cuenta en el tiro mortal o después). */
+  zoneWeight: { torso: 0.3, arm_l: 0.15, arm_r: 0.15, leg_l: 0.15, leg_r: 0.15, skull: 0.25 } as Record<BodyZone, number>,
+  /** Factor de velocidad al huir saltando en una sola pierna. */
+  oneLegFactor: 0.32,
+  /** Máximo de marcas de bala por cuerpo. */
+  maxMarks: 12,
 } as const;

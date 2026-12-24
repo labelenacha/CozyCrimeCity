@@ -116,7 +116,7 @@ primer modelo low-poly del protagonista con esqueleto compartido.
 - [x] Datos de vehículos en `src/data/vehicles` (velocidad, masa, agarre, asientos, color).
 - [x] Entrar / salir del vehículo con `interact`; cámara se aleja un poco al conducir.
 - [x] Autos estacionados por la ciudad.
-- [x] **Robar auto ocupado:** el conductor animalito es sacado, patalea con nubecitas de enojo y se aleja.
+- [x] **Robar auto ocupado:** el conductor (un NPC de la calle) es sacado, se enoja, persigue su auto, baja al gatito y le pelea.
 - [x] Controles táctiles de conducción (acelerar, frenar, giro con joystick).
 - [x] Vehículos iniciales en greybox: auto compacto y scooter.
 
@@ -190,6 +190,11 @@ Diseño y plan en `docs/superpowers/`.
 - [x] Añadir salud/daño (`hp`/`maxHp`), estado **herido** (cojera, manchas de sangre, barra de vida y goteo de sangre al huir) y estado **derribado** sangrando en `src/systems/pedestrians.ts` y `src/render/pedestrian-renderer.ts`.
 - [x] Añadir VFX de **sangre** (salpicaduras direccionales, gotas y charcos de sangre persistentes en `src/render/effects.ts`) al impactar disparos sobre NPCs.
 - [x] Actualizar pruebas unitarias (Vitest) y e2e (Playwright).
+
+### Más armas (23 dic 2026)
+- [x] Pistola 9 mm como arma básica del gatito, la policía y los civiles armados; el AK-47 se recoge en el mapa.
+- [x] Bombas molotov: charco de fuego, NPCs que huyen en llamas con los brazos en alto y quemaduras permanentes.
+- [x] Katana: una por partida, escondida al azar; cada tajo arranca una parte del cuerpo.
 
 **Definición de hecho:** el gato equipa el modelo 3D del AK-47 y dispara balas reales en PC y móvil; al impactar en los NPCs sale sangre y quedan visiblemente dañados y heridos.
 

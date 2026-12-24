@@ -10,3 +10,4 @@ playwright-report/
 art/blender/**/_preview/
 art/blender/**/_build/
 art/blockbench/**/_preview/
+__pycache__/

@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { VEHICLES, type VehicleKind } from '../data/vehicles';
 import type { Vehicle } from '../entities/vehicle';
+import { SEA_SURFACE_Y } from '../world/city/sea';
 import { BlobShadow } from './blob-shadow';
 import { toonGradient } from './materials';
 import { PALETTE } from './palette';
@@ -71,15 +72,17 @@ function sharedVertexToon(): THREE.MeshToonMaterial {
 
 /**
  * Representación visual greybox estilizada (toon + colores por vértice) de un vehículo.
- * Combina las piezas estáticas en una sola malla por chasis/rueda/conductor para mantener
+ * Combina las piezas estáticas en una sola malla por chasis/rueda para mantener
  * el presupuesto de draw calls muy bajo (< 100 totales en móvil).
  */
 export class VehicleModel {
   readonly root = new THREE.Group();
   readonly shadow: BlobShadow;
+  /** Aro de espuma en la línea de flotación cuando el vehículo está sumergido en el mar. */
+  readonly waterRing: THREE.Mesh;
+  private readonly waterRingMat: THREE.MeshBasicMaterial;
   private readonly frontPivots: THREE.Object3D[] = [];
   private readonly wheelMeshes: THREE.Object3D[] = [];
-  private readonly npcDriver: THREE.Mesh;
   /** Barrita de luces de la patrulla (H7), que gira como una sirena de juguete. */
   private siren: THREE.Mesh | null = null;
   /** Malla deformable de la carrocería + copia intacta de vértices y colores para abollar/restaurar. */
@@ -102,26 +105,34 @@ export class VehicleModel {
       this.buildScooter();
     }
 
-    // Conductor animalito chibi sentado (1 sola malla fusionada).
-    this.npcDriver = buildSeatedCritter(vehicle.driverColor);
-    this.npcDriver.position.set(
-      s.seatOffset.x,
-      -s.height * 0.5 + s.seatOffset.y,
-      s.seatOffset.z,
-    );
-    this.npcDriver.visible = !s.hasRoof && vehicle.occupiedBy === 'npc';
-    this.root.add(this.npcDriver);
-
     this.shadow = new BlobShadow(s.width * 0.65, s.length * 0.58);
+    this.waterRingMat = new THREE.MeshBasicMaterial({
+      color: PALETTE.oceanFoam,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    this.waterRing = new THREE.Mesh(buildWaterRingGeometry(s.width + 0.34, s.length + 0.34, 0.22), this.waterRingMat);
+    this.waterRing.renderOrder = 4;
+    this.waterRing.visible = false;
     this.sync(1);
   }
 
-  /** Actualiza posición interpolada, giro de ruedas, manubrio y visibilidad del conductor NPC. */
-  sync(alpha: number): void {
+  /** Asiento del conductor en el mundo, siguiendo la pose dibujada (llamar después de `sync`). */
+  seatPosition(out: THREE.Vector3): THREE.Vector3 {
+    const { height, seatOffset: o } = this.vehicle.spec;
+    return out.set(o.x, -height * 0.5 + o.y, o.z).applyQuaternion(this.root.quaternion).add(this.root.position);
+  }
+
+  /** Actualiza posición interpolada, giro de ruedas, manubrio y línea de agua. */
+  sync(alpha: number, waterDepth = 0): void {
     const v = this.vehicle;
     this.root.visible = v.active;
-    this.shadow.mesh.visible = v.active;
-    if (!v.active) return;
+    this.shadow.mesh.visible = v.active && waterDepth <= 0.04;
+    if (!v.active) {
+      this.waterRing.visible = false;
+      return;
+    }
     const a = v.previousPos;
     const b = v.currentPos;
     this.root.position.set(
@@ -141,7 +152,6 @@ export class VehicleModel {
       wheel.rotation.x = v.wheelSpin;
     }
 
-    this.npcDriver.visible = !v.spec.hasRoof && v.occupiedBy === 'npc' && !v.isExploded;
     if (this.siren && !v.isExploded) this.siren.rotation.y += 0.18;
 
     if (this.appliedDentVersion !== v.damage.dentVersion) {
@@ -149,8 +159,20 @@ export class VehicleModel {
       this.appliedDentVersion = v.damage.dentVersion;
     }
 
-    const groundY = Math.max(0, this.root.position.y - v.spec.height * 0.5 - v.spec.groundClearance);
-    this.shadow.update(this.root.position.x, groundY + 0.02, this.root.position.z, groundY, v.yaw);
+    const groundY = Math.max(-2, this.root.position.y - v.spec.height * 0.5 - v.spec.groundClearance);
+    if (waterDepth > 0.04) {
+      this.shadow.mesh.visible = false;
+      const pulse = 1 + Math.sin(performance.now() * 0.005 + this.root.position.x) * 0.035;
+      const grow = 0.94 + Math.min(0.2, waterDepth * 0.22);
+      this.waterRing.visible = true;
+      this.waterRing.position.set(this.root.position.x, SEA_SURFACE_Y + 0.016, this.root.position.z);
+      this.waterRing.rotation.set(0, v.yaw, 0);
+      this.waterRing.scale.set(grow * pulse, 1, grow * pulse);
+      this.waterRingMat.opacity = Math.min(0.88, 0.35 + waterDepth * 0.95);
+    } else {
+      this.waterRing.visible = false;
+      this.shadow.update(this.root.position.x, groundY + 0.02, this.root.position.z, groundY, v.yaw);
+    }
   }
 
   /** Registra la malla principal de la carrocería para aplicar abolladuras 3D y chamuscado. */
@@ -615,19 +637,6 @@ function buildWheelGeometry(radius: number, width: number): THREE.BufferGeometry
   return merged;
 }
 
-/** Animalito chibi sentado en el asiento del conductor (1 sola malla fusionada). */
-function buildSeatedCritter(color: string): THREE.Mesh {
-  const parts: THREE.BufferGeometry[] = [];
-  parts.push(colored(new THREE.SphereGeometry(0.22, 10, 8).scale(1, 1.1, 0.9).translate(0, 0.2, 0), color));
-  parts.push(colored(new THREE.SphereGeometry(0.24, 12, 10).translate(0, 0.54, 0.03), color));
-  for (const side of [-1, 1]) {
-    parts.push(colored(new THREE.SphereGeometry(0.085, 8, 6).translate(side * 0.16, 0.74, 0.01), color));
-    parts.push(colored(new THREE.SphereGeometry(0.03, 6, 6).translate(side * 0.08, 0.56, 0.24), TIRE_COLOR));
-  }
-  parts.push(colored(new THREE.SphereGeometry(0.075, 8, 6).scale(1.2, 0.85, 0.8).translate(0, 0.49, 0.24), PALETTE.trim));
-  return mergedMesh(parts);
-}
-
 /** Prepara una geometría no indexada con atributo `color` uniforme para fusionarla con otras. */
 function colored(geo: THREE.BufferGeometry, hex: THREE.ColorRepresentation): THREE.BufferGeometry {
   const nonIndexed = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -653,4 +662,31 @@ function mergedMesh(parts: THREE.BufferGeometry[]): THREE.Mesh {
   m.castShadow = true;
   m.receiveShadow = true;
   return m;
+}
+
+/** Aro plano de espuma elíptica en el plano XZ para marcar la línea de flotación alrededor del vehículo. */
+function buildWaterRingGeometry(width: number, length: number, band: number): THREE.BufferGeometry {
+  const segs = 28;
+  const rxOut = width * 0.5;
+  const rzOut = length * 0.5;
+  const rxIn = Math.max(0.15, rxOut - band);
+  const rzIn = Math.max(0.25, rzOut - band);
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    positions.push(ca * rxIn, 0, sa * rzIn);
+    positions.push(ca * rxOut, 0, sa * rzOut);
+  }
+  for (let i = 0; i < segs; i++) {
+    const k = i * 2;
+    indices.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }

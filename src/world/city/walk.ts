@@ -38,6 +38,35 @@ export interface Bench {
   node: string;
 }
 
+/** Toalla de playa donde un peatón puede acostarse a tomar sol. */
+export interface BeachTowel {
+  x: number;
+  z: number;
+  /** Orientación de la toalla (0 = eje largo en Z, pies hacia +Z y cabeza hacia -Z). */
+  facing: number;
+  /** Nodo de playa desde el que se llega caminando. */
+  node: string;
+}
+
+/** Posición de un jugador en una cancha de vóley playa. */
+export interface VolleyballSlot {
+  x: number;
+  z: number;
+  /** Lado de la red: -1 = oeste (-X), +1 = este (+X). */
+  side: -1 | 1;
+  /** Hacia dónde mira el jugador (hacia la red). */
+  facing: number;
+}
+
+/** Cancha de vóley playa con 4 puestos (2 por lado). */
+export interface VolleyballCourt {
+  id: string;
+  x: number;
+  z: number;
+  node: string;
+  slots: readonly VolleyballSlot[];
+}
+
 const NOT_WALKABLE: ReadonlySet<CellKind> = new Set([
   'house',
   'playground',
@@ -155,6 +184,43 @@ export function benchesFromLayout(layout: CityLayout, walk: WalkGraph): Bench[] 
     const node = `walk:${col},${row}:center`;
     if (!walk.walkable(node)) continue;
     out.push({ x: inst.x, z: inst.z, facing: inst.rotY, node });
+  }
+  return out;
+}
+
+/** Toallas de playa del layout donde los NPCs pueden acostarse a tomar sol. */
+export function towelsFromLayout(layout: CityLayout, walk: WalkGraph): BeachTowel[] {
+  const { grid } = layout;
+  const out: BeachTowel[] = [];
+  for (const inst of layout.instances) {
+    if (inst.piece !== 'beach_towel') continue;
+    const col = Math.floor((inst.x + (grid.cols * grid.cell) / 2) / grid.cell);
+    const row = Math.floor((inst.z + (grid.rows * grid.cell) / 2) / grid.cell);
+    const node = `walk:${col},${row}:center`;
+    if (!walk.walkable(node)) continue;
+    out.push({ x: inst.x, z: inst.z, facing: inst.rotY, node });
+  }
+  return out;
+}
+
+/** Canchas de vóley playa del layout (red a lo largo de Z, equipos en -X y +X). */
+export function volleyballCourtsFromLayout(layout: CityLayout, walk: WalkGraph): VolleyballCourt[] {
+  const { grid } = layout;
+  const out: VolleyballCourt[] = [];
+  let idx = 0;
+  for (const inst of layout.instances) {
+    if (inst.piece !== 'beach_volleyball_net') continue;
+    const col = Math.floor((inst.x + (grid.cols * grid.cell) / 2) / grid.cell);
+    const row = Math.floor((inst.z + (grid.rows * grid.cell) / 2) / grid.cell);
+    const node = `walk:${col},${row}:center`;
+    if (!walk.walkable(node)) continue;
+    const slots: VolleyballSlot[] = [
+      { x: inst.x - 1.55, z: inst.z - 0.75, side: -1, facing: Math.PI / 2 },
+      { x: inst.x - 1.55, z: inst.z + 0.75, side: -1, facing: Math.PI / 2 },
+      { x: inst.x + 1.55, z: inst.z - 0.75, side: 1, facing: -Math.PI / 2 },
+      { x: inst.x + 1.55, z: inst.z + 0.75, side: 1, facing: -Math.PI / 2 },
+    ];
+    out.push({ id: `court-${idx++}`, x: inst.x, z: inst.z, node, slots });
   }
   return out;
 }

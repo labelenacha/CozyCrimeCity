@@ -150,13 +150,18 @@ describe('layoutCity', () => {
 });
 
 describe('comisaría (H7)', () => {
-  it('la reaparición queda en la vereda frente a la puerta de la casa (5, 0)', () => {
+  it('la reaparición queda en la vereda frente a la puerta de la comisaría (5, 0) y usa la pieza police_station', () => {
     const layout = layoutCity(parseMap(BARRIO_1));
     const house = cellCenter(layout.grid, 5, 0);
-    // La casa da a la calle de la columna 6 (este): vereda a 3,4 m del centro.
+    // La comisaría da a la calle de la columna 6 (este): vereda a 3,4 m del centro.
     expect(layout.station.x).toBeCloseTo(house.x + 3.4);
     expect(layout.station.z).toBeCloseTo(house.z);
     expect(layout.station.y).toBeCloseTo(0.15);
     expect(layout.station.yaw).toBeCloseTo(Math.PI / 2);
+    const stations = layout.instances.filter((i) => i.piece === 'police_station');
+    expect(stations).toHaveLength(1);
+    expect(stations[0]!.x).toBeCloseTo(house.x);
+    expect(stations[0]!.z).toBeCloseTo(house.z);
+    expect(stations[0]!.rotY).toBeCloseTo(Math.PI / 2);
   });
 });

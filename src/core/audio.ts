@@ -190,13 +190,14 @@ export class HotlineAudio {
       osc.stop(now + 0.31);
       return;
     }
-    // AK-47 seco y contundente
-    this.playNoise(0.075, 1400, 0.34);
+    // AK-47 seco y contundente; la 9 mm, más corta y aguda.
+    const pistol = weapon === 'pistol';
+    this.playNoise(pistol ? 0.05 : 0.075, pistol ? 2300 : 1400, pistol ? 0.27 : 0.34);
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'square';
-    osc.frequency.setValueAtTime(210, now);
-    osc.frequency.exponentialRampToValueAtTime(55, now + 0.06);
+    osc.frequency.setValueAtTime(pistol ? 330 : 210, now);
+    osc.frequency.exponentialRampToValueAtTime(pistol ? 90 : 55, now + 0.06);
     g.gain.setValueAtTime(0.24, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
     osc.connect(g);
@@ -224,6 +225,17 @@ export class HotlineAudio {
 
   playThrow(): void {
     this.playNoise(0.11, 1800, 0.18);
+  }
+
+  /** Zumbido de la hoja de la katana. */
+  playSlash(): void {
+    this.playNoise(0.13, 4200, 0.3);
+  }
+
+  /** Vidrio roto y llamarada de la molotov. */
+  playFire(): void {
+    this.playNoise(0.07, 5200, 0.35);
+    this.playNoise(0.7, 420, 0.5);
   }
 
   playExecution(): void {

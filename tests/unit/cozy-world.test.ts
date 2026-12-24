@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { COZY_WORLD, COZY_WORLD_PICKUPS, COZY_WORLD_VEHICLES } from '../../src/data/maps/cozy-world';
+import { COZY_WORLD, COZY_WORLD_PICKUPS, COZY_WORLD_VEHICLES, KATANA_SPOTS } from '../../src/data/maps/cozy-world';
 import { WEAPONS } from '../../src/data/weapons';
 import { greyboxParts } from '../../src/render/city-greybox';
 import { BreakableLampSystem } from '../../src/systems/breakable-lamps';
 import { PedestrianSystem } from '../../src/systems/pedestrians';
 import { ProjectilePool } from '../../src/systems/projectiles';
-import { pieceColliders, slabColliders } from '../../src/world/city/colliders';
+import { boxAabb, pieceColliders, slabColliders } from '../../src/world/city/colliders';
 import { layoutCity } from '../../src/world/city/layout';
-import { kindAt, parseMap } from '../../src/world/city/map';
+import { cellCenter, kindAt, parseMap } from '../../src/world/city/map';
 import { buildNavGraph } from '../../src/world/city/nav';
 import { mulberry32 } from '../../src/world/city/rng';
 import { WalkGraph } from '../../src/world/city/walk';
@@ -91,8 +91,15 @@ describe('COZY_WORLD (mapa expandido de 5 zonas)', () => {
     expect(slabs.length).toBeGreaterThan(0);
     expect(pieces.length).toBeGreaterThan(0);
     expect(COZY_WORLD_VEHICLES.length).toBeGreaterThanOrEqual(8);
-    for (const spot of COZY_WORLD_PICKUPS) {
+    for (const spot of [...COZY_WORLD_PICKUPS, ...KATANA_SPOTS]) {
       expect(kindAt(grid, spot.col, spot.row)).not.toBeNull();
+      // Se puede llegar: ningún sólido tapa el centro de la celda.
+      const c = cellCenter(grid, spot.col, spot.row);
+      const inside = pieces.find((p) => {
+        const { hx, hy, hz } = boxAabb(p);
+        return p.center.y + hy > 0.4 && Math.abs(p.center.x - c.x) < hx && Math.abs(p.center.z - c.z) < hz;
+      });
+      expect(inside, `${spot.weapon} (${spot.col}, ${spot.row})`).toBeUndefined();
     }
   });
 
@@ -173,7 +180,7 @@ describe('COZY_WORLD (mapa expandido de 5 zonas)', () => {
   it('algunos NPCs spawnean armados y los proyectiles de NPCs pueden impactar al jugador', () => {
     const peds = new PedestrianSystem(walk, [], mulberry32(42));
     peds.spawnAround(layout.spawn.x, layout.spawn.z, 30, 1, 40);
-    expect(peds.peds.some((p) => p.weapon === 'ak47')).toBe(true);
+    expect(peds.peds.some((p) => p.weapon === 'pistol')).toBe(true);
 
     const pool = new ProjectilePool(8);
     pool.fire(WEAPONS.ak47, 0, 0.6, 0, 1, 0, 'npc');

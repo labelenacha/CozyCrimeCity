@@ -134,6 +134,7 @@ export interface LocalBox {
  */
 export const PIECE_BOXES: Partial<Record<PieceId, readonly LocalBox[]>> = {
   house_small: [{ x: 0, y: HOUSE_ROOF.eave / 2, z: 0, hx: HOUSE_FOOTPRINT / 2, hy: HOUSE_ROOF.eave / 2, hz: HOUSE_FOOTPRINT / 2 }],
+  police_station: [{ x: 0, y: 2.35, z: 0, hx: 2.25, hy: 2.35, hz: 2.25 }],
   tree_autumn: [{ x: 0, y: 1, z: 0, hx: 0.2, hy: 1, hz: 0.2 }],
   street_lamp: [{ x: 0, y: 1.5, z: 0, hx: 0.1, hy: 1.5, hz: 0.1 }],
   bench: [{ x: 0, y: 0.225, z: 0, hx: 0.8, hy: 0.225, hz: 0.25 }],
@@ -153,9 +154,12 @@ export const PIECE_BOXES: Partial<Record<PieceId, readonly LocalBox[]>> = {
   // Ciudad
   city_tower_a: [{ x: 0, y: 5.2, z: 0, hx: 2.2, hy: 5.2, hz: 2.2 }],
   city_tower_b: [{ x: 0, y: 6.7, z: 0, hx: 2.3, hy: 6.7, hz: 2.3 }],
-  // Playa
-  beach_water: [{ x: 0, y: 0.9, z: 0, hx: 3.0, hy: 0.9, hz: 3.0 }],
+  // Playa (`beach_water` usa el fondo marino inclinado + límite de `seaColliders` en `colliders.ts`)
   beach_umbrella: [{ x: 0, y: 1.1, z: 0, hx: 0.12, hy: 1.1, hz: 0.12 }],
+  beach_volleyball_net: [
+    { x: 0, y: 0.85, z: -1.65, hx: 0.09, hy: 0.85, hz: 0.09 },
+    { x: 0, y: 0.85, z: 1.65, hx: 0.09, hy: 0.85, hz: 0.09 },
+  ],
   palm_tree: [{ x: 0, y: 1.8, z: 0, hx: 0.22, hy: 1.8, hz: 0.22 }],
 };
 
@@ -169,21 +173,33 @@ export interface PieceDef {
   /** Cajas de colisión locales (las del playground se derivan de sus datos en `colliders.ts`). */
   colliders: readonly LocalBox[];
   castShadow: boolean;
+  /** Contorno marrón estilo maqueta/personajes (`true` = edificio 0,022 m; `'prop'` = prop fino 0,012 m). */
+  outline?: boolean | 'prop';
   /** Colores hex (pared) entre los que se reparte `variant`; solo las piezas con parte `*_tint`. */
   tintPalette?: readonly string[];
 }
 
 /** Pieza con modelo de Blender en `models/city/<id>.glb`. */
-const def = (id: PieceId, castShadow: boolean, tintPalette?: readonly string[]): PieceDef => ({
+const def = (
+  id: PieceId,
+  castShadow: boolean,
+  tintPalette?: readonly string[],
+  outline: boolean | 'prop' = false,
+): PieceDef => ({
   model: `models/city/${id}.glb`,
-  ...greybox(id, castShadow),
-  ...(tintPalette ? { tintPalette } : {}),
+  ...greybox(id, castShadow, tintPalette, outline),
 });
 
 /** Pieza que se dibuja con su greybox a propósito (sin `.glb`). */
-const greybox = (id: PieceId, castShadow: boolean, tintPalette?: readonly string[]): PieceDef => ({
+const greybox = (
+  id: PieceId,
+  castShadow: boolean,
+  tintPalette?: readonly string[],
+  outline: boolean | 'prop' = false,
+): PieceDef => ({
   colliders: PIECE_BOXES[id] ?? [],
   castShadow,
+  ...(outline ? { outline } : {}),
   ...(tintPalette ? { tintPalette } : {}),
 });
 
@@ -203,30 +219,32 @@ export const CITY_PIECES: Record<PieceId, PieceDef> = {
   road_end: def('road_end', false),
   lot_ground: greybox('lot_ground', false),
   plaza_floor: greybox('plaza_floor', false),
-  house_small: def('house_small', true, HOUSE_WALL_COLORS),
+  house_small: def('house_small', true, HOUSE_WALL_COLORS, true),
+  police_station: def('police_station', true, undefined, true),
   tree_autumn: def('tree_autumn', true),
   street_lamp: def('street_lamp', true),
-  bench: greybox('bench', true),
+  bench: def('bench', true),
   playground: greybox('playground', true),
   // Granja
-  farm_barn: greybox('farm_barn', true),
+  farm_barn: def('farm_barn', true, undefined, true),
   farm_crop: greybox('farm_crop', false, CROP_COLORS),
-  farm_cottage: greybox('farm_cottage', true, COTTAGE_COLORS),
-  farm_windmill: greybox('farm_windmill', true),
-  farm_pasture: greybox('farm_pasture', true),
-  farm_fence: greybox('farm_fence', true),
+  farm_cottage: def('farm_cottage', true, COTTAGE_COLORS, true),
+  farm_windmill: def('farm_windmill', true, undefined, true),
+  farm_pasture: def('farm_pasture', true),
+  farm_fence: def('farm_fence', true),
   // Industrial
   ind_ground: greybox('ind_ground', false),
-  ind_factory: greybox('ind_factory', true, INDUSTRIAL_COLORS),
-  ind_silo: greybox('ind_silo', true),
-  ind_yard: greybox('ind_yard', true, BEACH_COLORS),
+  ind_factory: def('ind_factory', true, INDUSTRIAL_COLORS, true),
+  ind_silo: def('ind_silo', true, undefined, true),
+  ind_yard: def('ind_yard', true, BEACH_COLORS, true),
   // Ciudad
-  city_tower_a: greybox('city_tower_a', true, TOWER_COLORS),
-  city_tower_b: greybox('city_tower_b', true, TOWER_COLORS),
+  city_tower_a: def('city_tower_a', true, TOWER_COLORS, true),
+  city_tower_b: def('city_tower_b', true, TOWER_COLORS, true),
   // Playa
   beach_sand: greybox('beach_sand', false),
   beach_water: greybox('beach_water', false),
-  beach_umbrella: greybox('beach_umbrella', true, BEACH_COLORS),
-  beach_towel: greybox('beach_towel', false, BEACH_COLORS),
-  palm_tree: greybox('palm_tree', true),
+  beach_umbrella: def('beach_umbrella', true, BEACH_COLORS),
+  beach_towel: def('beach_towel', false, BEACH_COLORS),
+  beach_volleyball_net: def('beach_volleyball_net', true),
+  palm_tree: def('palm_tree', true),
 };

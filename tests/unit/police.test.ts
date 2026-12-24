@@ -256,4 +256,64 @@ describe('PoliceSystem', () => {
     }
     expect(Math.hypot(cop.x - target.x, cop.z - target.z)).toBeLessThan(0.5);
   });
+
+  it('los policías son pingüinos armados con pistola 9 mm', () => {
+    const { peds } = world();
+    const cop = peds.spawnOfficer(SPOT.x, SPOT.z);
+    expect(cop.role).toBe('police');
+    expect(cop.species.id).toBe('penguin');
+    expect(cop.weapon).toBe(POLICE.weapon);
+  });
+
+  it('un pingüino policía dispara al ver a un criminal en rango y respeta el enfriamiento', () => {
+    const { peds, police } = world();
+    const cop = peds.spawnOfficer(SPOT.x, SPOT.z);
+    cop.x = SPOT.x + 6;
+    cop.z = SPOT.z;
+    const shots: Array<{ dirX: number; dirZ: number; weapon: string; officerId: string }> = [];
+    for (let i = 0; i < 120; i++) {
+      cop.x = SPOT.x + 6;
+      cop.z = SPOT.z;
+      const events = police.step(
+        DT,
+        pctx({
+          time: i * DT,
+          level: 1,
+          seen: true,
+          canSeePlayer: () => true,
+        }),
+      );
+      for (const e of events) {
+        if (e.type === 'shoot') shots.push({ dirX: e.dirX, dirZ: e.dirZ, weapon: e.weapon, officerId: e.officerId });
+      }
+    }
+    expect(shots.length).toBeGreaterThanOrEqual(2);
+    expect(shots[0]!.officerId).toBe(cop.id);
+    expect(shots[0]!.weapon).toBe(POLICE.weapon);
+    expect(shots[0]!.dirX).toBeCloseTo(-1, 3);
+    expect(shots[0]!.dirZ).toBeCloseTo(0, 3);
+  });
+
+  it('un pingüino policía no dispara sin línea de vista, a nivel 0, mareado o a quemarropa', () => {
+    const { peds, police } = world();
+    const cop = peds.spawnOfficer(SPOT.x, SPOT.z);
+    const runShots = (over: Partial<PoliceContext>, dist: number) => {
+      cop.attackCooldown = 0;
+      cop.x = SPOT.x + dist;
+      cop.z = SPOT.z;
+      return police.step(DT, pctx({ ...over })).filter((e) => e.type === 'shoot');
+    };
+
+    // Sin línea de vista (pared en medio).
+    expect(runShots({ level: 2, seen: true, canSeePlayer: () => false }, 6)).toHaveLength(0);
+    // Sin búsqueda (no es criminal).
+    expect(runShots({ level: 0, seen: true, canSeePlayer: () => true }, 6)).toHaveLength(0);
+    // Demasiado cerca (prioriza arresto cuerpo a cuerpo).
+    expect(runShots({ level: 2, seen: true, canSeePlayer: () => true }, 1.0)).toHaveLength(0);
+    // Fuera de alcance.
+    expect(runShots({ level: 2, seen: true, canSeePlayer: () => true }, POLICE.shootRange + 2)).toHaveLength(0);
+    // Incapacitado/mareado.
+    peds.hit(cop.id, SPOT.x, SPOT.z, 1, { time: 0, emit: () => {} });
+    expect(runShots({ level: 2, seen: true, canSeePlayer: () => true }, 6)).toHaveLength(0);
+  });
 });

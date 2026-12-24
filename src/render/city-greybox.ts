@@ -13,6 +13,7 @@ import {
 } from '../data/city-pieces';
 import type { PieceId, RoadKind, Side } from '../world/city/types';
 import { stairsBlocks } from '../world/city/ramps';
+import { SEA_SURFACE_Y } from '../world/city/sea';
 import { toonGradient, toonMaterial } from './materials';
 import { PALETTE } from './palette';
 
@@ -470,12 +471,22 @@ function beachSandParts(): PiecePart[] {
   return [{ geometry: merge([box(0, 0, CELL, CELL, CURB)]), material: toonMaterial(PALETTE.beachSand), tint: false }];
 }
 
+let waterSurfaceMat: THREE.MeshToonMaterial | null = null;
+function sharedWaterSurfaceMaterial(): THREE.MeshToonMaterial {
+  if (!waterSurfaceMat) {
+    waterSurfaceMat = new THREE.MeshToonMaterial({
+      color: PALETTE.oceanWater,
+      gradientMap: toonGradient(),
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+  }
+  return waterSurfaceMat;
+}
+
 function beachWaterParts(): PiecePart[] {
-  const layers: Layers = new Map();
-  layer(layers, PALETTE.oceanWater).push(plane(0, 0, CELL, CELL, 0.03));
-  // Pequeña línea de espuma decorativa en el lado norte (orilla)
-  layer(layers, PALETTE.oceanFoam).push(plane(0, -HALF + 0.35, CELL, 0.55, 0.045));
-  return toParts(layers);
+  return [{ geometry: plane(0, 0, CELL, CELL, SEA_SURFACE_Y), material: sharedWaterSurfaceMaterial(), tint: false }];
 }
 
 function beachUmbrellaParts(): PiecePart[] {
@@ -497,6 +508,44 @@ function beachTowelParts(): PiecePart[] {
   const trim = layer(layers, PALETTE.white);
   towel.push(box(0, 0, 0.95, 1.75, 0.035));
   trim.push(box(0, -0.72, 0.95, 0.16, 0.045), box(0, 0.72, 0.95, 0.16, 0.045));
+  return toParts(layers);
+}
+
+function beachVolleyballNetParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  const wood = layer(layers, PALETTE.benchWood);
+  const net = layer(layers, PALETTE.white);
+  const accent = layer(layers, PALETTE.awningCoral);
+  // Dos postes de madera a lo largo de Z (cancha oeste -X vs este +X, muy legible en cámara isométrica)
+  for (const pz of [-1.65, 1.65]) {
+    const post = new THREE.CylinderGeometry(0.055, 0.065, 1.75, 8);
+    post.translate(0, 0.875, pz);
+    wood.push(post);
+    const cap = new THREE.SphereGeometry(0.07, 8, 6);
+    cap.translate(0, 1.76, pz);
+    accent.push(cap);
+  }
+  // Cinta superior e inferior de la red (altura 0.95..1.65 m)
+  net.push(
+    box(0, 0, 0.05, 3.24, 0.08, 1.58),
+    box(0, 0, 0.04, 3.24, 0.05, 0.96),
+  );
+  // Cuerdas horizontales y verticales de la malla
+  for (const hy of [1.12, 1.28, 1.44]) {
+    net.push(box(0, 0, 0.025, 3.2, 0.025, hy));
+  }
+  for (let i = -6; i <= 6; i++) {
+    net.push(box(0, i * 0.24, 0.025, 0.025, 0.62, 0.98));
+  }
+  // Líneas suaves de la cancha sobre la arena (5.0 m × 3.3 m)
+  const lineW = 0.06;
+  const lineH = 0.015;
+  accent.push(
+    box(-2.45, 0, lineW, 3.3, lineH, 0.005),
+    box(2.45, 0, lineW, 3.3, lineH, 0.005),
+    box(0, -1.65, 4.96, lineW, lineH, 0.005),
+    box(0, 1.65, 4.96, lineW, lineH, 0.005),
+  );
   return toParts(layers);
 }
 
@@ -529,6 +578,29 @@ function palmTreeParts(): PiecePart[] {
   return toParts(layers);
 }
 
+function policeStationParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  layer(layers, PALETTE.stoneDark).push(box(0, 0, 4.6, 4.6, 0.26, 0));
+  layer(layers, PALETTE.stoneBase).push(box(0, 0, 4.44, 4.44, 1.98, 0.24));
+  layer(layers, PALETTE.windmillStone).push(box(0, 0, 4.4, 4.4, 2.0, 2.34));
+  layer(layers, PALETTE.policeBlue).push(
+    box(0, 0, 4.48, 4.48, 0.34, 3.96),
+    box(0, 2.54, 1.96, 0.72, 0.2, 2.04),
+  );
+  layer(layers, PALETTE.trim).push(
+    box(0, 0, 4.62, 4.62, 0.16, 2.2),
+    box(0, 0, 4.72, 4.72, 0.22, 4.28),
+    box(0, 2.18, 2.75, 0.28, 0.86, 4.52),
+  );
+  layer(layers, PALETTE.towerRoof).push(box(0, 0, 4.12, 4.12, 0.12, 4.5));
+  layer(layers, PALETTE.policeBlueDark).push(
+    box(0, 2.25, 1.28, 0.08, 1.4, 0.3),
+    box(0, 2.28, 2.52, 0.14, 0.64, 4.62),
+  );
+  layer(layers, PALETTE.brassGold).push(box(0, 2.36, 0.42, 0.08, 0.42, 4.74));
+  return toParts(layers);
+}
+
 /** Geometría greybox de una pieza, en coordenadas locales (base en y = 0, centrada en X/Z, frente +Z). */
 export function greyboxParts(id: PieceId): PiecePart[] {
   switch (id) {
@@ -548,6 +620,8 @@ export function greyboxParts(id: PieceId): PiecePart[] {
       return plazaParts();
     case 'house_small':
       return houseParts();
+    case 'police_station':
+      return policeStationParts();
     case 'tree_autumn':
       return treeParts();
     case 'street_lamp':
@@ -588,6 +662,8 @@ export function greyboxParts(id: PieceId): PiecePart[] {
       return beachUmbrellaParts();
     case 'beach_towel':
       return beachTowelParts();
+    case 'beach_volleyball_net':
+      return beachVolleyballNetParts();
     case 'palm_tree':
       return palmTreeParts();
   }

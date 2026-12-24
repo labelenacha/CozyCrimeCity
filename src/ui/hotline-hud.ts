@@ -200,9 +200,9 @@ export class HotlineHud {
     // Aviso de ejecución
     this.execPrompt.classList.toggle('hidden', !canExecute || run.phase === 'dead');
 
-    // Screen flash
+    // Screen flash (suave para cuidar la vista)
     if (flash > 0.01 && flashKind !== 'none') {
-      this.flashEl.style.opacity = String(Math.min(0.65, flash * 0.55));
+      this.flashEl.style.opacity = String(Math.min(0.38, flash * 0.34));
       this.flashEl.dataset.kind = flashKind;
     } else {
       this.flashEl.style.opacity = '0';

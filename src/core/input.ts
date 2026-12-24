@@ -183,6 +183,12 @@ export class Input {
     return KEY_BINDINGS[action].some((c) => this.keys.has(c));
   }
 
+  /** Descarta toques acumulados (útil al salir de la pantalla de inicio). */
+  clearLatches(): void {
+    this.pressedLatch.clear();
+    this.mouseShoot = false;
+  }
+
   private pollGamepad(): { move: Vec2; held: Set<ButtonAction> } {
     const held = new Set<ButtonAction>();
     const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];

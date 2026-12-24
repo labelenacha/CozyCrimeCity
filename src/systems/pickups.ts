@@ -13,6 +13,8 @@ export interface Pickup {
   readonly kind: 'weapon' | 'ammo';
   readonly weapon: WeaponId;
   readonly amount: number;
+  /** Cuánto tarda en reaparecer (s). */
+  readonly respawn: number;
   /** Tiempo hasta reaparecer (s); 0 = está disponible. */
   respawnIn: number;
 }
@@ -24,6 +26,7 @@ export function createPickups(spots: readonly PickupSpot[], toWorld: (col: numbe
     kind: s.kind,
     weapon: s.weapon,
     amount: s.amount,
+    respawn: s.respawn ?? PICKUP.respawn,
     respawnIn: 0,
   }));
 }
@@ -45,7 +48,7 @@ export function stepPickups(pickups: Pickup[], player: { x: number; z: number } 
       arsenal.reloading = 0;
       arsenal.cooldown = 0;
     } else giveAmmo(arsenal, p.weapon, p.amount);
-    p.respawnIn = PICKUP.respawn;
+    p.respawnIn = p.respawn;
     taken.push(p);
   }
   return taken;

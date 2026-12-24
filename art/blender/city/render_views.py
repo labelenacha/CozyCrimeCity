@@ -24,8 +24,14 @@ def _repo() -> Path:
 
 HERE = _repo() / 'art/blender/city'
 OUT = HERE / '_preview'
-PIECES = ['road_straight', 'road_corner', 'road_tee', 'road_cross', 'road_end',
-          'house_small', 'tree_autumn', 'street_lamp']
+PIECES = [
+    'road_straight', 'road_corner', 'road_tee', 'road_cross', 'road_end',
+    'house_small', 'police_station', 'farm_barn', 'farm_cottage', 'farm_windmill',
+    'ind_factory', 'ind_silo', 'ind_yard', 'city_tower_a', 'city_tower_b',
+    'tree_autumn', 'street_lamp', 'bench', 'palm_tree',
+    'beach_umbrella', 'beach_towel', 'beach_volleyball_net',
+    'farm_fence', 'farm_pasture',
+]
 
 
 def setup() -> bpy.types.Object:
@@ -41,6 +47,7 @@ def setup() -> bpy.types.Object:
     sh.show_object_outline = False
     sh.show_cavity = False
     sh.show_shadows = False
+    sh.show_backface_culling = True
     sc.view_settings.view_transform = 'Standard'
     cam = bpy.data.objects.get('preview_cam')
     if not cam:

@@ -5,31 +5,31 @@ import { Input } from './core/input';
 import { wrapAngle } from './core/math';
 import { EXECUTION, type ScoreRank } from './data/hotline';
 import { MASKS, nextMask, type MaskId } from './data/masks';
-import { COZY_WORLD, COZY_WORLD_PICKUPS, COZY_WORLD_VEHICLES } from './data/maps/cozy-world';
-import { PLAYER_ATTACK, RETALIATE } from './data/combat';
+import { COZY_WORLD, COZY_WORLD_PICKUPS, COZY_WORLD_VEHICLES, KATANA_SPOTS } from './data/maps/cozy-world';
+import { PLAYER_ATTACK, RETALIATE, type BodyZone } from './data/combat';
 import { POPULATION } from './data/npcs';
-import { WEAPONS, type WeaponId } from './data/weapons';
+import { BASIC_WEAPON, WEAPONS, type WeaponId } from './data/weapons';
 import { type VehicleSpawnDef } from './data/vehicles';
 import { PLAYER_LOCOMOTION, PLAYER_MODEL_HEIGHT, PLAYER_MODEL_URL } from './data/player';
 import { PLAYER_CENTER_HEIGHT, Player } from './entities/player';
 import { Vehicle } from './entities/vehicle';
 import { BlobShadow } from './render/blob-shadow';
 import { IsoCameraRig } from './render/camera-rig';
-import { CatModel } from './render/cat-model';
+import { CatModel, type DrivingPoseInput } from './render/cat-model';
 import { CityRenderer } from './render/city-renderer';
 import { CozyEffects } from './render/effects';
-import { EjectedDriverVisual } from './render/ejected-driver';
 import { ModelLibrary } from './render/model-library';
-import { PedestrianRenderer } from './render/pedestrian-renderer';
+import { PedestrianRenderer, type SeatedDriver } from './render/pedestrian-renderer';
 import { ProjectileRenderer } from './render/projectile-renderer';
 import { ThrownWeaponRenderer } from './render/thrown-renderer';
 import { buildNavDebug } from './render/nav-debug';
 import { createRenderer, createStage } from './render/stage';
 import { VehicleModel, VehicleModelLibrary } from './render/vehicle-model';
+import { FireRenderer, type BurningBody } from './render/fire-renderer';
 import { loadWeaponModels } from './render/weapon-models';
 import { stepAttack, stunPlayer } from './systems/combat';
 import { BREAKABLE_PIECE_IDS, BreakableLampSystem } from './systems/breakable-lamps';
-import { buildDriveInput, createEjectedDriver, findNearestVehicle, stepEjectedDriver } from './systems/driving';
+import { buildDriveInput, findNearestVehicle } from './systems/driving';
 import { VehicleCollisionTracker, type VehicleCollisionBody } from './systems/vehicle-collisions';
 import {
   VEHICLE_DAMAGE,
@@ -41,24 +41,28 @@ import {
 } from './systems/vehicle-damage';
 import type { Incident } from './systems/incidents';
 import { addFlash, addHitstop, addShake, computeLookAhead, createJuiceState, resetJuice, stepJuice } from './systems/juice';
+import { isLivestockSolid } from './systems/livestock';
 import { createPickups, stepPickups } from './systems/pickups';
 import { createRunState, performInstantRestart, stepRunState, toggleHotlineMode, triggerPlayerDeath } from './systems/run-state';
 import { computeRank, createScoreState, registerScoreAction, resetScoreState, stepScore } from './systems/score';
+import { isDown } from './systems/pedestrians';
 import { createArsenal, fineArsenal, giveWeapon, stepArsenal } from './systems/weapons';
 import { searching } from './systems/wanted';
 import { POLICE } from './data/wanted';
 import { buildStationSign } from './render/station-sign';
 import { WorldProps } from './render/world-props';
 import { HotlineHud } from './ui/hotline-hud';
+import { StartScreen } from './ui/start-screen';
 import { WantedHud } from './ui/wanted-hud';
 import { DebugPanel } from './ui/debug-panel';
 import { TouchControls } from './ui/touch-controls';
 import { WeaponHud } from './ui/weapon-hud';
-import { pieceColliders, slabColliders } from './world/city/colliders';
+import { pieceColliders, seaColliders, slabColliders } from './world/city/colliders';
 import { layoutCity } from './world/city/layout';
 import { cellCenter, mapBounds, parseMap } from './world/city/map';
 import { buildNavGraph } from './world/city/nav';
 import { mulberry32 } from './world/city/rng';
+import { computeSeaProfile, SEA_SURFACE_Y, waterDepthAt } from './world/city/sea';
 import { CityLife } from './world/city-life';
 import { buildCityColliders } from './world/city/physics';
 import { createPhysicsWorld } from './world/physics';
@@ -90,13 +94,14 @@ declare global {
         y: number;
         z: number;
         occupiedBy: string;
+        /** NPC al volante. */
+        driver: string | null;
         speed: number;
         hp: number;
         maxHp: number;
         damageStage: string;
         dents: number;
       }>;
-      ejectedDrivers(): Array<{ phase: string; x: number; z: number }>;
       cameraViewHeight(): number;
       /** Ciudad viva (H4). */
       pedestrians(): Array<{
@@ -108,9 +113,28 @@ declare global {
         z: number;
         anim: string;
         reaction: string;
+        /** Auto que le robaron y quiere recuperar. */
+        stolenCar: string | null;
         hp: number;
         maxHp: number;
         wounded: boolean;
+        bulletMarks: number;
+        lost: string[];
+        /** Segundos que le quedan en llamas y quemaduras (0–1). */
+        burning: number;
+        burns: number;
+      }>;
+      livestock(): Array<{
+        id: string;
+        species: string;
+        x: number;
+        y: number;
+        z: number;
+        activity: string;
+        reaction: string;
+        hp: number;
+        maxHp: number;
+        gone: boolean;
       }>;
       traffic(): Array<{
         id: string;
@@ -123,6 +147,8 @@ declare global {
         route: string[];
       }>;
       incidents(): Incident[];
+      /** Charcos en llamas de las molotov. */
+      fires(): Array<{ x: number; z: number; radius: number; ttl: number }>;
       /** Travesuras (H5): gira al gatito (atan2(dx, dz)). */
       face(angle: number): void;
       playerStunned(): boolean;
@@ -145,7 +171,15 @@ declare global {
       /** Búsqueda (H7): nivel, puntos, si la policía lo ve, si está escondido y segundos sin ser visto. */
       wanted(): { level: number; points: number; seen: boolean; hidden: boolean; unseen: number; searching: boolean };
       police(): {
-        officers: Array<{ id: string; x: number; z: number; reaction: string; chasing: boolean }>;
+        officers: Array<{
+          id: string;
+          x: number;
+          z: number;
+          reaction: string;
+          chasing: boolean;
+          species: string;
+          weapon: WeaponId | null;
+        }>;
         cars: Array<{ id: string; x: number; z: number; speed: number }>;
         lastSeen: { x: number; z: number } | null;
       };
@@ -154,6 +188,8 @@ declare global {
       caught(): number;
       /** Vereda frente a la comisaría. */
       station(): { x: number; y: number; z: number; yaw: number };
+      /** Pelotas de playa y vóley playa. */
+      beachBalls(): { id: string; courtIndex: number; x: number; y: number; z: number; state: string; rallyCount: number }[];
       /** Sistemas estilo Hotline Miami: combo, rango, máscaras, modo letal, lanzamientos y look-ahead. */
       hotline(): {
         score: number;
@@ -172,6 +208,9 @@ declare global {
       setMask(mask: MaskId): void;
       toggleHotlineMode(): boolean;
       instantRestart(): void;
+      /** Pantalla de inicio: indica si está abierta y permite entrar al juego. */
+      startScreenOpen(): boolean;
+      startGame(): void;
     };
   }
 }
@@ -206,13 +245,15 @@ async function boot(): Promise<void> {
 
   const grid = parseMap(COZY_WORLD);
   const layout = layoutCity(grid);
+  const sea = computeSeaProfile(grid);
 
   const { rapier, world } = await createPhysicsWorld();
   buildCityColliders(
     rapier,
     world,
-    [...slabColliders(grid), ...pieceColliders(layout, BREAKABLE_PIECE_IDS)],
+    [...slabColliders(grid), ...pieceColliders(layout, BREAKABLE_PIECE_IDS), ...seaColliders(grid, sea)],
     mapBounds(grid),
+    sea,
   );
   // Props rompibles (luminarias, sombrillas, cercas/vallas, bancas y palmeras):
   // colisionadores individuales que se quitan al chocarlos con un vehículo.
@@ -242,7 +283,7 @@ async function boot(): Promise<void> {
   const player = new Player(rapier, world, layout.spawn);
   const renderer = createRenderer(container);
   const input = new Input(window, renderer.domElement);
-  const stage = createStage();
+  const stage = createStage(sea?.shoreZ);
   const rig = new IsoCameraRig();
   const [cat, city, vehicleLib, weaponModels] = await Promise.all([
     CatModel.load(import.meta.env.BASE_URL + PLAYER_MODEL_URL, PLAYER_MODEL_HEIGHT),
@@ -252,8 +293,7 @@ async function boot(): Promise<void> {
   ]);
   const nav = buildNavGraph(grid);
   const navDebug = buildNavDebug(nav);
-  const worldProps = new WorldProps(layout);
-  stage.scene.add(city.root, worldProps.root, navDebug);
+  stage.scene.add(city.root, navDebug);
   const shadow = new BlobShadow(cat.size.x * 0.6, cat.size.z * 0.45);
   stage.scene.add(cat.root, shadow.mesh);
 
@@ -263,11 +303,12 @@ async function boot(): Promise<void> {
   const vehicleCollisions = new VehicleCollisionTracker();
   const preStepVels = new Map<string, { vx: number; vz: number }>();
   const smokeTimers = new Map<string, number>();
+  const splashTimers = new Map<string, number>();
   const crashedThisStep = new Set<string>();
   const createVehicle = (def: VehicleSpawnDef): Vehicle => {
     const v = new Vehicle(rapier, world, def);
     const model = new VehicleModel(v, vehicleLib.get(v.kind));
-    stage.scene.add(model.root, model.shadow.mesh);
+    stage.scene.add(model.root, model.shadow.mesh, model.waterRing);
     vehicles.push(v);
     vehicleModels.push(model);
     return v;
@@ -276,12 +317,58 @@ async function boot(): Promise<void> {
   /** Avanza la física de los vehículos sueltos (el tráfico se mueve solo, cinemático). */
   const updateVehicles = (dt: number, driving: Vehicle | null, input: Parameters<Vehicle['update']>[0]): void => {
     for (const v of vehicles) {
-      if (v.active && !v.ai) v.update(v === driving ? input : null, dt, player.collider.handle);
+      if (v.active && !v.ai) {
+        v.update(v === driving ? input : null, dt, player.collider.handle);
+        const depth = waterDepthAt(sea, v.currentPos.x, v.currentPos.z);
+        if (depth > 0) {
+          v.applyWaterDrag(depth, dt);
+          const speed = Math.abs(v.speed);
+          if (speed > 0.7) {
+            const acc = (splashTimers.get(v.id) ?? 0) + dt;
+            const period = Math.max(0.06, 0.22 - speed * 0.012);
+            if (acc >= period) {
+              splashTimers.set(v.id, acc - period);
+              effects.waterSplash(
+                v.currentPos.x,
+                SEA_SURFACE_Y,
+                v.currentPos.z,
+                Math.min(1.5, 0.45 + speed * 0.09 + depth * 0.8),
+              );
+            } else {
+              splashTimers.set(v.id, acc);
+            }
+          }
+        }
+      }
     }
   };
 
-  // Ciudad viva (H4): tráfico, peatones, spawner y bus de incidentes.
+  // Ciudad viva (H4): tráfico, peatones, ganado interactivo, spawner y bus de incidentes.
   const life = new CityLife(layout, nav, mulberry32(grid.seed * 7919 + 17), vehicles, createVehicle);
+  const worldProps = new WorldProps(layout, life.livestock, life.beachVolleyball);
+  stage.scene.add(worldProps.root);
+  // Colisionadores físicos cinemáticos en Rapier para que el jugador y vehículos choquen con vacas y ovejas.
+  const livestockBodies = new Map<string, { body: typeof player.body; collider: typeof player.collider }>();
+  for (const a of life.livestock.animals) {
+    const halfH = a.species === 'cow' ? 0.3 : 0.24;
+    const body = world.createRigidBody(
+      rapier.RigidBodyDesc.kinematicPositionBased().setTranslation(a.x, a.y + halfH + 0.05, a.z),
+    );
+    const collider = world.createCollider(rapier.ColliderDesc.cylinder(halfH, a.radius), body);
+    livestockBodies.set(a.id, { body, collider });
+  }
+  const syncLivestockColliders = (): void => {
+    for (const a of life.livestock.animals) {
+      const entry = livestockBodies.get(a.id);
+      if (!entry) continue;
+      const solid = isLivestockSolid(a);
+      entry.collider.setEnabled(solid);
+      if (solid) {
+        const halfH = a.species === 'cow' ? 0.3 : 0.24;
+        entry.body.setNextKinematicTranslation({ x: a.x, y: a.y + halfH + 0.05, z: a.z });
+      }
+    }
+  };
   const pedRenderer = new PedestrianRenderer(POPULATION.pedestrians + 24, import.meta.env.BASE_URL, weaponModels);
   stage.scene.add(pedRenderer.root);
   let activeVehicle: Vehicle | null = null;
@@ -289,7 +376,8 @@ async function boot(): Promise<void> {
 
   // Armas de juguete (H6): arsenal, cajitas y rayo de los proyectiles contra el mundo estático.
   const arsenal = createArsenal();
-  const pickups = createPickups(COZY_WORLD_PICKUPS, (col, row) => cellCenter(grid, col, row));
+  const katanaSpot = KATANA_SPOTS[Math.floor(Math.random() * KATANA_SPOTS.length)]!;
+  const pickups = createPickups([...COZY_WORLD_PICKUPS, katanaSpot], (col, row) => cellCenter(grid, col, row));
   let forcedAim: { x: number; z: number } | null = null;
   const shotRay = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
   life.rayBlocked = (ax, az, bx, bz, y) => {
@@ -302,7 +390,8 @@ async function boot(): Promise<void> {
   };
   const weaponRenderer = new ProjectileRenderer(life.projectiles.items.length, weaponModels);
   const thrownRenderer = new ThrownWeaponRenderer(weaponModels);
-  stage.scene.add(weaponRenderer.root, thrownRenderer.root);
+  const fireRenderer = new FireRenderer();
+  stage.scene.add(weaponRenderer.root, thrownRenderer.root, fireRenderer.root);
   const weaponHud = new WeaponHud();
   // Búsqueda y policía (H7): donitas, cartel de atrapado y letrero de la comisaría.
   const wantedHud = new WantedHud();
@@ -352,6 +441,7 @@ async function boot(): Promise<void> {
     player.stun.timer = 0;
     player.teleport(layout.spawn);
     life.resetForRestart();
+    syncLivestockColliders();
     vehicleCollisions.reset();
     smokeTimers.clear();
     for (const v of vehicles) {
@@ -386,6 +476,7 @@ async function boot(): Promise<void> {
   });
   /** Segundos que le quedan al gatito atrapado antes de ir a la comisaría (0 = libre). */
   let caughtTimer = 0;
+  let fireSmoke = 0;
   /** Altura del suelo bajo cada cajita (fija: se calcula una vez). */
   const boxGround = new Map<string, number>();
   /** Punto del suelo (a la altura `y`) bajo el mouse, o `null`. */
@@ -404,7 +495,10 @@ async function boot(): Promise<void> {
   // Efectos cozy de las travesuras (H5): escuchan el bus de incidentes.
   const effects = new CozyEffects();
   stage.scene.add(effects.root);
-  const pedHeight = (id: string | undefined): number => life.peds.peds.find((p) => p.id === id)?.y ?? player.current.y;
+  const pedHeight = (id: string | undefined): number =>
+    life.peds.peds.find((p) => p.id === id)?.y ??
+    life.livestock.animals.find((a) => a.id === id)?.y ??
+    player.current.y;
   life.incidents.on('npc_hit', (inc) => {
     const y = pedHeight(inc.target);
     const heavy = inc.detail === 'bonk';
@@ -417,11 +511,13 @@ async function boot(): Promise<void> {
   });
   life.incidents.on('npc_run_over', (inc) => {
     const ped = life.peds.peds.find((p) => p.id === inc.target);
-    const y = ped?.y ?? player.current.y;
+    const animal = ped ? undefined : life.livestock.animals.find((a) => a.id === inc.target);
+    const y = ped?.y ?? animal?.y ?? player.current.y;
     const dx = inc.dirX ?? 0;
     const dz = inc.dirZ ?? 0;
     if (inc.detail === 'shattered') {
-      effects.shatter(inc.x, y, inc.z, dx, dz, ped?.color ?? '#f2a699');
+      const pieces = ped ? pedRenderer.pieces(ped) : animal ? worldProps.livestockPieces(animal) : [];
+      effects.dismember(pieces, inc.x, y, inc.z, dx, dz);
     } else if (inc.detail === 'squashed') {
       effects.squash(inc.x, y, inc.z, dx, dz);
     } else {
@@ -461,18 +557,23 @@ async function boot(): Promise<void> {
     audio.playExecution();
     audio.playCombo(res.combo);
   });
-  life.incidents.on('sound_alert', (inc) => {
-    const radius = Number(inc.detail ?? 16);
-    effects.soundWave(inc.x, player.current.y, inc.z, radius);
-  });
   life.incidents.on('npc_poofed', (inc) => effects.puff(inc.x, pedHeight(inc.target), inc.z));
   let stunStars = 0;
-  // Un peatón valiente o armado golpea o dispara al jugador: en Modo Hotline (1-Hit) es muerte instantánea.
+  // Un peatón valiente o un pingüino policía armado golpea o dispara al jugador: en Modo Hotline (1-Hit) es muerte instantánea.
   life.incidents.on('player_hit', (inc) => {
     if (activeVehicle || run.phase === 'dead') return;
-    const isShot = inc.detail === 'ak47' || inc.detail === 'bazooka';
+    const isFire = inc.detail === 'molotov';
+    const isShot = !isFire && inc.detail !== undefined && inc.detail in WEAPONS;
     if (run.hotlineMode) {
-      triggerPlayerDeath(run, isShot ? 'ABATIDO POR UN PEATÓN ARMADO' : 'DERROTADO POR UN PEATÓN VALIENTE', score);
+      const killer =
+        isFire
+          ? 'QUEMADO POR LAS LLAMAS'
+          : isShot && life.isPolice(inc.actor)
+          ? 'ABATIDO POR UN PINGÜINO POLICÍA'
+          : isShot
+            ? 'ABATIDO POR UN PEATÓN ARMADO'
+            : 'DERROTADO POR UN PEATÓN VALIENTE';
+      triggerPlayerDeath(run, killer, score);
       addShake(juice, 0.8);
       addFlash(juice, 1, 'death');
       audio.playDeath();
@@ -493,14 +594,26 @@ async function boot(): Promise<void> {
     const dx = inc.dirX ?? Math.sin(player.loco.facing);
     const dz = inc.dirZ ?? Math.cos(player.loco.facing);
     const isBazooka = inc.detail === 'bazooka';
+    const shooterY = inc.actor === 'player' ? player.current.y : pedHeight(inc.actor);
+    const shakeScale = inc.actor === 'player' ? 1 : 0.35;
     if (isBazooka) {
-      effects.rocketBackblast(inc.x + dx * 0.65, player.current.y + 0.68, inc.z + dz * 0.65, dx, dz);
-      addShake(juice, 0.62, -dx * 0.28, -dz * 0.28);
+      effects.rocketBackblast(inc.x + dx * 0.65, shooterY + 0.68, inc.z + dz * 0.65, dx, dz);
+      addShake(juice, 0.62 * shakeScale, -dx * 0.28 * shakeScale, -dz * 0.28 * shakeScale);
     } else {
-      effects.muzzleFlash(inc.x + dx * 0.58, player.current.y + 0.62, inc.z + dz * 0.58, dx, dz);
-      addShake(juice, 0.16, -dx * 0.08, -dz * 0.08);
+      effects.muzzleFlash(inc.x + dx * 0.58, shooterY + 0.62, inc.z + dz * 0.58, dx, dz);
+      addShake(juice, 0.16 * shakeScale, -dx * 0.08 * shakeScale, -dz * 0.08 * shakeScale);
     }
-    audio.playShot(isBazooka ? 'bazooka' : 'ak47');
+    audio.playShot((inc.detail ?? BASIC_WEAPON) as WeaponId);
+  });
+  life.incidents.on('fire_started', (inc) => {
+    effects.spark(inc.x, player.current.y + 0.3, inc.z);
+    addShake(juice, 0.3);
+    audio.playFire();
+  });
+  life.incidents.on('katana_slash', (inc) => {
+    effects.slash(inc.x, player.current.y + 0.5, inc.z, inc.dirX ?? 0, inc.dirZ ?? 1);
+    addShake(juice, 0.12);
+    audio.playSlash();
   });
   life.incidents.on('npc_shot', (inc) => {
     const y = pedHeight(inc.target);
@@ -510,17 +623,32 @@ async function boot(): Promise<void> {
   });
   life.incidents.on('npc_downed', (inc) => {
     const y = pedHeight(inc.target);
-    effects.bloodBurst(inc.x, y + 0.45, inc.z, inc.dirX ?? 0, inc.dirZ ?? 0, 1.8);
-    effects.bloodPool(inc.x, y, inc.z, 1.05);
+    // Quien muere quemado no sangra.
+    const burned = inc.detail === 'molotov';
+    if (!burned) {
+      effects.bloodBurst(inc.x, y + 0.45, inc.z, inc.dirX ?? 0, inc.dirZ ?? 0, 1.8);
+      effects.bloodPool(inc.x, y, inc.z, 1.05);
+    }
     addHitstop(juice, 0.032);
     addShake(juice, 0.36);
     addFlash(juice, 0.38, 'kill');
-    const res = registerScoreAction(score, { method: 'gun', exposed: isExposed(inc.x, inc.z, inc.target), mask: currentMask });
+    const res = registerScoreAction(score, { method: burned ? 'throw' : inc.detail === 'katana' ? 'melee' : 'gun', exposed: isExposed(inc.x, inc.z, inc.target), mask: currentMask });
     audio.playCombo(res.combo);
+  });
+  life.incidents.on('npc_dismembered', (inc) => {
+    const ped = life.peds.peds.find((p) => p.id === inc.target);
+    if (!ped) return;
+    effects.sever(pedRenderer.pieces(ped, [inc.detail as BodyZone]), ped.y, inc.dirX ?? 0, inc.dirZ ?? 0);
+    effects.bloodPool(inc.x, ped.y, inc.z, 0.7);
   });
   life.incidents.on('npc_bleed', (inc) => {
     const y = pedHeight(inc.target);
     effects.bloodDrip(inc.x, y, inc.z);
+    // El muñón sigue escupiendo sangre mientras huye.
+    const ped = life.peds.peds.find((p) => p.id === inc.target);
+    if (ped && ped.lost.size > 0 && ped.hp > 0) {
+      effects.blood.jet(inc.x, y + 0.35, inc.z, Math.cos(ped.facing), -Math.sin(ped.facing), 0.3, 0.45);
+    }
   });
   life.incidents.on('vehicle_shot', (inc) => {
     const v = vehicles.find((o) => o.id === inc.target);
@@ -600,12 +728,17 @@ async function boot(): Promise<void> {
         }
       }
 
-      // 3. Daña a los peatones alrededor y alerta por sonido.
+      // 3. Daña a los peatones y ganado alrededor y alerta por sonido.
       life.peds.blast(ex, ez, E.pedRadius, E.pedLethalRadius, E.pedMaxDamage, E.pedPushSpeed, {
         time: life.now,
         emit: (inc) => life.incidents.emit(inc),
       });
+      life.livestock.blast(ex, ez, E.pedRadius, E.pedLethalRadius, E.pedMaxDamage, E.pedPushSpeed, {
+        time: life.now,
+        emit: (inc) => life.incidents.emit(inc),
+      });
       life.peds.investigateSound(ex, ez, 24);
+      life.livestock.scareFromSound(ex, ez, 24);
 
       // 4. Arroja lejos a todos los vehículos alrededor (rebote explosivo) y hace saltar al que explotó.
       const targets = vehicles
@@ -667,7 +800,6 @@ async function boot(): Promise<void> {
   life.incidents.on('pickup_taken', (inc) => {
     effects.stars(inc.x, player.current.y + 0.7, inc.z, 6);
   });
-  const ejectedDrivers: EjectedDriverVisual[] = [];
   /** Baja al jugador del vehículo actual dejándolo al costado (manual o sacado por la policía). */
   const exitActiveVehicle = (): void => {
     if (!activeVehicle) return;
@@ -679,6 +811,16 @@ async function boot(): Promise<void> {
     rig.setTargetViewHeight(FOOT_VIEW_HEIGHT);
     touch.setMode('foot');
   };
+  // Dueño de un auto robado: echa humo mientras lo persigue y, si lo alcanza, baja al gatito.
+  life.incidents.on('owner_angry', (inc) => effects.anger(inc.x, pedHeight(inc.actor) + 1.2, inc.z));
+  life.incidents.on('player_pulled_out', (inc) => {
+    if (!activeVehicle || activeVehicle.id !== inc.target || run.phase === 'dead' || caughtTimer > 0) return;
+    exitActiveVehicle();
+    stunPlayer(player.stun, 0, 0, 0, RETALIATE.stunTime);
+    effects.word('mi_auto', inc.x, pedHeight(inc.actor) + 1.5, inc.z);
+    addShake(juice, 0.35);
+    audio.playMelee(false);
+  });
   // Policía (H7): "¡alto!" al bajar de la patrulla y al atrapar.
   life.incidents.on('police_deployed', (inc) => effects.word('alto', inc.x, 1.5, inc.z));
   life.incidents.on('player_caught', () => {
@@ -741,6 +883,11 @@ async function boot(): Promise<void> {
 
   const renderPos = new THREE.Vector3(player.current.x, player.current.y, player.current.z);
   const focus = new THREE.Vector3();
+  const drivingPose = (v: Vehicle): DrivingPoseInput => ({
+    kind: v.kind,
+    steerNorm: THREE.MathUtils.clamp(v.steerAngle / Math.max(v.spec.maxSteerRad, 1e-4), -1, 1),
+    steerAngle: v.steerAngle,
+  });
   rig.snapTo(focus.copy(renderPos).setY(renderPos.y + PLAYER_CENTER_HEIGHT));
 
   const groundRay = new rapier.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
@@ -748,6 +895,15 @@ async function boot(): Promise<void> {
     groundRay.origin = { x, y: feetY + 0.1, z };
     const hit = world.castRay(groundRay, 40, true, undefined, undefined, undefined, player.body);
     return hit ? feetY + 0.1 - hit.timeOfImpact : null;
+  };
+
+  // Piso firme para la sangre y los pedazos: solo lo estático, y nada de treparse a muros o techos.
+  effects.blood.ground = (x, y, z) => {
+    groundRay.origin = { x, y: y + 0.45, z };
+    const hit = world.castRay(groundRay, 3, true, rapier.QueryFilterFlags.ONLY_FIXED);
+    if (!hit) return y;
+    const g = y + 0.45 - hit.timeOfImpact;
+    return g > y + 0.3 ? null : g;
   };
 
   /** Elige el primer punto de salida libre de muros alrededor del vehículo. */
@@ -766,7 +922,7 @@ async function boot(): Promise<void> {
       );
       if (!blocked) {
         const g = groundBelow(c.x, c.y + 0.5, c.z);
-        return { x: c.x, y: g !== null ? Math.max(0, g) : c.y, z: c.z };
+        return { x: c.x, y: g !== null ? g : c.y, z: c.z };
       }
     }
     return candidates[0]!;
@@ -791,6 +947,26 @@ async function boot(): Promise<void> {
     document.body.appendChild(hintEl);
   }
 
+  let gameStarted = false;
+  let titleBackdropDirty = true;
+  document.body.dataset.screen = 'title';
+  const startScreen = new StartScreen({
+    baseUrl: import.meta.env.BASE_URL,
+    weaponModels,
+    coarse,
+    onPlay: () => {
+      gameStarted = true;
+      document.body.dataset.screen = 'playing';
+      input.clearLatches();
+      audio.unlock();
+      audio.playMaskSwitch();
+    },
+  });
+
+  window.addEventListener('resize', () => {
+    if (!gameStarted) titleBackdropDirty = true;
+  });
+
   // Reinicio explícito y determinista al empezar cada cuadro: `drawCalls` cuenta todo lo dibujado
   // en el cuadro (sombras incluidas), sin depender del reinicio automático de Three.
   renderer.info.autoReset = false;
@@ -799,6 +975,12 @@ async function boot(): Promise<void> {
   let steps = 0;
   const loop = new GameLoop({
     update(dt) {
+      if (!gameStarted) {
+        // En la pantalla de inicio se pausa la simulación para darle toda la GPU al trío 3D.
+        input.clearLatches();
+        return;
+      }
+
       // Controles globales estilo Hotline Miami (siempre activos, incluso en muerte instantánea).
       if (input.consumePressed('mask')) applyMask(nextMask(currentMask));
       if (input.consumePressed('hotlineMode')) {
@@ -859,15 +1041,20 @@ async function boot(): Promise<void> {
       if (combo) {
         punches++;
         const m = MASKS[currentMask];
-        life.punch(
+        const hitId = life.punch(
           { x: player.current.x, z: player.current.z, facing: player.loco.facing },
           combo,
           { reachMult: m.meleeReachMult, lethal: m.lethalMelee },
         );
+        if (!hitId) {
+          life.beachVolleyball.kickNear(player.current.x, player.current.z, player.loco.facing);
+        }
       }
 
       // Lanzamiento de arma (G / clic derecho): derriba a distancia y deja el arma en el suelo.
-      if (throwPressed && !disarmed) {
+      // Con la molotov, lanzar el arma es lanzarla encendida.
+      const lobPressed = throwPressed && WEAPONS[arsenal.current].kind === 'thrown';
+      if (throwPressed && !disarmed && !lobPressed) {
         const c = player.current;
         const aim = forcedAim ?? pointerOnGround(c.y);
         const wId = arsenal.current;
@@ -903,7 +1090,7 @@ async function boot(): Promise<void> {
       const shot = stepArsenal(
         arsenal,
         {
-          shoot: canShoot && (shootPressed || input.isHeld('shoot')),
+          shoot: canShoot && (shootPressed || lobPressed || input.isHeld('shoot')),
           reload: !disarmed && input.consumePressed('reload'),
           switchWeapon: !disarmed && input.consumePressed('switchWeapon'),
         },
@@ -912,8 +1099,11 @@ async function boot(): Promise<void> {
       if (shot === 'fired') {
         const c = player.current;
         const aim = forcedAim ?? pointerOnGround(c.y);
-        const dir = life.shoot({ x: c.x, y: c.y, z: c.z, facing: player.loco.facing }, WEAPONS[arsenal.current], aim);
+        const weapon = WEAPONS[arsenal.current];
+        const from = { x: c.x, y: c.y, z: c.z, facing: player.loco.facing };
+        const dir = weapon.kind === 'melee' ? life.slash(from, weapon, aim) : life.shoot(from, weapon, aim);
         player.face(Math.atan2(dir.dirX, dir.dirZ));
+        player.kickBack(dir.dirX, dir.dirZ, weapon);
       } else if (shot === 'click') {
         effects.word('click', player.current.x, player.current.y + 1.3, player.current.z);
       }
@@ -922,7 +1112,7 @@ async function boot(): Promise<void> {
         life.incidents.emit({ type: 'pickup_taken', x: box.x, z: box.z, time: life.now, actor: 'player', target: box.id, detail: box.weapon });
       }
 
-      // Tráfico y peatones antes de la física (el tráfico fija sus poses cinemáticas).
+      // Tráfico, peatones y ganado antes de la física (el tráfico y el ganado fijan sus poses cinemáticas).
       const pv = player.loco.velocity;
       life.step(
         dt,
@@ -933,11 +1123,12 @@ async function boot(): Promise<void> {
           speed: activeVehicle ? Math.abs(activeVehicle.speed) : Math.hypot(pv.x, pv.z),
           vehicle: activeVehicle,
         },
-        ejectedDrivers.map((d) => ({ x: d.state.x, z: d.state.z })),
       );
+      syncLivestockColliders();
 
       // Impactos de balas en muros o autos (chispas) y explosiones de la bazuca.
       for (const hit of life.projectileHits) {
+        if (WEAPONS[hit.weapon].kind === 'thrown') continue;
         if (WEAPONS[hit.weapon].burstRadius > 0) effects.explosion(hit.x, player.current.y + 0.55, hit.z);
         else if (hit.targets.length === 0) effects.spark(hit.x, player.current.y + 0.62, hit.z);
       }
@@ -945,24 +1136,8 @@ async function boot(): Promise<void> {
       if (!activeVehicle) {
         const near = nearbyVehicle();
         if (interactPressed && caughtTimer === 0 && near) {
-          // Si tiene conductor NPC, lo sacamos con pataleo y nubecitas de enojo.
-          if (near.occupiedBy === 'npc') {
-            const exit = pickExitPoint(near);
-            const dx = exit.x - near.currentPos.x;
-            const dz = exit.z - near.currentPos.z;
-            const ejected = new EjectedDriverVisual(
-              createEjectedDriver(
-                { x: near.currentPos.x, y: Math.max(0, exit.y), z: near.currentPos.z },
-                dx,
-                dz,
-                near.driverColor,
-              ),
-            );
-            stage.scene.add(ejected.root);
-            ejectedDrivers.push(ejected);
-            // Si era del tráfico vuelve a la física normal; los testigos se enteran.
-            life.steal(near);
-          }
+          // Si tiene conductor NPC, lo sacamos a la calle: querrá recuperarlo.
+          if (near.occupiedBy === 'npc') life.steal(near, pickExitPoint(near));
           near.occupiedBy = 'player';
           activeVehicle = near;
           player.setDriving(true);
@@ -1006,7 +1181,7 @@ async function boot(): Promise<void> {
         if (v.currentPos.y < FALL_LIMIT && !v.ai) v.respawn();
       }
 
-      // Colisiones vehículo-vehículo estilo GTA (moto sale disparada; auto vs auto, ambos salen disparados).
+      // Colisiones vehículo-vehículo (respuesta proporcional al impacto; las motos casi no saltan).
       const collisionBodies: VehicleCollisionBody[] = [];
       for (const v of vehicles) {
         if (!v.active) continue;
@@ -1187,16 +1362,6 @@ async function boot(): Promise<void> {
         if (player.current.y < FALL_LIMIT) player.respawn();
       }
 
-      // Actualiza conductores animalitos sacados de autos robados.
-      for (let i = ejectedDrivers.length - 1; i >= 0; i--) {
-        const d = ejectedDrivers[i]!;
-        stepEjectedDriver(d.state, dt);
-        if (d.state.phase === 'done') {
-          stage.scene.remove(d.root);
-          ejectedDrivers.splice(i, 1);
-        }
-      }
-
       if (frozen) {
         caughtTimer -= dt;
         if (caughtTimer <= 0) {
@@ -1208,34 +1373,67 @@ async function boot(): Promise<void> {
       steps++;
     },
     render(alpha, frameSeconds) {
+      if (!gameStarted) {
+        if (!titleBackdropDirty) return;
+        titleBackdropDirty = false;
+        renderer.info.reset();
+        focus.set(layout.spawn.x, layout.spawn.y * 0.6 + PLAYER_CENTER_HEIGHT, layout.spawn.z);
+        rig.snapTo(focus);
+        stage.followShadow(focus);
+        renderer.render(stage.scene, rig.camera);
+        return;
+      }
       renderer.info.reset();
-      for (const vm of vehicleModels) vm.sync(alpha);
-      for (const d of ejectedDrivers) d.sync();
-      pedRenderer.sync(life.peds, renderPos, PED_VIEW_RADIUS, frameSeconds);
-      weaponRenderer.update(
-        life.projectiles.items,
-        pickups,
-        (x, z) => {
-          const key = `${x},${z}`;
-          let y = boxGround.get(key);
-          if (y === undefined) {
-            y = groundBelow(x, 5, z) ?? 0;
-            boxGround.set(key, y);
-          }
-          return y;
-        },
-        frameSeconds,
-      );
+      for (let i = 0; i < vehicleModels.length; i++) {
+        const v = vehicles[i]!;
+        vehicleModels[i]!.sync(alpha, waterDepthAt(sea, v.currentPos.x, v.currentPos.z));
+      }
+      const drivers: SeatedDriver[] = [];
+      vehicles.forEach((v, i) => {
+        // Con techo cerrado el conductor no se ve.
+        const ped = v.spec.hasRoof ? null : life.driverOf(v);
+        const root = vehicleModels[i]!.root;
+        if (ped) drivers.push({ ped, seat: vehicleModels[i]!.seatPosition(new THREE.Vector3()), quaternion: root.quaternion, pose: drivingPose(v) });
+      });
+      pedRenderer.sync(life.peds, drivers, renderPos, PED_VIEW_RADIUS, frameSeconds);
+      const fixedGround = (x: number, z: number): number => {
+        const key = `${x},${z}`;
+        let y = boxGround.get(key);
+        if (y === undefined) {
+          y = groundBelow(x, 5, z) ?? 0;
+          boxGround.set(key, y);
+        }
+        return y;
+      };
+      weaponRenderer.update(life.projectiles.items, pickups, fixedGround, frameSeconds);
+      const burning: BurningBody[] = [];
+      for (const p of life.peds.peds) {
+        if (p.burning > 0) burning.push({ x: p.x, y: p.y, z: p.z, facing: p.facing, size: p.species.size, lying: isDown(p) });
+      }
+      for (const a of life.livestock.animals) {
+        if (a.burning > 0 && !a.gone) burning.push({ x: a.x, y: a.y, z: a.z, facing: a.yaw, size: 1, lying: false });
+      }
+      fireRenderer.update(life.fire.patches, burning, fixedGround, frameSeconds);
+      fireSmoke += frameSeconds;
+      if (fireSmoke > 0.2) {
+        fireSmoke = 0;
+        for (const f of life.fire.patches) effects.engineSmoke(f.x, fixedGround(f.x, f.z) + 0.7, f.z, false);
+        for (const b of burning) effects.engineSmoke(b.x, b.y + (b.lying ? 0.3 : 0.9), b.z, false);
+      }
       thrownRenderer.update(life.throwables.items, frameSeconds);
       weaponHud.update(arsenal);
       wantedHud.update(life.wanted.level, searching(life.wanted));
       wantedHud.tick(frameSeconds);
-      cat.hold(activeVehicle || disarmed ? null : weaponModels[arsenal.current]);
+      // Con la molotov recién lanzada, la mano queda vacía hasta sacar la siguiente.
+      const emptyHand = WEAPONS[arsenal.current].kind === 'thrown' && arsenal.ammo[arsenal.current].mag === 0;
+      const heldId = activeVehicle || disarmed || emptyHand ? null : arsenal.current;
+      cat.hold(heldId && weaponModels[heldId], heldId);
+      cat.setRecoil(activeVehicle ? 0 : player.recoilIntensity);
 
       const canExecute =
         !activeVehicle &&
         run.phase === 'playing' &&
-        life.peds.findExecutable(player.current.x, player.current.z, EXECUTION.reach) !== null;
+        life.findExecutable(player.current.x, player.current.z, EXECUTION.reach) !== null;
       hotlineHud.update({
         score,
         mask: currentMask,
@@ -1252,19 +1450,26 @@ async function boot(): Promise<void> {
 
       effects.update(frameSeconds);
       cat.root.scale.setScalar(1);
-      cat.root.rotation.z = 0;
       if (activeVehicle) {
         // Si el vehículo tiene techo cerrado, ocultamos al gatito dentro de la cabina.
         cat.root.visible = !activeVehicle.spec.hasRoof;
-        cat.root.position.copy(renderPos);
-        cat.root.rotation.y = facing;
+        const vm = vehicleModels[vehicles.indexOf(activeVehicle)];
+        if (vm) {
+          cat.root.quaternion.copy(vm.root.quaternion);
+          vm.seatPosition(cat.root.position);
+        } else {
+          cat.root.rotation.set(0, facing, 0);
+          cat.root.position.copy(renderPos);
+        }
+        cat.setDriving(drivingPose(activeVehicle));
         cat.animate('idle', 0, frameSeconds, PLAYER_LOCOMOTION.walkSpeed, PLAYER_LOCOMOTION.runSpeed);
         shadow.mesh.visible = false;
-        focus.set(renderPos.x, renderPos.y + 0.4, renderPos.z);
+        focus.set(cat.root.position.x, cat.root.position.y + 0.4, cat.root.position.z);
       } else {
+        cat.setDriving(null);
         cat.root.visible = true;
         cat.root.position.copy(renderPos);
-        cat.root.rotation.y = facing;
+        cat.root.rotation.set(0, facing, 0);
         // Golpe (greybox hasta el clip `punch`): estocada corta al frente con un aplastadito.
         const swing = player.attack.swing / PLAYER_ATTACK.swingTime;
         if (swing > 0) {
@@ -1330,6 +1535,7 @@ async function boot(): Promise<void> {
       }
       rig.follow(focus, frameSeconds);
       stage.followShadow(focus);
+      worldProps.cull(rig.camera);
       renderer.render(stage.scene, rig.camera);
       drawCalls = renderer.info.render.calls;
       cityDrawCalls = city.visibleMeshCount(rig.camera);
@@ -1380,14 +1586,13 @@ async function boot(): Promise<void> {
         y: v.currentPos.y,
         z: v.currentPos.z,
         occupiedBy: v.occupiedBy,
+        driver: life.driverOf(v)?.id ?? null,
         speed: v.speed,
         hp: v.damage.hp,
         maxHp: v.damage.maxHp,
         damageStage: v.damage.stage,
         dents: v.damage.dents.length,
       })),
-    ejectedDrivers: () =>
-      ejectedDrivers.map((d) => ({ phase: d.state.phase, x: d.state.x, z: d.state.z })),
     cameraViewHeight: () => rig.currentViewHeight,
     pedestrians: () =>
       life.peds.peds.map((p) => ({
@@ -1399,9 +1604,27 @@ async function boot(): Promise<void> {
         z: p.z,
         anim: life.peds.anim(p),
         reaction: p.reaction,
+        stolenCar: p.stolenCar,
         hp: p.hp,
         maxHp: p.maxHp,
         wounded: p.wounded,
+        bulletMarks: p.bulletMarks.length,
+        burning: p.burning,
+        burns: p.burns,
+        lost: [...p.lost],
+      })),
+    livestock: () =>
+      life.livestock.animals.map((a) => ({
+        id: a.id,
+        species: a.species,
+        x: a.x,
+        y: a.y,
+        z: a.z,
+        activity: a.activity,
+        reaction: a.reaction,
+        hp: a.hp,
+        maxHp: a.maxHp,
+        gone: a.gone,
       })),
     traffic: () =>
       [...life.traffic.cars.values()].map((c) => {
@@ -1418,6 +1641,7 @@ async function boot(): Promise<void> {
         };
       }),
     incidents: () => [...life.incidents.recent()],
+    fires: () => life.fire.patches.map((f) => ({ ...f })),
     face: (angle) => player.face(angle),
     playerStunned: () => player.isStunned,
     punches: () => punches,
@@ -1443,7 +1667,15 @@ async function boot(): Promise<void> {
       searching: searching(life.wanted),
     }),
     police: () => ({
-      officers: life.police.officers().map((p) => ({ id: p.id, x: p.x, z: p.z, reaction: p.reaction, chasing: p.plan === 'chase' })),
+      officers: life.police.officers().map((p) => ({
+        id: p.id,
+        x: p.x,
+        z: p.z,
+        reaction: p.reaction,
+        chasing: p.plan === 'chase',
+        species: p.species.id,
+        weapon: p.weapon,
+      })),
       cars: [...life.police.cars].flatMap((id) => {
         const car = life.traffic.cars.get(id);
         if (!car) return [];
@@ -1455,6 +1687,16 @@ async function boot(): Promise<void> {
     setWanted: (level) => life.setWanted(level),
     caught: () => life.caughtCount,
     station: () => ({ ...layout.station }),
+    beachBalls: () =>
+      life.beachVolleyball.balls.map((b) => ({
+        id: b.id,
+        courtIndex: b.courtIndex,
+        x: b.x,
+        y: b.y,
+        z: b.z,
+        state: b.state,
+        rallyCount: b.rallyCount,
+      })),
     hotline: () => ({
       score: score.score,
       combo: score.combo,
@@ -1472,6 +1714,8 @@ async function boot(): Promise<void> {
     setMask: (mask) => applyMask(mask),
     toggleHotlineMode: () => toggleHotlineMode(run),
     instantRestart,
+    startScreenOpen: () => startScreen.isOpen,
+    startGame: () => startScreen.dismiss(),
     placePedestrian: (x, z) => {
       const p = life.peds.peds.find((o) => o.role === 'civilian' && o.reaction === 'none' && o.activity !== 'sit');
       if (!p) return null;
@@ -1480,6 +1724,7 @@ async function boot(): Promise<void> {
     },
   };
 
+  await startScreen.ready;
   document.body.dataset.ready = 'true';
 }
 

@@ -19,9 +19,11 @@ describe('vehicle-damage', () => {
     expect(state.stage).toBe('intact');
     expect(state.hp).toBe(VEHICLE_DAMAGE.carMaxHp);
 
+    const maxHp = VEHICLE_DAMAGE.carMaxHp;
+
     // Choque leve: abolla pero sigue intacto si queda > 68% HP.
     const r1 = applyVehicleImpact(state, {
-      damage: 25,
+      damage: maxHp * 0.15,
       lx: 0,
       ly: 0,
       lz: 1.4,
@@ -35,9 +37,9 @@ describe('vehicle-damage', () => {
     expect(state.dents).toHaveLength(1);
     expect(state.dentVersion).toBe(1);
 
-    // Más daño: empieza a salir humo suave del motor.
+    // Más daño: empieza a salir humo suave del motor (<= 68% HP).
     const r2 = applyVehicleImpact(state, {
-      damage: 45,
+      damage: maxHp * 0.25,
       lx: 0.5,
       ly: 0,
       lz: 1.2,
@@ -50,9 +52,9 @@ describe('vehicle-damage', () => {
     expect(r2.stage).toBe('smoke_light');
     expect(state.dents).toHaveLength(2);
 
-    // Más daño: humo gris denso.
+    // Más daño: humo gris denso (<= 42% HP).
     const r3 = applyVehicleImpact(state, {
-      damage: 45,
+      damage: maxHp * 0.25,
       lx: -0.5,
       ly: 0,
       lz: 1.1,
@@ -64,9 +66,9 @@ describe('vehicle-damage', () => {
     });
     expect(r3.stage).toBe('smoke_heavy');
 
-    // Más daño: empieza a arder con fuego y humo rojo e inicia la cuenta regresiva.
+    // Más daño: empieza a arder con fuego y humo rojo e inicia la cuenta regresiva (<= burningRatio).
     const r4 = applyVehicleImpact(state, {
-      damage: 40,
+      damage: maxHp * 0.25,
       lx: 0,
       ly: 0,
       lz: 1.3,
@@ -81,11 +83,11 @@ describe('vehicle-damage', () => {
     expect(state.burnTimer).toBeCloseTo(VEHICLE_DAMAGE.burnDuration);
 
     // Arde durante unos segundos sin explotar todavía.
-    expect(stepVehicleDamage(state, 2.0)).toBe(false);
+    expect(stepVehicleDamage(state, VEHICLE_DAMAGE.burnDuration * 0.5)).toBe(false);
     expect(state.stage).toBe('burning');
 
     // Al cumplirse el tiempo, explota.
-    expect(stepVehicleDamage(state, 3.0)).toBe(true);
+    expect(stepVehicleDamage(state, VEHICLE_DAMAGE.burnDuration * 0.6)).toBe(true);
     expect(state.stage).toBe('exploded');
     expect(state.hp).toBe(0);
     expect(state.wreckSmokeTimer).toBeGreaterThan(0);

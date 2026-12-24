@@ -1,9 +1,88 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CITY_PIECES } from '../data/city-pieces';
 import type { CityLayout, PieceId, PieceInstance } from '../world/city/types';
-import type { ModelLibrary } from './model-library';
+import type { ModelLibrary, PiecePart } from './model-library';
 
 const UP = new THREE.Vector3(0, 1, 0);
+/** Mismo contorno marrón cálido que usan los personajes, animales y vehículos del juego. */
+const BUILDING_OUTLINE_COLOR = '#502817';
+const BUILDING_OUTLINE_WIDTH = 0.022;
+const PROP_OUTLINE_WIDTH = 0.012;
+
+function createOutlineMaterial(width: number): THREE.MeshBasicMaterial {
+  const mat = new THREE.MeshBasicMaterial({ color: BUILDING_OUTLINE_COLOR, side: THREE.BackSide });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.outlineWidth = { value: width };
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'uniform float outlineWidth;\nvoid main() {')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\ntransformed += normalize(normal) * outlineWidth;',
+      );
+  };
+  return mat;
+}
+
+let buildingOutlineMat: THREE.MeshBasicMaterial | null = null;
+let propOutlineMat: THREE.MeshBasicMaterial | null = null;
+function sharedOutlineMaterial(mode: true | 'prop'): THREE.MeshBasicMaterial {
+  if (mode === 'prop') {
+    if (!propOutlineMat) propOutlineMat = createOutlineMaterial(PROP_OUTLINE_WIDTH);
+    return propOutlineMat;
+  }
+  if (!buildingOutlineMat) buildingOutlineMat = createOutlineMaterial(BUILDING_OUTLINE_WIDTH);
+  return buildingOutlineMat;
+}
+
+/**
+ * Combina las geometrías de un edificio en una sola malla de contorno y promedia las normales
+ * por posición compartida para que el casco invertido no se abra en aristas con bisel o 90°.
+ */
+function buildSmoothOutlineGeometry(parts: readonly PiecePart[]): THREE.BufferGeometry | null {
+  const flat: THREE.BufferGeometry[] = [];
+  for (const part of parts) {
+    const g = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone();
+    for (const attr of Object.keys(g.attributes)) {
+      if (attr !== 'position' && attr !== 'normal') g.deleteAttribute(attr);
+    }
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    flat.push(g);
+  }
+  if (flat.length === 0) return null;
+  const merged = flat.length === 1 ? flat[0]! : mergeGeometries(flat, false);
+  if (flat.length > 1) {
+    for (const g of flat) g.dispose();
+  }
+  if (!merged) return null;
+
+  const pos = merged.getAttribute('position') as THREE.BufferAttribute;
+  const norm = merged.getAttribute('normal') as THREE.BufferAttribute;
+  const accum = new Map<string, [number, number, number]>();
+  const keys = new Array<string>(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const k = `${Math.round(pos.getX(i) * 200)},${Math.round(pos.getY(i) * 200)},${Math.round(pos.getZ(i) * 200)}`;
+    keys[i] = k;
+    const nx = norm.getX(i);
+    const ny = norm.getY(i);
+    const nz = norm.getZ(i);
+    const prev = accum.get(k);
+    if (prev) {
+      prev[0] += nx;
+      prev[1] += ny;
+      prev[2] += nz;
+    } else {
+      accum.set(k, [nx, ny, nz]);
+    }
+  }
+  for (let i = 0; i < pos.count; i++) {
+    const sum = accum.get(keys[i]!)!;
+    const len = Math.hypot(sum[0], sum[1], sum[2]) || 1;
+    norm.setXYZ(i, sum[0] / len, sum[1] / len, sum[2] / len);
+  }
+  norm.needsUpdate = true;
+  return merged;
+}
 
 /**
  * Dibuja el barrio con una `InstancedMesh` por (pieza, parte): todas las instancias de una
@@ -105,6 +184,9 @@ export class CityRenderer {
       const targets: Array<{ meshes: THREE.InstancedMesh[]; localIndex: number }> = new Array(list.length);
       city.instanceTargets.set(piece, targets);
 
+      const outlineGeo = def.outline ? buildSmoothOutlineGeometry(parts) : null;
+      const outlineMat = outlineGeo && def.outline ? sharedOutlineMaterial(def.outline) : null;
+
       for (const [bKey, entries] of buckets) {
         const bucketMeshes: THREE.InstancedMesh[] = [];
         for (const [i, part] of parts.entries()) {
@@ -123,11 +205,30 @@ export class CityRenderer {
           if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
           mesh.castShadow = def.castShadow;
           mesh.receiveShadow = true;
+          // La capa de agua se dibuja después de autos/sombras (renderOrder 3) para cubrir limpiamente
+          // las ruedas y la parte inferior sumergida del vehículo.
+          if (piece === 'beach_water') mesh.renderOrder = 3;
           // Límites que abarcan todas las instancias del tramo: el frustum culling funciona.
           mesh.computeBoundingBox();
           mesh.computeBoundingSphere();
           city.root.add(mesh);
           bucketMeshes.push(mesh);
+        }
+        if (outlineGeo && outlineMat) {
+          const hull = new THREE.InstancedMesh(outlineGeo, outlineMat, entries.length);
+          hull.name = buckets.size > 1 ? `${piece}:outline:${bKey}` : `${piece}:outline`;
+          entries.forEach(({ inst }, k) => {
+            pos.set(inst.x, inst.y, inst.z);
+            rot.setFromAxisAngle(UP, inst.rotY);
+            hull.setMatrixAt(k, matrix.compose(pos, rot, scale));
+          });
+          hull.instanceMatrix.needsUpdate = true;
+          hull.castShadow = false;
+          hull.receiveShadow = false;
+          hull.computeBoundingBox();
+          hull.computeBoundingSphere();
+          city.root.add(hull);
+          bucketMeshes.push(hull);
         }
         entries.forEach(({ origIndex }, k) => {
           targets[origIndex] = { meshes: bucketMeshes, localIndex: k };

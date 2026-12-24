@@ -67,7 +67,6 @@ export const COZY_WORLD_VEHICLES: readonly VehicleSpawnDef[] = [
     yaw: -Math.PI / 2,
     color: '#9fd4bd',
     hasDriver: true,
-    driverColor: '#c9a6e8',
   },
   // Poblado: scooter en la calle oeste de la plaza (col 1, fila 6, carril oeste → sur)
   {
@@ -127,12 +126,26 @@ export const COZY_WORLD_VEHICLES: readonly VehicleSpawnDef[] = [
 
 /** Armas flotando y girando repartidas en el poblado y las zonas nuevas (entregan arma o munición nueva). */
 export const COZY_WORLD_PICKUPS: readonly PickupSpot[] = [
-  { col: 3, row: 6, kind: 'ammo', weapon: 'ak47', amount: 30 },
+  { col: 3, row: 6, kind: 'ammo', weapon: 'pistol', amount: 30 },
   { col: 3, row: 7, kind: 'weapon', weapon: 'bazooka', amount: 3 },
-  { col: 4, row: 7, kind: 'ammo', weapon: 'ak47', amount: 30 },
+  { col: 4, row: 7, kind: 'weapon', weapon: 'ak47', amount: 30 },
   { col: 4, row: 10, kind: 'ammo', weapon: 'ak47', amount: 30 },
-  { col: 11, row: 6, kind: 'ammo', weapon: 'ak47', amount: 30 },
+  { col: 11, row: 6, kind: 'weapon', weapon: 'ak47', amount: 30 },
   { col: 12, row: 7, kind: 'weapon', weapon: 'bazooka', amount: 3 },
-  { col: 11, row: 2, kind: 'ammo', weapon: 'ak47', amount: 30 },
-  { col: 10, row: 12, kind: 'ammo', weapon: 'ak47', amount: 30 },
+  { col: 11, row: 2, kind: 'ammo', weapon: 'pistol', amount: 30 },
+  { col: 10, row: 12, kind: 'ammo', weapon: 'pistol', amount: 30 },
+  { col: 7, row: 9, kind: 'weapon', weapon: 'molotov', amount: 2 },
+  { col: 16, row: 2, kind: 'weapon', weapon: 'molotov', amount: 2 },
+  { col: 5, row: 12, kind: 'weapon', weapon: 'molotov', amount: 2 },
+];
+
+/**
+ * Escondites de la katana, en las esquinas más apartadas del mapa. En cada partida hay una sola,
+ * en uno de estos lugares al azar, y tarda mucho en reaparecer.
+ */
+export const KATANA_SPOTS: readonly PickupSpot[] = [
+  { col: 0, row: 0, kind: 'weapon', weapon: 'katana', amount: 0, respawn: 300 },
+  { col: 17, row: 3, kind: 'weapon', weapon: 'katana', amount: 0, respawn: 300 },
+  { col: 19, row: 9, kind: 'weapon', weapon: 'katana', amount: 0, respawn: 300 },
+  { col: 19, row: 13, kind: 'weapon', weapon: 'katana', amount: 0, respawn: 300 },
 ];

@@ -24,8 +24,14 @@ def _repo() -> Path:
 
 REPO = _repo()
 OUT = REPO / 'public/models/city'
-PIECES = ['road_straight', 'road_corner', 'road_tee', 'road_cross', 'road_end',
-          'house_small', 'tree_autumn', 'street_lamp']
+PIECES = [
+    'road_straight', 'road_corner', 'road_tee', 'road_cross', 'road_end',
+    'house_small', 'police_station', 'farm_barn', 'farm_cottage', 'farm_windmill',
+    'ind_factory', 'ind_silo', 'ind_yard', 'city_tower_a', 'city_tower_b',
+    'tree_autumn', 'street_lamp', 'bench', 'palm_tree',
+    'beach_umbrella', 'beach_towel', 'beach_volleyball_net',
+    'farm_fence', 'farm_pasture',
+]
 NEAREST = 9728
 
 

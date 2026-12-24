@@ -103,6 +103,13 @@ export function layoutCity(grid: CityGrid): CityLayout {
         if (!landmarks.beach) landmarks.beach = { x, y: CURB, z };
         const northIsRoad = kindAt(grid, col, row - 1) === 'road';
         const southIsWater = kindAt(grid, col, row + 1) === 'water';
+        // Canchas de vóley playa en dos celdas despejadas junto a la orilla.
+        const volleyColA = Math.floor(grid.cols * 0.3);
+        const volleyColB = Math.floor(grid.cols * 0.7);
+        if (southIsWater && (col === volleyColA || col === volleyColB)) {
+          add('beach_volleyball_net', x, CURB, z, 0);
+          continue;
+        }
         // Props desplazados del centro para que los peatones paseen sin trabarse.
         if (northIsRoad && (col + row) % 2 === 0) {
           add('palm_tree', x - 1.9, CURB, z - 1.8, rng() * Math.PI * 2);
@@ -138,13 +145,17 @@ export function layoutCity(grid: CityGrid): CityLayout {
         const roadMaskHere = roadMask(grid, col, row);
         const dir = FACING.find((f) => roadMaskHere[f.side]) ?? FACING[0];
         const variant = Math.floor(rng() * HOUSE_VARIANTS);
-        add('house_small', x, CURB, z, facing(dir?.dx ?? 0, dir?.dz ?? 1), variant);
-        if (grid.station && grid.station.col === col && grid.station.row === row) {
+        const isStation = Boolean(grid.station && grid.station.col === col && grid.station.row === row);
+        const rot = facing(dir?.dx ?? 0, dir?.dz ?? 1);
+        if (isStation) {
+          add('police_station', x, CURB, z, rot, 0);
           // Mitad de la vereda de la calle a la que da la puerta.
           const out = grid.cell / 2 + SIDEWALK / 2;
           const dx = dir?.dx ?? 0;
           const dz = dir?.dz ?? 1;
-          station = { x: x + dx * out, y: CURB, z: z + dz * out, yaw: facing(dx, dz) };
+          station = { x: x + dx * out, y: CURB, z: z + dz * out, yaw: rot };
+        } else {
+          add('house_small', x, CURB, z, rot, variant);
         }
       } else if (kind === 'park') {
         const jitter = (): number => (rng() * 2 - 1) * PARK_RANGE;

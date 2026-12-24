@@ -97,7 +97,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     maxSteerRad: 0.6,
     grip: 1.0,
     driftGrip: 0.35,
-    restitution: 0.55,
+    restitution: 0.2,
     suspensionRestLength: 0.26,
     suspensionStiffness: 42,
     suspensionCompression: 4.2,
@@ -129,7 +129,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     maxSteerRad: 0.56,
     grip: 1.0,
     driftGrip: 0.39,
-    restitution: 0.5,
+    restitution: 0.2,
     suspensionRestLength: 0.26,
     suspensionStiffness: 46,
     suspensionCompression: 4.5,
@@ -161,7 +161,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     maxSteerRad: 0.58,
     grip: 1.0,
     driftGrip: 0.34,
-    restitution: 0.52,
+    restitution: 0.2,
     suspensionRestLength: 0.28,
     suspensionStiffness: 44,
     suspensionCompression: 4.4,
@@ -193,14 +193,14 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     maxSteerRad: 0.64,
     grip: 1.0,
     driftGrip: 0.27,
-    restitution: 0.55,
+    restitution: 0.2,
     suspensionRestLength: 0.24,
     suspensionStiffness: 44,
     suspensionCompression: 4.3,
     suspensionRelaxation: 4.8,
     seats: 2,
     hasRoof: false,
-    seatOffset: { x: -0.25, y: 0.42, z: -0.15 },
+    seatOffset: { x: -0.28, y: 0.44, z: -0.15 },
     exitOffset: { x: 1.45, y: 0.15, z: 0 },
     colors: ['#f4a8be', '#f29482', '#cbb7e8', '#ffe08a'],
     model: 'models/vehicles/car_convertible.glb',
@@ -225,7 +225,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     maxSteerRad: 0.62,
     grip: 1.0,
     driftGrip: 0.3,
-    restitution: 0.55,
+    restitution: 0.2,
     suspensionRestLength: 0.26,
     suspensionStiffness: 45,
     suspensionCompression: 4.4,
@@ -258,7 +258,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     maxSteerRad: 0.68,
     grip: 1.0,
     driftGrip: 0.36,
-    restitution: 0.5,
+    restitution: 0.05,
     suspensionRestLength: 0.2,
     suspensionStiffness: 38,
     suspensionCompression: 4.0,
@@ -290,7 +290,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     maxSteerRad: 0.64,
     grip: 1.0,
     driftGrip: 0.35,
-    restitution: 0.5,
+    restitution: 0.05,
     suspensionRestLength: 0.2,
     suspensionStiffness: 42,
     suspensionCompression: 4.2,
@@ -322,7 +322,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     maxSteerRad: 0.6,
     grip: 1.0,
     driftGrip: 0.29,
-    restitution: 0.5,
+    restitution: 0.05,
     suspensionRestLength: 0.2,
     suspensionStiffness: 40,
     suspensionCompression: 4.0,
@@ -347,8 +347,6 @@ export interface VehicleSpawnDef {
   readonly color: string;
   /** Si tiene conductor animalito adentro (listo para robar). */
   readonly hasDriver: boolean;
-  /** Color pastel del animalito conductor si `hasDriver` es true. */
-  readonly driverColor?: string;
   /** Patrulla de la policía (H7): colores de policía y barrita de luces. */
   readonly police?: boolean;
 }
@@ -381,7 +379,6 @@ export const BARRIO_1_VEHICLES: readonly VehicleSpawnDef[] = [
     yaw: -Math.PI / 2,
     color: '#9fd4bd',
     hasDriver: true,
-    driverColor: '#c9a6e8',
   },
   // Scooter Cozy vacía en la calle oeste de la plaza (col 1, x = -13.9), mirando al norte (-Z).
   {

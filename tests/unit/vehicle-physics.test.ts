@@ -44,7 +44,7 @@ describe('física de vehículos (Rapier)', () => {
     },
   );
 
-  it('auto chocando con una moto la hace salir disparada por los aires', async () => {
+  it('auto chocando con una moto la empuja sin levantarla del suelo', async () => {
     const { rapier, world } = await createPhysicsWorld();
     world.timestep = DT;
     world.createCollider(rapier.ColliderDesc.cuboid(200, 0.1, 200).setTranslation(0, -0.1, 0));
@@ -61,7 +61,8 @@ describe('física de vehículos (Rapier)', () => {
       moto.syncFromPhysics();
     }
 
-    let maxMotoY = moto.currentPos.y;
+    const restY = moto.currentPos.y;
+    let maxMotoY = restY;
     let crashed = false;
     for (let i = 0; i < 120; i++) {
       const carPre = car.body.linvel();
@@ -98,12 +99,12 @@ describe('física de vehículos (Rapier)', () => {
     }
 
     expect(crashed).toBe(true);
-    // La moto voló por el aire y salió disparada varios metros hacia +Z.
-    expect(maxMotoY).toBeGreaterThan(1.5);
-    expect(moto.currentPos.z).toBeGreaterThan(11);
+    // Se desplaza hacia +Z, pero apenas se despega del suelo.
+    expect(maxMotoY - restY).toBeLessThan(0.5);
+    expect(moto.currentPos.z).toBeGreaterThan(6);
   });
 
-  it('auto chocando con otro auto hace que ambos salgan disparados', async () => {
+  it('auto chocando con otro auto hace que ambos reboten suave', async () => {
     const { rapier, world } = await createPhysicsWorld();
     world.timestep = DT;
     world.createCollider(rapier.ColliderDesc.cuboid(200, 0.1, 200).setTranslation(0, -0.1, 0));
@@ -158,10 +159,11 @@ describe('física de vehículos (Rapier)', () => {
     }
 
     expect(crashed).toBe(true);
-    // Ambos autos salieron disparados en direcciones opuestas.
-    expect(aReboundVelZ).toBeLessThan(-6);
-    expect(bLaunchVelZ).toBeGreaterThan(6);
-    expect(b.currentPos.z).toBeGreaterThan(10);
+    // Rebotan en direcciones opuestas, sin salir disparados.
+    expect(aReboundVelZ).toBeLessThan(-1);
+    expect(aReboundVelZ).toBeGreaterThan(-8);
+    expect(bLaunchVelZ).toBeGreaterThan(1);
+    expect(bLaunchVelZ).toBeLessThan(8);
   });
 
   it('la rigidez lateral de las llantas no pasa de 1 (más que eso sobrecorrige en Rapier)', () => {

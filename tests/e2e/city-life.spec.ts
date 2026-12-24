@@ -3,6 +3,8 @@ import { expect, test, type Page } from '@playwright/test';
 async function ready(page: Page): Promise<void> {
   await page.goto('./');
   await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', { timeout: 20_000 });
+  await page.locator('#start-play-btn').click();
+  await expect(page.locator('body')).toHaveAttribute('data-screen', 'playing');
   await expect.poll(() => page.evaluate(() => window.__ccc!.playerState().grounded)).toBe(true);
 }
 
@@ -68,6 +70,7 @@ test.describe('escritorio', () => {
       .toBe(true);
     const stillTraffic = await page.evaluate((id) => window.__ccc!.traffic().some((c) => c.id === id), stolen);
     expect(stillTraffic).toBe(false);
-    await expect.poll(() => page.evaluate(() => window.__ccc!.ejectedDrivers().length)).toBeGreaterThan(0);
+    // El conductor queda en la calle como un peatón más y quiere su auto.
+    await expect.poll(() => page.evaluate((id) => window.__ccc!.pedestrians().some((p) => p.stolenCar === id), stolen)).toBe(true);
   });
 });

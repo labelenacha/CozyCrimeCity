@@ -8,7 +8,7 @@ import { parseMap } from '../../src/world/city/map';
 import { buildNavGraph } from '../../src/world/city/nav';
 import { mulberry32 } from '../../src/world/city/rng';
 import { WalkGraph, benchesFromLayout, walkHeight } from '../../src/world/city/walk';
-import { KO, RETALIATE, RUN_OVER, WITNESS, WOUND } from '../../src/data/combat';
+import { FIRE, KO, OWNER, RETALIATE, RUN_OVER, WITNESS, WOUND } from '../../src/data/combat';
 import { WEAPONS } from '../../src/data/weapons';
 
 const grid = parseMap(BARRIO_1);
@@ -265,7 +265,7 @@ describe('Travesuras (H5)', () => {
     expect(sys.peds.find((p) => p.id === ped.id)).toBeUndefined();
   });
 
-  it('atropello a alta velocidad (12 m/s): lo destruye y despedaza en pedacitos', () => {
+  it('atropello a alta velocidad (12 m/s): lo desmiembra', () => {
     const { sys, ped } = solo();
     const events: Incident[] = [];
     const car = { id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: 12, speed: 12, ai: false, halfLength: 1.1, halfWidth: 0.6 };
@@ -428,6 +428,51 @@ describe('Armas reales, sangre y heridas (H6)', () => {
     expect(sys.peds.find((p) => p.id === ped.id)).toBeUndefined();
   });
 
+  it('el primer balazo deja marca; los siguientes arrancan partes, sin quitarle las dos piernas ni el cráneo en vida', () => {
+    let alive = 0;
+    let hopped = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const { sys, ped } = solo(seed);
+      const events: Incident[] = [];
+      const c = ctx({ player: away(ped) }, events);
+      sys.shoot(ped.id, ped.x - 4, ped.z, 'ak47', c);
+      expect(ped.bulletMarks).toHaveLength(1);
+      expect(ped.lost.size).toBe(0);
+      sys.shoot(ped.id, ped.x - 4, ped.z, 'ak47', c);
+      expect(ped.lost.has('skull')).toBe(false);
+      alive += ped.lost.size;
+      if (ped.lost.has('leg_l') || ped.lost.has('leg_r')) {
+        hopped++;
+        run(sys, WOUND.flinchTime + 0.5, c);
+        expect(Math.hypot(ped.vx, ped.vz)).toBeLessThan(ped.walkSpeed);
+      }
+      if (ped.lost.has('arm_l') || ped.lost.has('arm_r')) expect(ped.weapon).toBeNull();
+      for (let i = 0; i < 30; i++) sys.shoot(ped.id, ped.x - 4, ped.z, 'ak47', c);
+      expect(ped.lost.size).toBe(5);
+      expect(ped.lost.has('torso')).toBe(false);
+      expect(events.filter((e) => e.type === 'npc_dismembered')).toHaveLength(5);
+    }
+    expect(alive).toBeGreaterThan(10);
+    expect(hopped).toBeGreaterThan(3);
+  });
+
+  it('la bazuca arranca varias partes de una vez', () => {
+    const { sys, ped } = solo();
+    expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'bazooka', ctx())).toBe('downed');
+    expect(ped.lost.size).toBe(3);
+  });
+
+  it('un auto rápido desmiembra también a un cuerpo tirado; uno lento no', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    for (let i = 0; i < 3; i++) sys.shoot(ped.id, ped.x - 4, ped.z, 'ak47', ctx({}, events));
+    const car = (speed: number) => ({ id: 'car', x: ped.x, z: ped.z - 1, vx: 0, vz: speed, speed, ai: false });
+    sys.step(DT, ctx({ vehicles: [car(7)], player: away(ped) }, events));
+    expect(ped.reaction).toBe('downed');
+    sys.step(DT, ctx({ vehicles: [car(12)], player: away(ped) }, events));
+    expect(events.find((e) => e.type === 'npc_run_over')?.detail).toBe('shattered');
+  });
+
   it('los testigos reaccionan a npc_shot con AK-47', () => {
     const sys = new PedestrianSystem(walk, benches, mulberry32(8));
     sys.spawnAround(0, 0, 1, 0, 60);
@@ -442,5 +487,135 @@ describe('Armas reales, sangre y heridas (H6)', () => {
     const { sys, ped } = solo();
     ped.reaction = 'airborne';
     expect(sys.shoot(ped.id, ped.x - 4, ped.z, 'ak47', ctx())).toBeNull();
+  });
+});
+
+describe('fuego y katana', () => {
+  const run = (sys: PedestrianSystem, seconds: number, c: PedContext): void => {
+    for (let t = 0; t < seconds * 60; t++) sys.step(DT, c);
+  };
+  const away = (p: Pedestrian) => ({ x: p.x + 6, z: p.z, onFoot: true, speed: 0 });
+
+  it('en llamas huye con los brazos en alto y, si sale del fuego, sobrevive con quemaduras', () => {
+    for (const personality of Object.values(PERSONALITIES)) {
+      const { sys, ped } = solo();
+      Object.assign(ped, { personality });
+      const events: Incident[] = [];
+      const c = ctx({ player: away(ped) }, events);
+      const from = { x: ped.x, z: ped.z };
+      sys.ignite(ped.id, ped.x, ped.z, c);
+      let moved = 0;
+      for (let t = 0; t < 120; t++) {
+        sys.step(DT, c);
+        expect(sys.anim(ped)).toBe('burning');
+        moved = Math.max(moved, Math.hypot(ped.x - from.x, ped.z - from.z));
+      }
+      expect(moved).toBeGreaterThan(2);
+      run(sys, FIRE.burnTime - 2 + 0.1, c);
+      expect(ped.burning).toBe(0);
+      expect(ped.hp).toBeGreaterThan(0);
+      expect(ped.hp).toBeLessThan(WOUND.maxHp / 2);
+      expect(ped.burns).toBeGreaterThan(0.5);
+      expect(sys.anim(ped)).not.toBe('burning');
+      expect(events.filter((e) => e.type === 'npc_ignited')).toHaveLength(1);
+    }
+  });
+
+  it('si no sale del fuego muere quemado, una sola vez', () => {
+    const { sys, ped } = solo();
+    const events: Incident[] = [];
+    const c = ctx({ player: away(ped) }, events);
+    for (let t = 0; t < 8 * 60; t++) {
+      sys.ignite(ped.id, ped.x, ped.z, c);
+      sys.step(DT, c);
+    }
+    expect(ped.reaction).toBe('downed');
+    const downed = events.filter((e) => e.type === 'npc_downed');
+    expect(downed).toHaveLength(1);
+    expect(downed[0]!.detail).toBe('molotov');
+  });
+
+  it('un policía en llamas deja de perseguir', () => {
+    const { sys } = solo();
+    const cop = sys.spawnOfficer(0, 0);
+    sys.setChase(cop, { x: 20, z: 0 }, 4);
+    sys.ignite(cop.id, cop.x, cop.z, ctx());
+    sys.setChase(cop, { x: 20, z: 0 }, 4);
+    expect(cop.plan).toBe('flee');
+  });
+
+  it('cada tajo de katana arranca una parte, desde el primero, y al segundo lo mata', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const { sys, ped } = solo(seed);
+      const events: Incident[] = [];
+      const c = ctx({ player: away(ped) }, events);
+      expect(sys.shoot(ped.id, ped.x - 1, ped.z, 'katana', c)).toBe('wounded');
+      expect(ped.lost.size).toBe(1);
+      expect(ped.bulletMarks).toHaveLength(0);
+      expect(sys.shoot(ped.id, ped.x - 1, ped.z, 'katana', c)).toBe('downed');
+      expect(ped.lost.size).toBe(2);
+      expect(events.filter((e) => e.type === 'npc_dismembered')).toHaveLength(2);
+    }
+  });
+});
+
+describe('dueño de un auto robado', () => {
+  const CAR = 'car-1';
+  const car = (x = 0, z = 0, speed = 0) => ({ id: CAR, x, z, vx: 0, vz: speed, speed, ai: false, halfLength: 1.1, halfWidth: 0.6, yaw: 0 });
+
+  /** Roba el auto (en el origen) a un NPC de la personalidad dada, que cae a su lado. */
+  function robbed(personality: keyof typeof PERSONALITIES, seed = 1) {
+    const sys = new PedestrianSystem(walk, benches, mulberry32(seed));
+    const ped = Object.assign(sys.createDriver('civilian'), { personality: PERSONALITIES[personality], weapon: null });
+    sys.eject(ped, { x: 1.45, y: 0, z: 0 }, { id: CAR, x: 0, z: 0 });
+    return { sys, ped };
+  }
+
+  it.each(['shy', 'brave', 'gossip'] as const)('%s: se levanta, baja al gatito del auto quieto y le pelea', (who) => {
+    const { sys, ped } = robbed(who);
+    const events: Incident[] = [];
+    let time = 0;
+    const run = (seconds: number, over: Partial<PedContext>) => {
+      for (let i = 0; i < seconds * 60; i++) sys.step(DT, ctx({ time: (time += DT), vehicles: [car()], ...over }, events));
+    };
+    run(3, { player: { x: 0, z: 0, onFoot: false, speed: 0, vehicleId: CAR } });
+    expect(events.some((e) => e.type === 'owner_angry' && e.target === CAR)).toBe(true);
+    expect(events.find((e) => e.type === 'player_pulled_out')).toMatchObject({ actor: ped.id, target: CAR });
+    run(4, { player: { x: 2.5, z: 0, onFoot: true, speed: 0 } });
+    expect(events.filter((e) => e.type === 'player_hit' && e.actor === ped.id).length).toBeGreaterThanOrEqual(2);
+    expect(ped.stolenCar).toBe(CAR);
+  });
+
+  it('persigue el auto pero no lo agarra en marcha, y se resigna si se aleja', () => {
+    const { sys, ped } = robbed('shy');
+    const events: Incident[] = [];
+    let z = 0;
+    for (let i = 0; i < 3 * 60; i++) {
+      z += 6 * DT;
+      sys.step(DT, ctx({ vehicles: [{ ...car(0, z, 6), ai: true }], player: { x: 0, z, onFoot: false, speed: 6, vehicleId: CAR } }, events));
+    }
+    expect(Math.hypot(ped.x - 1.45, ped.z)).toBeGreaterThan(3);
+    expect(events.some((e) => e.type === 'player_pulled_out')).toBe(false);
+    sys.step(DT, ctx({ vehicles: [car(0, z + OWNER.giveUp + 5)], player: { x: ped.x, z: ped.z, onFoot: false, speed: 6, vehicleId: CAR } }));
+    expect(ped.stolenCar).toBeNull();
+  });
+
+  it('si el gatito se va, recupera el auto vacío y vuelve a ser conductor', () => {
+    const { sys, ped } = robbed('gossip');
+    const boarded: string[] = [];
+    for (let i = 0; i < 4 * 60; i++) {
+      sys.step(DT, ctx({ vehicles: [car()], player: { x: 15, z: 0, onFoot: true, speed: 0 }, boardCar: (p, id) => boarded.push(`${p.id}>${id}`) }));
+    }
+    expect(boarded).toEqual([`${ped.id}>${CAR}`]);
+    expect(sys.peds).not.toContain(ped);
+    expect(ped.stolenCar).toBeNull();
+  });
+
+  it('un policía sacado de su patrulla no se comporta como dueño: lo maneja el sistema de policía', () => {
+    const sys = new PedestrianSystem(walk, benches, mulberry32(2));
+    const cop = sys.createDriver('police');
+    sys.eject(cop, { x: 1.45, y: 0, z: 0 }, { id: CAR, x: 0, z: 0 });
+    expect(cop.stolenCar).toBeNull();
+    expect(sys.peds).toContain(cop);
   });
 });

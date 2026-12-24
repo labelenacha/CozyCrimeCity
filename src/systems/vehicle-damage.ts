@@ -33,22 +33,22 @@ export interface VehicleDamageState {
 }
 
 export const VEHICLE_DAMAGE = {
-  carMaxHp: 180,
-  heavyCarMaxHp: 220,
-  motoMaxHp: 110,
+  carMaxHp: 420,
+  heavyCarMaxHp: 520,
+  motoMaxHp: 240,
   /** Fracción de vida a partir de la cual empieza a salir humo suave del motor. */
   smokeLightRatio: 0.68,
   /** Fracción de vida a partir de la cual sale humo gris oscuro más denso. */
   smokeHeavyRatio: 0.42,
   /** Fracción de vida a partir de la cual el motor arde con humo rojo y fuego. */
-  burningRatio: 0.18,
+  burningRatio: 0.15,
   /** Segundos que arde el vehículo antes de explotar. */
-  burnDuration: 4.5,
+  burnDuration: 5.5,
   /** Segundos de humo residual en el chasis quemado tras explotar. */
   wreckSmokeDuration: 14,
   /** Cambio mínimo de velocidad (m/s) en un paso contra un muro para registrar choque y abolladura. */
-  wallImpactMinDv: 4.2,
-  wallImpactCooldown: 0.4,
+  wallImpactMinDv: 5.2,
+  wallImpactCooldown: 0.55,
   maxDents: 18,
   explosion: {
     pedRadius: 10.5,
@@ -264,7 +264,7 @@ export function computeVehicleCrashDamage(
 ): { damage: number; radius: number; depth: number } {
   const massRatio = clamp(otherMass / Math.max(selfMass, 1), 0.55, 1.85);
   const k = clamp(intensity, 0.2, 1);
-  const damage = clamp((8 + k * 18) * massRatio, 5, 34);
+  const damage = clamp((6 + k * 14) * massRatio, 4, 26);
   const scale = isMotorcycleKind(selfSpec.kind) ? 0.65 : 1;
   const radius = (0.55 + k * 0.55) * scale;
   const depth = (0.09 + k * 0.16) * scale * clamp(massRatio, 0.75, 1.3);
@@ -305,7 +305,7 @@ export function computeWallImpact(
   const scale = isMoto ? 0.65 : 1;
 
   return {
-    damage: clamp(6 + intensity * 18, 5, 26),
+    damage: clamp(5 + intensity * 14, 4, 20),
     lx,
     ly,
     lz,

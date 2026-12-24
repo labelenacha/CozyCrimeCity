@@ -3,6 +3,8 @@ import { expect, test, type Page } from '@playwright/test';
 async function ready(page: Page): Promise<void> {
   await page.goto('./');
   await expect(page.locator('body')).toHaveAttribute('data-ready', 'true', { timeout: 20_000 });
+  await page.locator('#start-play-btn').click();
+  await expect(page.locator('body')).toHaveAttribute('data-screen', 'playing');
   await expect.poll(() => page.evaluate(() => window.__ccc!.playerState().grounded)).toBe(true);
   await expect.poll(() => page.evaluate(() => window.__ccc!.pedestrians().length), { timeout: 5000 }).toBeGreaterThanOrEqual(10);
 }
