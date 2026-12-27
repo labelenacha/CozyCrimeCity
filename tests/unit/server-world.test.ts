@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest';
-import { FIRE, PLAYER_ATTACK } from '../../src/data/combat';
+import { DISMEMBER, FIRE, PLAYER_ATTACK, RUN_OVER } from '../../src/data/combat';
 import { COZY_WORLD, COZY_WORLD_PICKUPS, COZY_WORLD_VEHICLES, KATANA_SPOTS } from '../../src/data/maps/cozy-world';
 import { CHARACTERS, ONLINE, SPAWN_CELLS } from '../../src/data/online';
 import { SPECIES } from '../../src/data/npcs';
 import { VEHICLES } from '../../src/data/vehicles';
+import { ZONES } from '../../src/net/protocol';
 import { PICKUP, SLASH_ARC_DEG, WEAPONS } from '../../src/data/weapons';
 import { BREAKABLE_PIECE_IDS } from '../../src/systems/breakable-lamps';
 import { VEHICLE_DAMAGE, maxHpForVehicle } from '../../src/systems/vehicle-damage';
@@ -60,6 +61,10 @@ test('server/world.json está al día con src/data', async () => {
       blastRadius: VEHICLE_DAMAGE.explosion.playerBlastRadius,
       carBlastRadius: VEHICLE_DAMAGE.explosion.vehicleRadius,
       carBlastDamage: VEHICLE_DAMAGE.explosion.vehicleMaxBlastDamage,
+      zoneWeight: ZONES.map((z) => DISMEMBER.zoneWeight[z]),
+      tearHits: DISMEMBER.minHits,
+      explosiveParts: DISMEMBER.explosiveParts,
+      shatterSpeed: RUN_OVER.shatterSpeed,
     },
     bounds: [mapBounds(grid).halfX, mapBounds(grid).halfZ],
     weapons: Object.fromEntries(

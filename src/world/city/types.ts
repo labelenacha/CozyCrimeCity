@@ -22,7 +22,13 @@ export type CellKind =
   | 'tower'
   // Playa
   | 'beach'
-  | 'water';
+  | 'water'
+  // Base militar
+  | 'apron'
+  | 'gate'
+  | 'runway'
+  | 'hangar'
+  | 'control';
 
 /** Lado de una celda. Norte = −Z, este = +X, sur = +Z, oeste = −X. */
 export type Side = 'N' | 'E' | 'S' | 'W';
@@ -102,7 +108,14 @@ export type PieceId =
   | 'beach_umbrella'
   | 'beach_towel'
   | 'beach_volleyball_net'
-  | 'palm_tree';
+  | 'palm_tree'
+  // Base militar
+  | 'mil_ground'
+  | 'mil_runway'
+  | 'mil_runway_end'
+  | 'mil_hangar'
+  | 'mil_tower'
+  | 'mil_fence';
 
 /** Una pieza colocada en el mundo (x, y, z de su pivot en la base; `rotY` en radianes). */
 export interface PieceInstance {

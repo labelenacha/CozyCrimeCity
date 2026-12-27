@@ -1,5 +1,5 @@
 //! Reglas del mundo compartido, sin red: recibe mensajes, avanza el tiempo y deja respuestas en `out`.
-use crate::world::{Kind, PickupSpot, V3, Weapon, World, slabs};
+use crate::world::{Kind, PickupSpot, Rules, V3, Weapon, World, slabs};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -22,6 +22,15 @@ const NPC_SPAWN_GAP: f32 = 20.0;
 const IDLE: u8 = 0;
 const WALK: u8 = 1;
 const RUN: u8 = 2;
+
+/// Zonas del cuerpo: posición en `ZONES` de `protocol.ts` y bit en `Player::lost`.
+const TORSO: usize = 0;
+const ARM_R: usize = 2;
+const LEG_L: usize = 3;
+const LEG_R: usize = 4;
+const SKULL: usize = 5;
+/// Todo menos el torso.
+const ALL_PARTS: u8 = 0b11_1110;
 
 /// Pose de un auto: posición, cuaternión, velocidad y volante.
 pub type Pose = [f32; 9];
@@ -174,12 +183,14 @@ pub enum ServerMsg {
         id: Id,
         w: Option<Weapon>,
     },
+    /// `lost`: todas las partes que ya perdió.
     Hurt {
         id: Id,
         by: Option<Id>,
         how: How,
         dx: f32,
         dz: f32,
+        lost: u8,
     },
     Died {
         id: Id,
@@ -187,6 +198,7 @@ pub enum ServerMsg {
         how: How,
         dx: f32,
         dz: f32,
+        lost: u8,
     },
     Fire {
         x: f32,
@@ -215,8 +227,20 @@ pub enum ServerMsg {
     },
 }
 
-/// id, x, y, z, rumbo, animación, arma, vida, auto que maneja, en llamas.
-pub type PlayerSnap = (Id, f32, f32, f32, f32, u8, Weapon, u32, Option<usize>, bool);
+/// id, x, y, z, rumbo, animación, arma, vida, auto que maneja, en llamas, partes perdidas.
+pub type PlayerSnap = (
+    Id,
+    f32,
+    f32,
+    f32,
+    f32,
+    u8,
+    Weapon,
+    u32,
+    Option<usize>,
+    bool,
+    u8,
+);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum To {
@@ -246,6 +270,9 @@ struct Player {
     /// Balas totales (cargador + reserva) de cada arma que tiene.
     ammo: BTreeMap<Weapon, u32>,
     hp: f32,
+    /// Balazos y tajos recibidos, y partes perdidas (un bit por zona).
+    hits: u32,
+    lost: u8,
     /// Cuándo reaparece, si está caído.
     respawn_at: f64,
     /// Hasta cuándo arde y quién lo quemó.
@@ -269,6 +296,8 @@ impl Player {
             weapon: Weapon::Pistol,
             ammo: BTreeMap::new(),
             hp: 0.0,
+            hits: 0,
+            lost: 0,
             respawn_at: 0.0,
             burn_until: 0.0,
             burned_by: None,
@@ -280,6 +309,45 @@ impl Player {
     }
     fn alive(&self) -> bool {
         self.hp > 0.0
+    }
+
+    /// Como `tearBody` en `pedestrians.ts`: el primer balazo solo marca; explosivos y katana siempre arrancan algo.
+    fn tear(&mut self, how: How, r: &Rules) {
+        let (parts, severs) = match how {
+            How::Bazooka => (r.explosive_parts, true),
+            How::Katana => (1, true),
+            How::Pistol | How::Ak47 => (1, false),
+            _ => return,
+        };
+        self.hits += 1;
+        for _ in 0..parts {
+            let zone = self.pick_zone(severs, r);
+            if zone != TORSO && (severs || self.hits >= r.tear_hits) {
+                self.lost |= 1 << zone;
+            }
+        }
+    }
+
+    /// Zona alcanzada al azar; `TORSO` si no queda nada que arrancar.
+    fn pick_zone(&self, limbs_only: bool, r: &Rules) -> usize {
+        let legs = 1 << LEG_L | 1 << LEG_R;
+        let mut weights = r.zone_weight;
+        for (z, w) in weights.iter_mut().enumerate() {
+            // Vivo conserva el cráneo, una pierna y el brazo del arma: tiene que poder seguir jugando.
+            let kept = self.alive()
+                && (z == SKULL || z == ARM_R || (legs & 1 << z != 0 && self.lost & legs != 0));
+            if self.lost & 1 << z != 0 || kept || (z == TORSO && limbs_only) {
+                *w = 0.0;
+            }
+        }
+        let mut at = random(10_000) as f32 / 10_000.0 * weights.iter().sum::<f32>();
+        for (z, w) in weights.into_iter().enumerate() {
+            if at < w {
+                return z;
+            }
+            at -= w;
+        }
+        TORSO
     }
 }
 
@@ -548,6 +616,7 @@ impl Game {
         pl.epoch += 1;
         pl.pos = p;
         pl.hp = hp;
+        (pl.hits, pl.lost) = (0, 0);
         pl.weapon = Weapon::Pistol;
         pl.ammo = BTreeMap::from([(Weapon::Pistol, full)]);
         pl.burn_until = 0.0;
@@ -607,7 +676,10 @@ impl Game {
         let on_car = |x: f32, z: f32| {
             self.cars.iter().zip(&self.world.cars).any(|(c, d)| {
                 let (f, s) = c.local(x, z);
-                f.abs() <= d.half_length + BODY_RADIUS && s.abs() <= d.half_width + BODY_RADIUS
+                // Una avioneta en vuelo no estorba.
+                c.pose[1] < 3.0
+                    && f.abs() <= d.half_length + BODY_RADIUS
+                    && s.abs() <= d.half_width + BODY_RADIUS
             })
         };
         for p in self.players.values_mut().filter(|p| p.alive()) {
@@ -953,7 +1025,8 @@ impl Game {
             return;
         };
         p.hp -= damage;
-        let (hp, [x, _, z]) = (p.hp, p.pos);
+        p.tear(how, &self.world.rules);
+        let (hp, lost, [x, _, z]) = (p.hp, p.lost, p.pos);
         let from = by
             .and_then(|b| self.players.get(&b))
             .map_or([x, z], |b| [b.pos[0], b.pos[2]]);
@@ -965,6 +1038,7 @@ impl Game {
                 how,
                 dx,
                 dz,
+                lost,
             });
             return;
         }
@@ -982,6 +1056,7 @@ impl Game {
             how,
             dx,
             dz,
+            lost,
         });
     }
 
@@ -1160,6 +1235,7 @@ impl Game {
                     p.hp.ceil() as u32,
                     car,
                     p.burn_until > self.now,
+                    p.lost,
                 )
             })
             .collect();
@@ -1366,7 +1442,11 @@ impl Game {
             .collect();
         let by = c.driver.or(c.sim);
         for id in hit {
-            self.players.get_mut(&id).expect("listado").run_over_until = self.now + 1.0;
+            let p = self.players.get_mut(&id).expect("listado");
+            p.run_over_until = self.now + 1.0;
+            if speed >= self.world.rules.shatter_speed {
+                p.lost = ALL_PARTS;
+            }
             self.hurt(
                 id,
                 by.filter(|&b| b != id),
@@ -1615,6 +1695,42 @@ mod tests {
     }
 
     #[test]
+    fn las_heridas_arrancan_partes_y_al_reaparecer_vuelven() {
+        // Las zonas son al azar: se repite para cubrirlas.
+        for _ in 0..200 {
+            let mut g = game();
+            let (a, b) = two(&mut g);
+            let shot = |g: &mut Game, how, damage| {
+                g.hurt(b, Some(a), how, damage, 0.0, 1.0);
+                g.players[&b].lost
+            };
+            assert_eq!(shot(&mut g, How::Punch, 1.0), 0);
+            assert_eq!(shot(&mut g, How::Pistol, 1.0), 0, "la primera solo marca");
+            assert_eq!(shot(&mut g, How::Katana, 1.0).count_ones(), 1);
+            for _ in 0..30 {
+                shot(&mut g, How::Ak47, 1.0);
+            }
+            let lost = shot(&mut g, How::Katana, 1.0);
+            assert_eq!(
+                lost.count_ones(),
+                2,
+                "le quedan una pierna y el brazo del arma"
+            );
+            assert_eq!(lost & (1 << TORSO | 1 << ARM_R | 1 << SKULL), 0);
+            assert_eq!(shot(&mut g, How::Bazooka, 100.0), ALL_PARTS);
+            assert_eq!(
+                sent(
+                    &g,
+                    |m| matches!(m, ServerMsg::Died { lost, .. } if *lost == ALL_PARTS)
+                ),
+                1
+            );
+            run(&mut g, 4.1);
+            assert_eq!((g.players[&b].lost, g.players[&b].hits), (0, 0));
+        }
+    }
+
+    #[test]
     fn los_edificios_frenan_las_balas() {
         let mut g = game();
         let (a, b) = two(&mut g);
@@ -1831,6 +1947,7 @@ mod tests {
         put(&mut g, b, x + 0.5, z);
         drive(&mut g, a, 0, 12.0);
         run(&mut g, 0.05);
+        assert_eq!(g.players[&b].lost, ALL_PARTS);
         assert_eq!(
             sent(
                 &g,

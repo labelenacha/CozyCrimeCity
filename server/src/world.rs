@@ -71,6 +71,11 @@ pub struct Rules {
     pub npc_run_speed: f32,
     pub npc_scare_radius: f32,
     pub npc_flee_time: f32,
+    /// Desmembramiento: peso de cada zona del cuerpo, en el orden de `ZONES` de `protocol.ts`.
+    pub zone_weight: [f32; 6],
+    pub tear_hits: u32,
+    pub explosive_parts: usize,
+    pub shatter_speed: f32,
 }
 
 #[derive(Clone, Deserialize)]

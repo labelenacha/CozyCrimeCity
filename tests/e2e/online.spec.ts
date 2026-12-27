@@ -75,9 +75,12 @@ test.describe('multijugador', () => {
     await expect.poll(async () => (await me(b)).dead, { timeout: 15_000 }).toBe(true);
     if (process.env.SHOTS) for (const [p, n] of [[a, 'ana'], [b, 'beto']] as const) await p.screenshot({ path: `${process.env.SHOTS}/pelea-${n}.png` });
     await a.keyboard.up('KeyK');
+    // Los dos ven las mismas partes arrancadas, y al reaparecer vuelve entero.
+    expect((await other(a, idB))?.lost).toEqual((await me(b)).lost);
     await expect(b.locator('.online-down')).toContainText('¡Caíste!');
     await expect(a.locator('.online-feed')).toContainText('Beto');
-    await expect.poll(async () => me(b), { timeout: 15_000 }).toMatchObject({ dead: false, hp: 100 });
+    await expect.poll(async () => me(b), { timeout: 15_000 }).toMatchObject({ dead: false, hp: 100, lost: [] });
+    await expect.poll(async () => (await other(a, idB))?.lost).toEqual([]);
 
     await b.close();
     await expect.poll(async () => other(a, idB)).toBeNull();

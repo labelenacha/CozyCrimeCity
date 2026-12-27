@@ -146,6 +146,7 @@ Reglas para los modelos:
 
 ### 3.3 Vehículos
 - Tipos iniciales: auto compacto, scooter, bus/tranvía. **[PENDIENTE: lista final]**
+- De la base militar (27 dic 2026): tanque con cañón, quad, moto militar y avioneta de 2 plazas (el segundo asiento va vacío).
 - Física arcade (aceleración, frenado, derrape leve, choques con rebote suave; las motos casi no saltan) sobre el controlador de vehículos de Rapier.
 
 ### 3.4 Sistema de "búsqueda" (wanted)
@@ -310,6 +311,9 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   `CHARACTERS` en `src/data/online.ts`, gato, jirafa, capibara y patito; solo cambia el aspecto). En línea no hay policía, tráfico, ganado, máscaras, modo letal ni lanzar armas.
   - **Servidor** (`server/src/`): `game.rs` (reglas, sin red, con tests), `world.rs` (datos y rayos), `main.rs` (conexiones). Decide cajitas, munición,
     balas, fuego, vida (100), muertes, quién maneja y explosiones; el cliente mueve a su gato y el servidor rechaza saltos imposibles.
+  - **Heridas de los jugadores:** como las de los NPC (`DISMEMBER`), pero las decide el servidor (`Player::tear`) y viajan como bits en el orden de `ZONES`
+    (`protocol.ts`). Vivo, un jugador nunca pierde el brazo derecho (el del arma), el cráneo ni la segunda pierna; perder partes no lo frena ni lo desarma.
+    Dibuja `PedestrianRenderer.drawPlayers` (misma barra de vida, marcas y muñones); al reaparecer vuelve entero.
   - **Autos:** cada uno lo simula **un solo cliente** (`sim`); en los demás es cinemático (`Vehicle.driveRemote`). Subir y bajar ocurre cuando el servidor lo confirma.
   - **Peatones** (27 dic 2026): 16 en todo el mapa (`ONLINE.npcs` en `src/data/online.ts`; tras cambiarlo, `pnpm run server:data`). Los mueve el servidor
     (`step_npcs`) por los senderos exportados en `world.json`; son un `Player` con `npc`, así que comparten vida, balas, fuego, atropello y reaparición.
@@ -318,8 +322,16 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
     `src/render/avatar.ts` y `src/ui/online-hud.ts`. Con `CityLife.remoteTargets` ≠ `null` los impactos no se resuelven en el navegador.
   - Datos: `server/world.json` se genera desde `src/data`; un test de Vitest falla si quedó viejo.
   - Para publicarlo: compilar el sitio con `VITE_SERVER_URL=wss://…` y poner el servidor detrás de un proxy con TLS (una página https no puede usar `ws://`).
-  - Carga simulada: `cargo run --release --example load -- 32 15` en `server/` (32 jugadores y 16 peatones: 4 % de un núcleo, 9 MB, 62 KB/s por jugador).
+  - Carga simulada: `cargo run --release --example load -- 32 15` en `server/` (32 jugadores y 16 peatones: 4 % de un núcleo, 9 MB, 65 KB/s por jugador).
   - Gancho `window.__ccc.online()`. `E2E_PORT` cambia el puerto de Playwright si otra carpeta usa el 4173.
+- Base militar (27 dic 2026): el mapa creció 60 m al este (30×16 celdas). Celdas `A` losa, `E` entrada, `U` hangar (2×2; la letra va en la
+  esquina noroeste), `O` torre de control, `R` pista; la cerca sale sola en los bordes. No usan el azar del mapa ni entran peatones o tráfico.
+  Landmarks `base` y `runway`. Edificios en `art/blender/city/buildings.py` (`mil_*`); vehículos en `art/blender/vehicles/build_military.py`
+  (`run_military_pipeline.sh`).
+  - **Avioneta** (`flies` en `VEHICLES`, datos en `FLIGHT`): vuelo puro en `src/systems/flying.ts`, aplicado por `Vehicle.fly`. Con el stick va
+    hacia esa dirección, despega y sube de a poco hasta `FLIGHT.cruise`; suelto planea, baja justo sobre lo que tiene al frente y aterriza
+    donde hay espacio (nunca en el mar). Solo se baja en tierra. `Vehicle.airborne` la excluye de peatones, tráfico, balas y props.
+  - **Tanque** (`cannon`): dispara con `K`/clic (táctil: botón `Disparar`) hacia donde mira, con el proyectil de la bazuca. Solo en un jugador.
 - Panel de depuración: **F3** o la tecla `` ` `` (o `?debug` en la URL).
 - Escaleras: se ven con peldaños pero colisionan como **rampa invisible** (el autostep de Rapier
   falla al acercarse despacio). El autostep (≤ 0,35 m) queda para cordones y bordes bajos.
@@ -352,6 +364,7 @@ Plan de trabajo por hitos: ver [ROADMAP.md](ROADMAP.md) (indica en qué hito se 
 - [x] Personajes: animalitos. Protagonista: gato atigrado naranja.
 - [x] Armas y combate (rediseño 21 dic 2026): **arma de fuego real (AK-47)** diseñada desde `art/references/weapons/ak47_ref.jpg` → Gemini → modelo 3D en Blender (`public/models/weapons/ak47.glb`), disparos con **sangre** y NPCs **dañados y heridos** (reemplaza lanzaburbujas y cañón de confeti).
 - [x] Policía (H7): perritos policía a pie y en patrulla; atrapado → comisaría y multa suave.
+- [x] Base militar (27 dic 2026): al este del mapa, sin soldados ni guardias.
 - [x] Mapa inicial (H2): un primer barrio de 8×8 celdas (48 m); más barrios más adelante.
 - [x] Multijugador (27 dic 2026): servidor único en Rust, con autos compartidos desde el primer hito.
 - [ ] Alojamiento del servidor multijugador.

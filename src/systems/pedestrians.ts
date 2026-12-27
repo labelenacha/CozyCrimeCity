@@ -76,7 +76,7 @@ export function isDown(p: Pick<Pedestrian, 'reaction'>): boolean {
   return DOWN.has(p.reaction);
 }
 /** ¿Le falta una pierna (avanza saltando en la otra)? */
-export function isOneLegged(p: Pick<Pedestrian, 'lost'>): boolean {
+export function isOneLegged(p: { readonly lost: ReadonlySet<BodyZone> }): boolean {
   return p.lost.has('leg_l') || p.lost.has('leg_r');
 }
 /** En estas no se lo puede volver a atropellar. */

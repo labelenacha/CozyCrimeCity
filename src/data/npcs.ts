@@ -175,7 +175,7 @@ export const POPULATION = {
   /** Autos circulando que se intenta mantener. */
   traffic: 10,
   /** Tope de vehículos en el mundo (estacionados + tráfico + abandonados). */
-  maxVehicles: 18,
+  maxVehicles: 26,
   /** Los nuevos aparecen en este anillo alrededor del jugador (fuera de cámara). */
   spawnMin: 14,
   spawnMax: 34,

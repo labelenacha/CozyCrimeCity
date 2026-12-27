@@ -15,7 +15,7 @@ async function load(file: string): Promise<THREE.Group> {
 }
 
 describe('BodyModel', () => {
-  for (const file of readdirSync(DIR).filter((f) => f.endsWith('.glb') && f !== 'cat.glb')) {
+  for (const file of readdirSync(DIR).filter((f) => f.endsWith('.glb'))) {
     it(`${file}: se corta en todas las partes sin perder triángulos`, async () => {
       const scene = await load(file);
       const height = new THREE.Box3().setFromObject(scene).getSize(new THREE.Vector3()).y;

@@ -19,6 +19,11 @@ export const CELL_CHARS: Record<CellKind, string> = {
   tower: 'D',
   beach: 'S',
   water: 'W',
+  apron: 'A',
+  gate: 'E',
+  runway: 'R',
+  hangar: 'U',
+  control: 'O',
 };
 
 const KIND_BY_CHAR = new Map<string, CellKind>(

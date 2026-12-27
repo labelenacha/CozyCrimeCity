@@ -32,6 +32,7 @@ import { loadWeaponModels } from './render/weapon-models';
 import { stepAttack, stunPlayer } from './systems/combat';
 import { BREAKABLE_PIECE_IDS, BreakableLampSystem } from './systems/breakable-lamps';
 import { buildDriveInput, findNearestVehicle } from './systems/driving';
+import type { FlightWorld } from './systems/flying';
 import { VehicleCollisionTracker, type VehicleCollisionBody } from './systems/vehicle-collisions';
 import {
   VEHICLE_DAMAGE,
@@ -57,7 +58,7 @@ import { HotlineHud } from './ui/hotline-hud';
 import { StartScreen } from './ui/start-screen';
 import { connect } from './net/connection';
 import { OnlineSession } from './net/online';
-import { layDown } from './render/avatar';
+import { hopOnOneLeg, layDown } from './render/avatar';
 import { WantedHud } from './ui/wanted-hud';
 import { DebugPanel } from './ui/debug-panel';
 import { TouchControls } from './ui/touch-controls';
@@ -104,6 +105,7 @@ declare global {
         /** NPC al volante. */
         driver: string | null;
         speed: number;
+        airborne: boolean;
         hp: number;
         maxHp: number;
         damageStage: string;
@@ -228,6 +230,8 @@ declare global {
 const FALL_LIMIT = -10;
 const FOOT_VIEW_HEIGHT = 9;
 const DRIVE_VIEW_HEIGHT = 12.5;
+/** Más lejos se ve lindo, pero duplica las draw calls en el teléfono. */
+const FLY_VIEW_HEIGHT = 16;
 /** Los peatones más lejos que esto del gatito no se dibujan (quedan fuera de cámara). */
 const PED_VIEW_RADIUS = 30;
 
@@ -325,11 +329,28 @@ async function boot(): Promise<void> {
     return v;
   };
   for (const def of COZY_WORLD_VEHICLES) createVehicle(def);
+  const flightRay = new rapier.Ray({ x: 0, y: 30, z: 0 }, { x: 0, y: -1, z: 0 });
+  /** Suelo visto desde arriba: edificios, faroles y también autos (sobre ellos no se aterriza). */
+  const flightWorld = (plane: Vehicle): FlightWorld => ({
+    ...mapBounds(grid),
+    groundAt: (x, z) => {
+      flightRay.origin = { x, y: 30, z };
+      const hit = world.castRay(flightRay, 40, true, undefined, undefined, player.collider, plane.body);
+      return { y: hit ? 30 - hit.timeOfImpact : 0, landable: waterDepthAt(sea, x, z) <= 0 };
+    },
+  });
   /** Avanza la física de los vehículos sueltos (el tráfico se mueve solo, cinemático). */
-  const updateVehicles = (dt: number, driving: Vehicle | null, input: Parameters<Vehicle['update']>[0]): void => {
+  const updateVehicles = (
+    dt: number,
+    driving: Vehicle | null,
+    input: Parameters<Vehicle['update']>[0],
+    stick: { x: number; z: number } | null = null,
+  ): void => {
     for (const v of vehicles) {
       if (v.active && !v.ai) {
-        v.update(v === driving ? input : null, dt, player.collider.handle);
+        if (v === driving && v.spec.flies) v.fly(stick, dt, flightWorld(v));
+        else v.update(v === driving ? input : null, dt, player.collider.handle);
+        if (v.airborne) continue;
         const depth = waterDepthAt(sea, v.currentPos.x, v.currentPos.z);
         if (depth > 0) {
           v.applyWaterDrag(depth, dt);
@@ -386,6 +407,7 @@ async function boot(): Promise<void> {
   /** Partida en línea; `null` en un jugador. */
   let online: OnlineSession | null = null;
   let punches = 0;
+  let cannonCooldown = 0;
 
   // Armas de juguete (H6): arsenal, cajitas y rayo de los proyectiles contra el mundo estático.
   const arsenal = createArsenal();
@@ -829,7 +851,7 @@ async function boot(): Promise<void> {
     activeVehicle = v;
     player.setDriving(true);
     rig.setTargetViewHeight(DRIVE_VIEW_HEIGHT);
-    touch.setMode('driving');
+    touch.setMode(v.spec.flies ? 'plane' : v.spec.cannon && !online ? 'tank' : 'driving');
   };
   /** Baja al jugador del vehículo actual dejándolo al costado (manual o sacado por la policía). */
   const exitActiveVehicle = (): void => {
@@ -1002,6 +1024,7 @@ async function boot(): Promise<void> {
         scene: stage.scene,
         baseUrl: import.meta.env.BASE_URL,
         player,
+        cat,
         vehicles,
         vehicleModels,
         pickups,
@@ -1091,7 +1114,8 @@ async function boot(): Promise<void> {
       world.timestep = dt;
       // Atrapado (H7): quieto hasta el *puff* que lo lleva a la comisaría.
       const frozen = caughtTimer > 0;
-      const interactPressed = input.consumePressed('interact') && !frozen;
+      // En pleno vuelo no se puede bajar.
+      const interactPressed = input.consumePressed('interact') && !frozen && !activeVehicle?.airborne;
       const executePressed = input.consumePressed('execute') && !activeVehicle && !player.isStunned && !frozen;
       const throwPressed = input.consumePressed('throwWeapon') && !activeVehicle && !player.isStunned && !frozen;
       // Manejando no se pega: el toque se consume igual para que no quede guardado.
@@ -1182,6 +1206,18 @@ async function boot(): Promise<void> {
       } else if (shot === 'click') {
         effects.word('click', player.current.x, player.current.y + 1.3, player.current.z);
       }
+      // Cañón del tanque: dispara hacia donde mira el casco (en línea no: el servidor no lo conoce).
+      cannonCooldown = Math.max(0, cannonCooldown - dt);
+      const cannon = online || frozen || activeVehicle?.isExploded ? undefined : activeVehicle?.spec.cannon;
+      if (activeVehicle && cannon && cannonCooldown === 0 && (shootPressed || input.isHeld('shoot'))) {
+        cannonCooldown = cannon.cooldown;
+        const { currentPos: p, yaw, body } = activeVehicle;
+        const [sx, sz] = [Math.sin(yaw), Math.cos(yaw)];
+        const from = { x: p.x + sx * (cannon.muzzle - 0.56), y: p.y - activeVehicle.restHeight + 0.6, z: p.z + sz * (cannon.muzzle - 0.56), facing: yaw };
+        life.shoot(from, WEAPONS.bazooka, { x: from.x + sx, z: from.z + sz });
+        const kick = body.mass() * cannon.kick;
+        body.applyImpulse({ x: -sx * kick, y: 0, z: -sz * kick }, true);
+      }
       for (const box of online ? [] : stepPickups(pickups, activeVehicle ? null : player.current, arsenal, dt)) {
         disarmed = false;
         life.incidents.emit({ type: 'pickup_taken', x: box.x, z: box.z, time: life.now, actor: 'player', target: box.id, detail: box.weapon });
@@ -1230,7 +1266,9 @@ async function boot(): Promise<void> {
           const driveInput = frozen
             ? buildDriveInput({ x: 0, y: 0 }, false, true, true)
             : buildDriveInput(frame.move, input.isHeld('accelerate'), input.isHeld('brake'), input.isHeld('jump'));
-          updateVehicles(dt, activeVehicle, driveInput);
+          const moving = !frozen && Math.hypot(frame.move.x, frame.move.y) > 0.15;
+          updateVehicles(dt, activeVehicle, driveInput, moving ? screenToGround(frame.move, rig.yaw) : null);
+          if (activeVehicle.spec.flies) rig.setTargetViewHeight(activeVehicle.airborne ? FLY_VIEW_HEIGHT : DRIVE_VIEW_HEIGHT);
         }
       }
 
@@ -1407,7 +1445,8 @@ async function boot(): Promise<void> {
       // Props rompibles al chocar con un vehículo.
       const brokenNow = breakableLamps.step(
         dt,
-        collisionBodies.map((b) => ({
+        // Lo que pasa volando por encima no rompe nada.
+        collisionBodies.filter((b) => b.y < 3).map((b) => ({
           x: b.x,
           z: b.z,
           vx: b.vx,
@@ -1465,7 +1504,10 @@ async function boot(): Promise<void> {
       renderer.info.reset();
       for (let i = 0; i < vehicleModels.length; i++) {
         const v = vehicles[i]!;
-        vehicleModels[i]!.sync(alpha, waterDepthAt(sea, v.currentPos.x, v.currentPos.z));
+        const { x, y, z } = v.currentPos;
+        const depth = waterDepthAt(sea, x, z);
+        if (v.airborne) vehicleModels[i]!.sync(alpha, 0, depth > 0 ? SEA_SURFACE_Y : groundBelow(x, y - v.restHeight, z));
+        else vehicleModels[i]!.sync(alpha, depth);
       }
       const drivers: SeatedDriver[] = [];
       vehicles.forEach((v, i) => {
@@ -1544,7 +1586,8 @@ async function boot(): Promise<void> {
         cat.setDriving(drivingPose(activeVehicle));
         cat.animate('idle', 0, frameSeconds, PLAYER_LOCOMOTION.walkSpeed, PLAYER_LOCOMOTION.runSpeed);
         shadow.mesh.visible = false;
-        focus.set(cat.root.position.x, cat.root.position.y + 0.4, cat.root.position.z);
+        // En vuelo mira a media altura: entran la avioneta y su sombra.
+        focus.set(cat.root.position.x, activeVehicle.airborne ? cat.root.position.y * 0.5 + 0.9 : cat.root.position.y + 0.4, cat.root.position.z);
       } else {
         cat.setDriving(null);
         cat.root.visible = true;
@@ -1568,6 +1611,7 @@ async function boot(): Promise<void> {
             effects.stars(renderPos.x, renderPos.y + 1.1, renderPos.z, 2);
           }
         }
+        if (online && !online.dead) hopOnOneLeg(cat.root, online.lost, player.loco.anim);
         const v = player.loco.velocity;
         cat.animate(player.loco.anim, Math.hypot(v.x, v.z), frameSeconds, PLAYER_LOCOMOTION.walkSpeed, PLAYER_LOCOMOTION.runSpeed);
         shadow.mesh.visible = true;
@@ -1576,12 +1620,16 @@ async function boot(): Promise<void> {
         focus.set(renderPos.x, renderPos.y * 0.6 + PLAYER_CENTER_HEIGHT, renderPos.z);
       }
 
+      if (online) pedRenderer.drawPlayers(online.cats());
+
       // Pistas contextuales (táctil y escritorio).
       const near = !activeVehicle ? nearbyVehicle() : null;
       touch.setActionLabel(near ? (near.occupiedBy !== 'none' ? 'Robar' : 'Subir') : 'Acción');
       if (hintEl) {
         hintEl.textContent = activeVehicle
-          ? `${activeVehicle.spec.name} · W/S: acelerar/frenar · A/D: girar · Espacio: derrape · E/F: bajar`
+          ? activeVehicle.spec.flies
+            ? `${activeVehicle.spec.name} · WASD: volar hacia allá · Soltar: aterrizar · E/F: bajar (en tierra)`
+            : `${activeVehicle.spec.name}${activeVehicle.spec.cannon && !online ? ' · Clic izq/K: cañón' : ''} · W/S: acelerar/frenar · A/D: girar · Espacio: derrape · E/F: bajar`
           : near
             ? `E / F: ${near.occupiedBy !== 'none' ? 'robar' : 'subir a'} ${near.spec.name}`
             : online
@@ -1672,6 +1720,7 @@ async function boot(): Promise<void> {
         occupiedBy: v.occupiedBy,
         driver: life.driverOf(v)?.id ?? null,
         speed: v.speed,
+        airborne: v.airborne,
         hp: v.damage.hp,
         maxHp: v.damage.maxHp,
         damageStage: v.damage.stage,

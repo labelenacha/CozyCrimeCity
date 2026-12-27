@@ -4,6 +4,8 @@ import {
   computeExitCandidates,
   type DriveInput,
 } from '../systems/driving';
+import { createFlight, stepFlight, type FlightState, type FlightWorld } from '../systems/flying';
+import type { GroundVec } from '../core/iso';
 import type { VehicleLaunchImpulse } from '../systems/vehicle-collisions';
 import {
   applyVehicleImpact,
@@ -66,6 +68,10 @@ export class Vehicle {
   crashTimer = 0;
   /** Estado de daño, abolladuras, humo/fuego y explosión del vehículo. */
   readonly damage: VehicleDamageState;
+  /** Vuelo en curso (avioneta con piloto); `null` = física normal de ruedas. */
+  private flight: FlightState | null = null;
+  private pitch = 0;
+  private roll = 0;
   private rapier: Rapier;
 
   constructor(rapier: Rapier, world: RAPIER.World, spawn: VehicleSpawnDef) {
@@ -142,6 +148,7 @@ export class Vehicle {
    * Si el jugador no está conduciendo, aplica freno de estacionamiento suave.
    */
   update(input: DriveInput | null, dt: number, excludeColliderHandle?: number): void {
+    this.endFlight();
     const driveInput = this.isExploded ? IDLE_INPUT : (input ?? IDLE_INPUT);
     const forwardSpeed = this.controller.currentVehicleSpeed();
     const cmd = computeDriveCommand(driveInput, forwardSpeed, this.spec, dt, this.steerAngle);
@@ -199,6 +206,63 @@ export class Vehicle {
     this.wheelSpin += (this.speed * dt) / Math.max(this.spec.wheelRadius, 0.1);
   }
 
+  /** ¿Va por el aire? Nada a ras del suelo (peatones, balas, tráfico) la toca. Vale también para las de otros jugadores. */
+  get airborne(): boolean {
+    return this.spec.flies === true && this.currentPos.y - this.restHeight > 0.6;
+  }
+
+  /** Paso de la avioneta con piloto: reemplaza a `update` y fija velocidad y orientación del cuerpo. */
+  fly(stick: GroundVec | null, dt: number, world: FlightWorld): void {
+    if (this.isExploded || this.crashTimer > 0) {
+      this.update(null, dt);
+      return;
+    }
+    const t = this.body.translation();
+    const y = t.y - this.restHeight;
+    if (!this.flight) {
+      this.flight = createFlight(t.x, y, t.z, this.yaw);
+      this.body.setGravityScale(0, true);
+    }
+    const f = this.flight;
+    const lv = this.body.linvel();
+    // Si un muro la frenó, sigue desde la velocidad que de verdad lleva.
+    f.speed = Math.max(0, Math.min(f.speed, lv.x * Math.sin(f.yaw) + lv.z * Math.cos(f.yaw) + 0.2));
+    Object.assign(f, { x: t.x, y, z: t.z });
+    stepFlight(f, stick, dt, world);
+
+    this.body.setLinvel({ x: (f.x - t.x) / dt, y: (f.y - y) / dt, z: (f.z - t.z) / dt }, true);
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    const pitch = f.airborne ? -Math.atan2(f.vy, Math.max(f.speed, 4)) * 0.8 : 0;
+    const roll = f.airborne ? -f.turn * 0.28 : 0;
+    // El cabeceo y el alabeo llegan de a poco; el rumbo es exacto.
+    this.pitch += (pitch - this.pitch) * Math.min(1, dt * 6);
+    this.roll += (roll - this.roll) * Math.min(1, dt * 6);
+    const [sy, cy] = [Math.sin(f.yaw / 2), Math.cos(f.yaw / 2)];
+    const [sx, cx] = [Math.sin(this.pitch / 2), Math.cos(this.pitch / 2)];
+    const [sz, cz] = [Math.sin(this.roll / 2), Math.cos(this.roll / 2)];
+    // Orden rumbo · cabeceo · alabeo.
+    this.body.setRotation(
+      {
+        x: cy * sx * cz + sy * cx * sz,
+        y: sy * cx * cz - cy * sx * sz,
+        z: cy * cx * sz - sy * sx * cz,
+        w: cy * cx * cz + sy * sx * sz,
+      },
+      true,
+    );
+    this.speed = f.speed;
+    this.steerAngle = f.turn * 0.2;
+    this.isDrifting = false;
+    this.wheelSpin += (f.speed * dt) / this.spec.wheelRadius;
+  }
+
+  private endFlight(): void {
+    if (!this.flight) return;
+    this.flight = null;
+    this.pitch = this.roll = 0;
+    this.body.setGravityScale(1, true);
+  }
+
   /**
    * Aplica resistencia hidrodinámica suave cuando el vehículo entra al mar:
    * a mayor profundidad del agua (`waterDepth > 0`), más frena la velocidad horizontal,
@@ -222,6 +286,7 @@ export class Vehicle {
    */
   setAi(on: boolean): void {
     if (on === this.ai) return;
+    this.endFlight();
     this.ai = on;
     const R = this.rapier.RigidBodyType;
     if (on) {
@@ -280,6 +345,7 @@ export class Vehicle {
   }
 
   placeAt(x: number, z: number, yaw: number): void {
+    this.endFlight();
     const half = yaw * 0.5;
     const rot = { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) };
     const pos = { x, y: this.ai ? this.restHeight : this.restHeight + 0.08, z };
@@ -398,6 +464,7 @@ export class Vehicle {
 
   /** Reaparece el vehículo en su lugar inicial si se cayó fuera del mapa. */
   respawn(): void {
+    this.endFlight();
     const s = this.spec;
     const startY = s.groundClearance + s.height * 0.5 + 0.08;
     const halfYaw = this.spawn.yaw * 0.5;

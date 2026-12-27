@@ -161,6 +161,18 @@ export const PIECE_BOXES: Partial<Record<PieceId, readonly LocalBox[]>> = {
     { x: 0, y: 0.85, z: 1.65, hx: 0.09, hy: 0.85, hz: 0.09 },
   ],
   palm_tree: [{ x: 0, y: 1.8, z: 0, hx: 0.22, hy: 1.8, hz: 0.22 }],
+  // Base militar. El hangar (frente abierto en +Z) deja entrar vehículos: dos muros, fondo y techo.
+  mil_hangar: [
+    { x: -4.6, y: 1.5, z: 0, hx: 0.2, hy: 1.5, hz: 4.6 },
+    { x: 4.6, y: 1.5, z: 0, hx: 0.2, hy: 1.5, hz: 4.6 },
+    { x: 0, y: 2.2, z: -4.5, hx: 4.6, hy: 2.2, hz: 0.15 },
+    { x: 0, y: 3.9, z: 0, hx: 4.6, hy: 0.5, hz: 4.6 },
+  ],
+  mil_tower: [
+    { x: 0, y: 2.6, z: 0, hx: 1.2, hy: 2.6, hz: 1.2 },
+    { x: 0, y: 6.3, z: 0, hx: 1.95, hy: 1.1, hz: 1.95 },
+  ],
+  mil_fence: [{ x: 0, y: 0.8, z: 0, hx: 3, hy: 0.8, hz: 0.08 }],
 };
 
 /** Datos de una pieza: modelo, colisiones locales, sombras y variantes de color por instancia. */
@@ -247,4 +259,11 @@ export const CITY_PIECES: Record<PieceId, PieceDef> = {
   beach_towel: def('beach_towel', false, BEACH_COLORS),
   beach_volleyball_net: def('beach_volleyball_net', true),
   palm_tree: def('palm_tree', true),
+  // Base militar
+  mil_ground: greybox('mil_ground', false),
+  mil_runway: greybox('mil_runway', false),
+  mil_runway_end: greybox('mil_runway_end', false),
+  mil_hangar: def('mil_hangar', true, undefined, true),
+  mil_tower: def('mil_tower', true, undefined, true),
+  mil_fence: def('mil_fence', true),
 };

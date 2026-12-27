@@ -223,6 +223,19 @@ body[data-ready='true'] .loading {
   background: #f6c4b8;
 }
 
+.btn-cannon {
+  right: 92px;
+  bottom: 92px;
+  width: 76px;
+  height: 76px;
+  background: #f5dca0;
+}
+
+.driving-buttons:not([data-mode='tank']) .btn-cannon,
+.driving-buttons[data-mode='plane'] :is(.btn-accel, .btn-brake) {
+  display: none;
+}
+
 /* ---------- HUD del arma (H6) ---------- */
 .weapon-hud {
   position: fixed;
