@@ -91,7 +91,7 @@ export const POLICE = {
   /** Por debajo de esta distancia prioriza atraparlo cuerpo a cuerpo (m). */
   shootMinRange: 2.2,
   /** Tiempo entre disparos de un pingüino policía (s). */
-  shootCooldown: 0.95,
+  shootCooldown: 1.25,
   /** Retardo inicial al avistar al criminal antes del primer disparo (s). */
   shootWindup: 0.35,
   /** Pingüino policía: plumaje y gorrita. */

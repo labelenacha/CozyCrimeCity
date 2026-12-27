@@ -116,7 +116,7 @@ export class StartScreen {
     this.el.setAttribute('aria-label', 'CozyCrimeCity — Pantalla de inicio');
 
     const controlsHint = opts.coarse
-      ? 'Joystick izquierdo para moverte · Botones táctiles para disparar, saltar y robar autos'
+      ? 'Izquierda: mover (a fondo, corre) · Derecha: toca o arrastra para disparar · Botones: saltar y autos'
       : 'WASD: mover · Clic / K: disparar · Q: cambiar arma · E/F: autos · Espacio: saltar';
 
     this.el.innerHTML = `

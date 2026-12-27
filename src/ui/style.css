@@ -136,6 +136,15 @@ body[data-ready='true'] .loading {
   opacity: 0.96;
 }
 
+/* Mitad derecha: el stick de apuntar solo se ve mientras se usa. */
+.aim-zone {
+  left: 50%;
+}
+
+.aim-zone .stick-base:not(.active) {
+  opacity: 0;
+}
+
 .stick-knob {
   position: absolute;
   left: 50%;
@@ -186,14 +195,6 @@ body[data-ready='true'] .loading {
   background: #f9dfa0;
 }
 
-.btn-run {
-  right: 104px;
-  bottom: 6px;
-  width: 72px;
-  height: 72px;
-  background: #c2e0ec;
-}
-
 .touch-buttons.hidden {
   display: none;
 }
@@ -204,31 +205,6 @@ body[data-ready='true'] .loading {
   width: 66px;
   height: 66px;
   background: #f5c6b8;
-}
-
-.btn-attack {
-  right: 92px;
-  bottom: 92px;
-  width: 70px;
-  height: 70px;
-  background: #e1d4f4;
-}
-
-.btn-shoot {
-  right: 186px;
-  bottom: 28px;
-  width: 76px;
-  height: 76px;
-  background: #d2ecf5;
-}
-
-.btn-switch {
-  right: 176px;
-  bottom: 116px;
-  width: 58px;
-  height: 58px;
-  font-size: 0.68rem;
-  background: #f9d9e4;
 }
 
 .btn-accel {

@@ -101,9 +101,13 @@ export class Input {
   /** Estado de los controles táctiles. */
   private virtualMove: Vec2 = { x: 0, y: 0 };
   private readonly virtualHeld = new Set<ButtonAction>();
+  /** Dirección del stick de apuntar, en pantalla (x derecha, y arriba), magnitud 0..1. */
+  private virtualAim: Vec2 | null = null;
+  /** Si lo último que apuntó fue un dedo y no el mouse. */
+  touchAim = false;
   /** Clic izquierdo mantenido sobre el canvas. */
   private mouseShoot = false;
-  /** Última posición del mouse sobre el canvas (px) y cuándo se movió (s). */
+  /** Última posición del mouse o toque sobre el canvas (px) y cuándo se apuntó por última vez (s). */
   private mousePos: Vec2 = { x: 0, y: 0 };
   private mouseMovedAt = -Infinity;
 
@@ -135,10 +139,16 @@ export class Input {
 
   /**
    * Posición del mouse en el canvas (px) si se movió hace poco (`now` en s, reloj de
-   * `performance.now()`); si no, `null` y el juego usa el apuntado asistido. Nunca con toques.
+   * `performance.now()`); si no, `null` y el juego usa el apuntado asistido.
+   * También vale para un toque corto de `tapShoot`.
    */
   pointer(now: number): Vec2 | null {
     return now - this.mouseMovedAt <= AIM.mouseMemory ? { ...this.mousePos } : null;
+  }
+
+  /** Dirección del stick de apuntar mientras dispara o hasta poco después de soltarlo; si no, `null`. */
+  aimDirection(now: number): Vec2 | null {
+    return this.virtualHeld.has('shoot') || now - this.mouseMovedAt <= AIM.mouseMemory ? this.virtualAim : null;
   }
 
   /** Estado continuo (movimiento y botones mantenidos). Llamar una vez por paso de simulación. */
@@ -163,6 +173,26 @@ export class Input {
   /** Joystick virtual: dirección en pantalla (x derecha, y arriba), magnitud 0..1. */
   setVirtualMove(move: Vec2): void {
     this.virtualMove = move;
+  }
+
+  /** Stick de apuntar: dispara hacia `dir` mientras no sea cero. */
+  setVirtualAim(dir: Vec2): void {
+    const active = dir.x !== 0 || dir.y !== 0;
+    if (active) {
+      this.virtualAim = dir;
+      this.touchAim = true;
+      this.mouseMovedAt = performance.now() / 1000;
+    }
+    this.setVirtualButton('shoot', active);
+  }
+
+  /** Toque corto: un disparo hacia ese punto de la pantalla (px). */
+  tapShoot(point: Vec2): void {
+    this.mousePos = point;
+    this.mouseMovedAt = performance.now() / 1000;
+    this.virtualAim = null;
+    this.touchAim = true;
+    this.pressedLatch.add('shoot');
   }
 
   /** Botón virtual presionado o soltado. */
@@ -233,6 +263,8 @@ export class Input {
     const rect = typeof this.pointerTarget?.getBoundingClientRect === 'function' ? this.pointerTarget.getBoundingClientRect() : null;
     this.mousePos = { x: p.clientX - (rect?.left ?? 0), y: p.clientY - (rect?.top ?? 0) };
     this.mouseMovedAt = performance.now() / 1000;
+    this.virtualAim = null;
+    this.touchAim = false;
   };
 
   private readonly onPointerDown = (e: Event): void => {

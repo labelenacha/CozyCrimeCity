@@ -69,6 +69,15 @@ describe('arsenal', () => {
     expect(a.reloading).toBe(0);
   });
 
+  it('al agotar un arma pasa sola a otra con munición', () => {
+    const a = createArsenal();
+    giveWeapon(a, 'bazooka');
+    a.current = 'bazooka';
+    a.ammo.bazooka = { mag: 0, reserve: 0 };
+    expect(stepArsenal(a, { ...NONE, shoot: true }, DT)).toBe('click');
+    expect(a.current).toBe('pistol');
+  });
+
   it('sin munición hace clic y no recarga', () => {
     const a = createArsenal();
     a.ammo.pistol.mag = 0;
@@ -121,6 +130,7 @@ describe('molotov y katana', () => {
     const a = createArsenal();
     giveWeapon(a, 'molotov');
     a.current = 'molotov';
+    a.ammo.pistol = { mag: 0, reserve: 0 }; // si no, al agotarse pasaría a la pistola
     const thrown = run(a, 6, { ...NONE, shoot: true }).filter((r) => r === 'fired').length;
     expect(thrown).toBe(WEAPONS.molotov.magazine + WEAPONS.molotov.startReserve);
   });
