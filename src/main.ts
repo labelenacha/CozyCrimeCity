@@ -11,6 +11,7 @@ import { PLAYER_ATTACK, RETALIATE, type BodyZone } from './data/combat';
 import { POPULATION } from './data/npcs';
 import { BASIC_WEAPON, WEAPONS, type WeaponId } from './data/weapons';
 import { type VehicleSpawnDef } from './data/vehicles';
+import { CHARACTERS } from './data/online';
 import { PLAYER_LOCOMOTION, PLAYER_MODEL_HEIGHT, PLAYER_MODEL_URL } from './data/player';
 import { PLAYER_CENTER_HEIGHT, Player } from './entities/player';
 import { Vehicle } from './entities/vehicle';
@@ -81,6 +82,8 @@ declare global {
       steps(): number;
       clip(): string | null;
       clips(): string[];
+      /** Alto del modelo del jugador (m): cambia según el personaje. */
+      modelHeight(): number;
       teleport(x: number, y: number, z: number): void;
       /** Draw calls del último cuadro (sombras incluidas). */
       drawCalls(): number;
@@ -295,12 +298,14 @@ async function boot(): Promise<void> {
   const input = new Input(window, renderer.domElement);
   const stage = createStage(sea?.shoreZ);
   const rig = new IsoCameraRig();
-  const [cat, city, vehicleLib, weaponModels] = await Promise.all([
+  const [catModel, city, vehicleLib, weaponModels] = await Promise.all([
     CatModel.load(import.meta.env.BASE_URL + PLAYER_MODEL_URL, PLAYER_MODEL_HEIGHT),
     CityRenderer.build(layout, new ModelLibrary(import.meta.env.BASE_URL)),
     VehicleModelLibrary.loadAll(import.meta.env.BASE_URL),
     loadWeaponModels(import.meta.env.BASE_URL),
   ]);
+  /** El personaje propio: el gatito, o el elegido al entrar en línea. */
+  let cat = catModel;
   const nav = buildNavGraph(grid);
   const navDebug = buildNavDebug(nav);
   stage.scene.add(city.root, navDebug);
@@ -1003,7 +1008,12 @@ async function boot(): Promise<void> {
     weaponModels,
     coarse,
     onJoin: async (name, character) => {
-      const net = await connect(name, character);
+      const c = CHARACTERS.find((o) => o.id === character) ?? CHARACTERS[0];
+      const model = await CatModel.load(import.meta.env.BASE_URL + c.model, c.height);
+      const net = await connect(name, c.id);
+      cat.root.removeFromParent();
+      cat = model;
+      stage.scene.add(cat.root);
       // En línea no hay NPCs ni ganado: solo jugadores, armas y autos.
       for (const a of life.livestock.animals) a.gone = true;
       syncLivestockColliders();
@@ -1681,6 +1691,7 @@ async function boot(): Promise<void> {
     steps: () => steps,
     clip: () => cat.currentClip,
     clips: () => cat.clipNames,
+    modelHeight: () => cat.size.y,
     teleport: (x, y, z) => player.teleport({ x, y, z }),
     drawCalls: () => drawCalls,
     cityDrawCalls: () => cityDrawCalls,
