@@ -22,9 +22,11 @@ const DRIVE_BUTTONS: readonly ButtonDef[] = [
   { action: 'accelerate', label: 'Acelerar', className: 'btn-accel' },
   { action: 'brake', label: 'Frenar', className: 'btn-brake' },
   { action: 'interact', label: 'Bajar', className: 'btn-action' },
+  { action: 'shoot', label: 'Disparar', className: 'btn-cannon' },
 ];
 
-export type TouchMode = 'foot' | 'driving';
+/** `tank` suma el botón del cañón; en `plane` basta el stick (el CSS oculta los botones según `data-mode`). */
+export type TouchMode = 'foot' | 'driving' | 'tank' | 'plane';
 
 /**
  * Controles táctiles sobre el canvas: joystick flotante en la mitad izquierda
@@ -108,11 +110,13 @@ export class TouchControls {
     if (this.mode === mode) return;
     this.mode = mode;
     this.footGroup.classList.toggle('hidden', mode !== 'foot');
-    this.driveGroup.classList.toggle('hidden', mode !== 'driving');
+    this.driveGroup.classList.toggle('hidden', mode === 'foot');
+    this.driveGroup.dataset.mode = mode;
     // Suelta botones virtuales del modo anterior para evitar que queden pegados.
     this.input.setVirtualButton('jump', false);
     this.input.setVirtualButton('accelerate', false);
     this.input.setVirtualButton('brake', false);
+    this.input.setVirtualButton('shoot', false);
   }
 
   /** Actualiza la etiqueta del botón de acción a pie (p. ej. "Subir" o "Robar" cerca de un auto). */
@@ -170,7 +174,7 @@ export class TouchControls {
 
   private readonly onAimDown = (e: PointerEvent): void => {
     // Manejando no se dispara.
-    if (this.aimPointerId !== null || this.mode === 'driving') return;
+    if (this.aimPointerId !== null || this.mode !== 'foot') return;
     e.preventDefault();
     this.aimPointerId = e.pointerId;
     this.aimZone.setPointerCapture(e.pointerId);

@@ -223,6 +223,19 @@ body[data-ready='true'] .loading {
   background: #f6c4b8;
 }
 
+.btn-cannon {
+  right: 92px;
+  bottom: 92px;
+  width: 76px;
+  height: 76px;
+  background: #f5dca0;
+}
+
+.driving-buttons:not([data-mode='tank']) .btn-cannon,
+.driving-buttons[data-mode='plane'] :is(.btn-accel, .btn-brake) {
+  display: none;
+}
+
 /* ---------- HUD del arma (H6) ---------- */
 .weapon-hud {
   position: fixed;
@@ -944,6 +957,8 @@ body[data-screen='title'] .caught-banner {
 
 .start-characters {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
   align-items: center;
   margin: 0;
@@ -968,6 +983,19 @@ body[data-screen='title'] .caught-banner {
   border-radius: 999px;
   background: var(--paper);
   cursor: pointer;
+}
+
+/* Teléfonos chicos en horizontal: los cuatro en una sola fila, para no empujar «Entrar» fuera. */
+@media (max-width: 640px) {
+  .start-characters {
+    gap: 5px;
+  }
+  .start-characters legend {
+    display: none;
+  }
+  .start-characters span {
+    padding: 7px 10px;
+  }
 }
 
 .start-characters input:checked + span {

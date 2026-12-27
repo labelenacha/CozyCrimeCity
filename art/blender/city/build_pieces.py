@@ -570,6 +570,9 @@ def main() -> dict:
         'farm_windmill': buildings.build_farm_windmill,
         'ind_silo': buildings.build_ind_silo,
         'police_station': buildings.build_police_station,
+        'mil_hangar': buildings.build_mil_hangar,
+        'mil_tower': buildings.build_mil_tower,
+        'mil_fence': buildings.build_mil_fence,
     }
     for name, builder in fixed_buildings.items():
         col = collection(name)
