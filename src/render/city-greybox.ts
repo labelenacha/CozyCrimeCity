@@ -601,6 +601,48 @@ function policeStationParts(): PiecePart[] {
   return toParts(layers);
 }
 
+/** Losa de la base; la pista suma borde blanco (−X), media línea central (+X) y, en las puntas, cebra. */
+function milGroundParts(kind: 'ground' | 'runway' | 'end'): PiecePart[] {
+  const layers: Layers = new Map();
+  layer(layers, kind === 'ground' ? PALETTE.indConcrete : PALETTE.asphalt).push(box(0, 0, CELL, CELL, CURB, 0));
+  const top = CURB + 0.012;
+  if (kind === 'ground') {
+    layer(layers, PALETTE.stoneDark).push(plane(0, HALF - 0.03, CELL, 0.06, top), plane(HALF - 0.03, 0, 0.06, CELL, top));
+    return toParts(layers);
+  }
+  const paint = layer(layers, PALETTE.crosswalk);
+  paint.push(plane(-HALF + 0.35, 0, 0.16, CELL, top));
+  if (kind === 'end') for (let i = 0; i < 4; i++) paint.push(plane(-1.75 + i * 1.2, 0, 0.55, 3.8, top));
+  else paint.push(plane(HALF - 0.08, 0, 0.16, 3, top));
+  return toParts(layers);
+}
+
+function milHangarParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  layer(layers, PALETTE.milOlive).push(
+    box(-4.6, 0, 0.4, 9.2, 3, 0),
+    box(4.6, 0, 0.4, 9.2, 3, 0),
+    box(0, -4.5, 9.2, 0.3, 4.4, 0),
+    box(0, 0, 9.4, 9.4, 1, 3.4),
+  );
+  return toParts(layers);
+}
+
+function milTowerParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  layer(layers, PALETTE.windmillStone).push(box(0, 0, 2.4, 2.4, 5.2, 0));
+  layer(layers, PALETTE.windowGlass).push(box(0, 0, 3.6, 3.6, 1.4, 5.4));
+  layer(layers, PALETTE.milOlive).push(box(0, 0, 3.9, 3.9, 0.3, 5.1), box(0, 0, 4, 4, 0.4, 6.8));
+  return toParts(layers);
+}
+
+function milFenceParts(): PiecePart[] {
+  const layers: Layers = new Map();
+  layer(layers, PALETTE.metalDark).push(...[-2.9, 0, 2.9].map((x) => box(x, 0, 0.12, 0.12, 1.6, 0)));
+  layer(layers, PALETTE.metalLight).push(...[0.4, 0.9, 1.4].map((y) => box(0, 0, 6, 0.05, 0.07, y)));
+  return toParts(layers);
+}
+
 /** Geometría greybox de una pieza, en coordenadas locales (base en y = 0, centrada en X/Z, frente +Z). */
 export function greyboxParts(id: PieceId): PiecePart[] {
   switch (id) {
@@ -666,5 +708,17 @@ export function greyboxParts(id: PieceId): PiecePart[] {
       return beachVolleyballNetParts();
     case 'palm_tree':
       return palmTreeParts();
+    case 'mil_ground':
+      return milGroundParts('ground');
+    case 'mil_runway':
+      return milGroundParts('runway');
+    case 'mil_runway_end':
+      return milGroundParts('end');
+    case 'mil_hangar':
+      return milHangarParts();
+    case 'mil_tower':
+      return milTowerParts();
+    case 'mil_fence':
+      return milFenceParts();
   }
 }

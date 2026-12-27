@@ -68,7 +68,8 @@ test('el barrio se dibuja instanciado y con pocas draw calls', async ({ page }) 
   const stats = await page.evaluate(() => window.__ccc!.cityStats());
   expect(stats.instances).toBeGreaterThan(64);
   expect(stats.meshes).toBeGreaterThan(0);
-  expect(stats.meshes).toBeLessThan(80);
+  // Total del mapa (con la base, 180 m de costa en tramos); lo que se dibuja por cuadro se limita abajo.
+  expect(stats.meshes).toBeLessThan(100);
   await expect.poll(() => page.evaluate(() => window.__ccc!.drawCalls())).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.__ccc!.drawCalls())).toBeLessThan(100);
 });

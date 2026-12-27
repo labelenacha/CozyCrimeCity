@@ -65,6 +65,11 @@ pub struct Rules {
     pub blast_damage: f32,
     pub car_blast_radius: f32,
     pub car_blast_damage: f32,
+    /// Desmembramiento: peso de cada zona del cuerpo, en el orden de `ZONES` de `protocol.ts`.
+    pub zone_weight: [f32; 6],
+    pub tear_hits: u32,
+    pub explosive_parts: usize,
+    pub shatter_speed: f32,
 }
 
 #[derive(Clone, Deserialize)]

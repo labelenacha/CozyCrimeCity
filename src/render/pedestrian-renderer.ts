@@ -10,7 +10,7 @@ import { VOLLEY_HOP_TIME } from '../systems/beach-volleyball';
 import { HOP_TIME, isOneLegged, TOWEL_HEIGHT, type PedAnim, type Pedestrian, type PedestrianSystem } from '../systems/pedestrians';
 import { BodyModel, FLESH_COLOR, makePiece, PART_IDS, type BodyPiece, type PartId } from './body-parts';
 import { blobTexture } from './blob-shadow';
-import { applyDrivingPose, buildDriverRig, raiseArms, type DriverRig, type DrivingPoseInput } from './cat-model';
+import { applyDrivingPose, buildDriverRig, raiseArms, type CatModel, type DriverRig, type DrivingPoseInput } from './cat-model';
 import { toonGradient, toonMaterial } from './materials';
 import { PALETTE } from './palette';
 
@@ -42,13 +42,23 @@ interface PedVisual {
   /** Malla y contorno, a los que se les quitan las partes perdidas. */
   readonly meshes: readonly THREE.SkinnedMesh[];
   readonly bones: ReadonlyMap<string, THREE.Object3D>;
-  lostCount: number;
   /** Esqueleto de la pose sentada, solo si está manejando. */
   rig: DriverRig | null;
   /** Animación limpia de cada hueso, sin las poses que se suman encima. */
   readonly cleanPose: Map<THREE.Object3D, THREE.Quaternion>;
   /** Marcas de bala ya ubicadas (mismo orden que `bulletMarks`). */
   readonly marks: ReturnType<BodyModel['placeMark']>[];
+}
+
+/** Heridas visibles de un cuerpo. */
+export type Wounds = Pick<Pedestrian, 'lost' | 'bulletMarks'>;
+
+/** Gatito de un jugador en línea, para dibujarle heridas y barra de vida como a un NPC. */
+export interface PlayerCat {
+  readonly model: CatModel;
+  readonly wounds: Wounds;
+  readonly hp: number;
+  readonly maxHp: number;
 }
 
 /** NPC al volante: se dibuja sentado en `seat`, con la orientación del vehículo. */
@@ -269,7 +279,6 @@ export class PedestrianRenderer {
       currentClip: null,
       meshes: [...skinned, ...hulls],
       bones,
-      lostCount: 0,
       rig: driving ? buildDriverRig(group, cloned) : null,
       cleanPose: new Map([...bones.values()].map((b) => [b, b.quaternion.clone()])),
       marks: [],
@@ -359,6 +368,20 @@ export class PedestrianRenderer {
       }
     }
 
+    this.flush();
+  }
+
+  /** Heridas y barras de los jugadores: después de `sync` y con los gatitos ya en su pose del cuadro. */
+  drawPlayers(cats: readonly PlayerCat[]): void {
+    for (const { model, wounds, hp, maxHp } of cats) {
+      const { x, y, z } = model.root.position;
+      if (hp > 0 && hp < maxHp) this.drawHpBar({ x, y, z, hp, maxHp }, 1);
+      this.drawWounds(wounds, model.wounded, model.body);
+    }
+    this.flush();
+  }
+
+  private flush(): void {
     for (const [k, mesh] of Object.entries(this.parts)) {
       mesh.count = this.counts[k]!;
       mesh.visible = mesh.count > 0;
@@ -710,13 +733,11 @@ export class PedestrianRenderer {
   }
 
   /** Quita de la malla lo que perdió y dibuja carne en los cortes y agujeros de bala, siguiendo los huesos. */
-  private drawWounds(p: Pedestrian, vis: PedVisual, body: BodyModel): void {
-    if (p.bulletHits === 0) return;
-    if (vis.lostCount !== p.lost.size) {
-      vis.lostCount = p.lost.size;
-      const geo = body.geometryWithout(p.lost);
-      for (const m of vis.meshes) m.geometry = geo;
-    }
+  private drawWounds(p: Wounds, vis: Pick<PedVisual, 'group' | 'meshes' | 'bones' | 'marks'>, body: BodyModel): void {
+    const geo = body.geometryWithout(p.lost);
+    for (const m of vis.meshes) m.geometry = geo;
+    vis.marks.length = Math.min(vis.marks.length, p.bulletMarks.length);
+    if (p.lost.size + p.bulletMarks.length === 0) return;
     vis.group.updateMatrixWorld(true);
     for (const zone of p.lost) {
       const stump = body.parts.get(zone)!.stump;
@@ -728,7 +749,7 @@ export class PedestrianRenderer {
     });
   }
 
-  private putOnBone(name: string, vis: PedVisual, at: { bone: string; local: THREE.Matrix4 }): void {
+  private putOnBone(name: string, vis: Pick<PedVisual, 'bones'>, at: { bone: string; local: THREE.Matrix4 }): void {
     const mesh = this.parts[name]!;
     const bone = vis.bones.get(at.bone);
     if (!bone || this.counts[name]! >= mesh.instanceMatrix.count) return;
@@ -736,7 +757,7 @@ export class PedestrianRenderer {
   }
 
   /** Barra de vida compacta sobre un NPC herido en pie (alineada con la cámara isométrica). */
-  private drawHpBar(p: Pedestrian, size: number): void {
+  private drawHpBar(p: Pick<Pedestrian, 'x' | 'y' | 'z' | 'hp' | 'maxHp'>, size: number): void {
     const ratio = Math.max(0.05, Math.min(1, p.hp / Math.max(1, p.maxHp)));
     const y = p.y + 1.18 * size;
     this.q.setFromEuler(this.e.set(0, Math.PI / 4, 0));

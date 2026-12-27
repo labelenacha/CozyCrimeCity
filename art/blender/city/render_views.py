@@ -31,6 +31,7 @@ PIECES = [
     'tree_autumn', 'street_lamp', 'bench', 'palm_tree',
     'beach_umbrella', 'beach_towel', 'beach_volleyball_net',
     'farm_fence', 'farm_pasture',
+    'mil_hangar', 'mil_tower', 'mil_fence',
 ]
 
 

@@ -8,6 +8,13 @@ REPO = Path(__file__).resolve().parents[3]
 MODELS = REPO / 'public/models/vehicles'
 CARS = ['car_compact', 'car_van', 'car_pickup', 'car_convertible', 'car_police']
 REQUIRED = {'body', 'body_tint', 'wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'}
+# Vehículos de la base militar (build_military.py): no todos llevan las 4 ruedas sueltas.
+MILITARY = {
+    'tank': {'body', 'body_tint'},
+    'quad': REQUIRED | {'steer', 'steer_body'},
+    'moto_military': {'body', 'body_tint', 'steer', 'wheel_front', 'wheel_rear'},
+    'plane': {'body', 'body_tint', 'wheel_fl', 'wheel_fr', 'prop'},
+}
 BUDGET = 5000
 
 
@@ -19,7 +26,7 @@ def validate(name: str) -> list[str]:
     names, verts, tris = inspect(gl, binary)
     errors: list[str] = []
 
-    req = set(REQUIRED)
+    req = set(MILITARY.get(name, REQUIRED))
     if name == 'car_police':
         req.add('siren')
     missing = req - names

@@ -215,16 +215,25 @@ body[data-ready='true'] .loading {
   background: #bfe6c8;
 }
 
-.driving-buttons.passenger :is(.btn-accel, .btn-brake) {
-  display: none;
-}
-
 .btn-brake {
   right: 104px;
   bottom: 6px;
   width: 72px;
   height: 72px;
   background: #f6c4b8;
+}
+
+.btn-cannon {
+  right: 92px;
+  bottom: 92px;
+  width: 76px;
+  height: 76px;
+  background: #f5dca0;
+}
+
+.driving-buttons:not([data-mode='tank']) .btn-cannon,
+.driving-buttons:is([data-mode='plane'], [data-mode='passenger']) :is(.btn-accel, .btn-brake) {
+  display: none;
 }
 
 /* ---------- HUD del arma (H6) ---------- */

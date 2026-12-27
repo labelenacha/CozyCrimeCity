@@ -75,4 +75,7 @@ export const PALETTE = {
   policeRed: '#e0625c',
   // Contorno marrón cálido estilo gato/diorama (casco invertido horneado en props)
   outlineBrown: '#5e301c',
+  // Base militar
+  milOlive: '#9aa878',
+  milOliveDark: '#6f7d57',
 } as const;

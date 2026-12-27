@@ -22,9 +22,11 @@ const DRIVE_BUTTONS: readonly ButtonDef[] = [
   { action: 'accelerate', label: 'Acelerar', className: 'btn-accel' },
   { action: 'brake', label: 'Frenar', className: 'btn-brake' },
   { action: 'interact', label: 'Bajar', className: 'btn-action' },
+  { action: 'shoot', label: 'Disparar', className: 'btn-cannon' },
 ];
 
-export type TouchMode = 'foot' | 'driving' | 'passenger';
+/** `tank` suma el botón del cañón; en `plane` basta el stick y en `passenger` solo se baja (el CSS oculta los botones según `data-mode`). */
+export type TouchMode = 'foot' | 'driving' | 'tank' | 'plane' | 'passenger';
 
 /**
  * Controles táctiles sobre el canvas: joystick flotante en la mitad izquierda
@@ -109,11 +111,12 @@ export class TouchControls {
     this.mode = mode;
     this.footGroup.classList.toggle('hidden', mode !== 'foot');
     this.driveGroup.classList.toggle('hidden', mode === 'foot');
-    this.driveGroup.classList.toggle('passenger', mode === 'passenger');
+    this.driveGroup.dataset.mode = mode;
     // Suelta botones virtuales del modo anterior para evitar que queden pegados.
     this.input.setVirtualButton('jump', false);
     this.input.setVirtualButton('accelerate', false);
     this.input.setVirtualButton('brake', false);
+    this.input.setVirtualButton('shoot', false);
   }
 
   /** Actualiza la etiqueta del botón de acción a pie (p. ej. "Subir" o "Robar" cerca de un auto). */

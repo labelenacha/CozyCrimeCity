@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { VEHICLES, isMotorcycleKind, type VehicleKind } from '../data/vehicles';
+import { VEHICLES, type VehicleKind } from '../data/vehicles';
 import type { Vehicle } from '../entities/vehicle';
 import { SEA_SURFACE_Y } from '../world/city/sea';
 import { BlobShadow } from './blob-shadow';
@@ -85,6 +85,8 @@ export class VehicleModel {
   private readonly wheelMeshes: THREE.Object3D[] = [];
   /** Barrita de luces de la patrulla (H7), que gira como una sirena de juguete. */
   private siren: THREE.Mesh | null = null;
+  /** Hélice de la avioneta. */
+  private prop: THREE.Mesh | null = null;
   /** Malla deformable de la carrocería + copia intacta de vértices y colores para abollar/restaurar. */
   private bodyMesh: THREE.Mesh | null = null;
   private basePositions: Float32Array | null = null;
@@ -120,15 +122,15 @@ export class VehicleModel {
 
   /** Asiento del conductor o del pasajero en el mundo, siguiendo la pose dibujada (llamar después de `sync`). */
   seatPosition(out: THREE.Vector3, passenger = false): THREE.Vector3 {
-    const { kind, height, seatOffset: o } = this.vehicle.spec;
-    // De pasajero: detrás en las motos; al lado en los autos.
+    const { height, hasRoof, flies, seatOffset: o } = this.vehicle.spec;
+    // De pasajero: al lado si el conductor va a un costado; si va al centro (motos, quad, avioneta), detrás.
     const x = passenger ? -o.x : o.x;
-    const z = passenger && isMotorcycleKind(kind) ? o.z - 0.36 : o.z;
+    const z = passenger && o.x === 0 && !hasRoof ? o.z - (flies ? 0.77 : 0.36) : o.z;
     return out.set(x, -height * 0.5 + o.y, z).applyQuaternion(this.root.quaternion).add(this.root.position);
   }
 
-  /** Actualiza posición interpolada, giro de ruedas, manubrio y línea de agua. */
-  sync(alpha: number, waterDepth = 0): void {
+  /** Actualiza posición interpolada, giro de ruedas, manubrio y línea de agua. `flightGround`: suelo bajo la avioneta en vuelo. */
+  sync(alpha: number, waterDepth = 0, flightGround: number | null = null): void {
     const v = this.vehicle;
     this.root.visible = v.active;
     this.shadow.mesh.visible = v.active && waterDepth <= 0.04;
@@ -157,6 +159,8 @@ export class VehicleModel {
 
     if (this.siren && !v.isExploded) this.siren.rotation.y += 0.18;
 
+    if (this.prop && !v.isExploded && v.occupiedBy !== 'none') this.prop.rotation.z += 0.55;
+
     if (this.appliedDentVersion !== v.damage.dentVersion) {
       this.applyDeformation();
       this.appliedDentVersion = v.damage.dentVersion;
@@ -174,7 +178,7 @@ export class VehicleModel {
       this.waterRingMat.opacity = Math.min(0.88, 0.35 + waterDepth * 0.95);
     } else {
       this.waterRing.visible = false;
-      this.shadow.update(this.root.position.x, groundY + 0.02, this.root.position.z, groundY, v.yaw);
+      this.shadow.update(this.root.position.x, groundY + 0.02, this.root.position.z, flightGround ?? groundY, v.yaw);
     }
   }
 
@@ -320,9 +324,10 @@ export class VehicleModel {
       .map((name) => ({ name, node: template.getObjectByName(name), isFront: name.startsWith('wheel_f') }))
       .filter((w): w is { name: 'wheel_fl' | 'wheel_fr' | 'wheel_rl' | 'wheel_rr'; node: THREE.Object3D; isFront: boolean } => !!w.node);
     const sirenNode = template.getObjectByName('siren');
+    const propNode = template.getObjectByName('prop');
 
     const excluded = new Set<THREE.Object3D>();
-    for (const n of [steerNode, rearWheelNode, sirenNode, ...wheelNodes4.map((w) => w.node)]) {
+    for (const n of [steerNode, rearWheelNode, sirenNode, propNode, ...wheelNodes4.map((w) => w.node)]) {
       if (n) excluded.add(n);
     }
 
@@ -414,6 +419,14 @@ export class VehicleModel {
           modelRoot.add(this.siren);
         }
       }
+    }
+
+    // 5. Hélice de la avioneta.
+    if (propNode) {
+      this.prop = mergedMesh(collectColoredGeos(propNode, this.vehicle.color, new Set(), true));
+      this.prop.position.copy(propNode.position);
+      this.prop.add(makeOutlineMesh(this.prop.geometry, outline));
+      modelRoot.add(this.prop);
     }
 
     this.root.add(modelRoot);

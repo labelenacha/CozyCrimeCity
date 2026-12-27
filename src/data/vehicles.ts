@@ -7,19 +7,24 @@ export type VehicleKind =
   | 'police'
   | 'scooter'
   | 'moto_sport'
-  | 'moto_cruiser';
+  | 'moto_cruiser'
+  // Base militar
+  | 'moto_military'
+  | 'quad'
+  | 'tank'
+  | 'plane';
 
 /** Los 4 autos civiles que circulan en el tráfico. */
 export const CAR_KINDS = ['compact', 'car_van', 'car_pickup', 'car_convertible'] as const;
 export type CarKind = (typeof CAR_KINDS)[number];
 
-/** Los 3 diseños de moto disponibles en el juego. */
+/** Los 3 diseños de moto del tráfico civil (la militar solo está en la base). */
 export const MOTORCYCLE_KINDS = ['scooter', 'moto_sport', 'moto_cruiser'] as const;
 export type MotorcycleKind = (typeof MOTORCYCLE_KINDS)[number];
 
 /** Indica si el tipo de vehículo corresponde a una moto (2 ruedas, liviana). */
 export function isMotorcycleKind(kind: VehicleKind): boolean {
-  return (MOTORCYCLE_KINDS as readonly string[]).includes(kind);
+  return kind === 'moto_military' || (MOTORCYCLE_KINDS as readonly string[]).includes(kind);
 }
 
 export interface Vec3Like {
@@ -74,7 +79,44 @@ export interface VehicleSpec {
   readonly colors: readonly string[];
   /** Ruta relativa en `public/` del modelo `.glb` (si existe; si no, usa greybox). */
   readonly model?: string;
+  /** Vida máxima propia; si falta, la de su categoría (`maxHpForVehicle`). */
+  readonly maxHp?: number;
+  /** Cañón al frente: distancia de la boca al centro (m), tiempo entre tiros (s) y retroceso (m/s). */
+  readonly cannon?: { readonly muzzle: number; readonly cooldown: number; readonly kick: number };
+  /** Vuela: la maneja `src/systems/flying.ts` en vez del controlador de ruedas. */
+  readonly flies?: boolean;
 }
+
+/** Vuelo de la avioneta (m, m/s, rad/s). */
+export const FLIGHT = {
+  /** Altura de crucero: por encima de la torre de control (8 m). */
+  cruise: 10,
+  maxSpeed: 12,
+  glideSpeed: 5.5,
+  taxiSpeed: 2.5,
+  takeoffSpeed: 7,
+  accel: 4,
+  brake: 6,
+  climbRate: 2.4,
+  descendRate: 2.2,
+  /** Subida rápida si hay un edificio al frente. */
+  escapeRate: 8,
+  turnRate: 1.8,
+  /** Aire libre que deja sobre lo que tiene al frente. */
+  clearance: 1,
+  /** Altura mínima mientras busca dónde aterrizar. */
+  holdHeight: 2.6,
+  /** Metros libres que pide después de tocar el suelo. */
+  landingRoll: 6,
+  /** Muestreo del suelo al frente: cada cuánto y a cuánto de cada lado. */
+  probeStep: 2,
+  probeSide: 1.9,
+  /** Segundos que recuerda un obstáculo; debe cubrir `probeStep / glideSpeed`. */
+  obstacleMemory: 0.5,
+  /** Lo más alto que tolera al aterrizar (cordones y arena). */
+  maxLandingBump: 0.4,
+  edgeMargin: 9,
+} as const;
 
 export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
   compact: {
@@ -333,6 +375,137 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     exitOffset: { x: 1.15, y: 0.15, z: 0 },
     colors: ['#9bc7d8', '#e5987e', '#a7cfa8', '#f5dca0'],
     model: 'models/vehicles/moto_cruiser.glb',
+  },
+  moto_military: {
+    kind: 'moto_military',
+    name: 'Moto Militar',
+    width: 0.86,
+    height: 0.52,
+    length: 1.94,
+    groundClearance: 0.17,
+    wheelRadius: 0.25,
+    wheelWidth: 0.18,
+    trackHalfWidth: 0.42,
+    frontAxleZ: 0.66,
+    rearAxleZ: -0.60,
+    mass: 230,
+    maxSpeed: 17.5,
+    maxReverseSpeed: 4.5,
+    engineForce: 4600,
+    brakeForce: 52,
+    maxSteerRad: 0.6,
+    grip: 1.0,
+    driftGrip: 0.29,
+    restitution: 0.05,
+    suspensionRestLength: 0.2,
+    suspensionStiffness: 40,
+    suspensionCompression: 4.0,
+    suspensionRelaxation: 4.6,
+    seats: 2,
+    hasRoof: false,
+    seatOffset: { x: 0, y: 0.38, z: -0.22 },
+    exitOffset: { x: 1.15, y: 0.15, z: 0 },
+    colors: ['#9aa878', '#c9b68a'],
+    model: 'models/vehicles/moto_military.glb',
+  },
+  quad: {
+    kind: 'quad',
+    name: 'Quad Militar',
+    width: 0.96,
+    height: 0.5,
+    length: 1.6,
+    groundClearance: 0.2,
+    wheelRadius: 0.27,
+    wheelWidth: 0.24,
+    trackHalfWidth: 0.42,
+    frontAxleZ: 0.54,
+    rearAxleZ: -0.5,
+    mass: 260,
+    maxSpeed: 15.5,
+    maxReverseSpeed: 5.0,
+    engineForce: 5200,
+    brakeForce: 60,
+    maxSteerRad: 0.62,
+    grip: 1.0,
+    driftGrip: 0.36,
+    restitution: 0.05,
+    suspensionRestLength: 0.2,
+    suspensionStiffness: 40,
+    suspensionCompression: 4.0,
+    suspensionRelaxation: 4.6,
+    seats: 2,
+    hasRoof: false,
+    seatOffset: { x: 0, y: 0.46, z: -0.20 },
+    exitOffset: { x: 1.15, y: 0.15, z: 0 },
+    colors: ['#9aa878', '#c9b68a'],
+    model: 'models/vehicles/quad.glb',
+  },
+  tank: {
+    kind: 'tank',
+    name: 'Tanque Cozy',
+    width: 2.05,
+    height: 0.8,
+    length: 3.2,
+    groundClearance: 0.3,
+    wheelRadius: 0.3,
+    wheelWidth: 0.42,
+    trackHalfWidth: 0.8,
+    frontAxleZ: 1.1,
+    rearAxleZ: -1.1,
+    mass: 3600,
+    maxSpeed: 7.5,
+    maxReverseSpeed: 4.0,
+    engineForce: 26000,
+    brakeForce: 420,
+    maxSteerRad: 0.7,
+    grip: 1.0,
+    driftGrip: 0.6,
+    restitution: 0.05,
+    suspensionRestLength: 0.2,
+    suspensionStiffness: 60,
+    suspensionCompression: 5.0,
+    suspensionRelaxation: 5.6,
+    seats: 2,
+    hasRoof: true,
+    seatOffset: { x: 0, y: 0.3, z: 0 },
+    exitOffset: { x: 1.75, y: 0.15, z: 0 },
+    colors: ['#9aa878', '#c9b68a'],
+    model: 'models/vehicles/tank.glb',
+    maxHp: 1600,
+    cannon: { muzzle: 2.5, cooldown: 1.6, kick: 1.2 },
+  },
+  plane: {
+    kind: 'plane',
+    name: 'Avioneta Cozy',
+    width: 1.3,
+    height: 0.66,
+    length: 3.6,
+    groundClearance: 0.4,
+    wheelRadius: 0.24,
+    wheelWidth: 0.17,
+    trackHalfWidth: 0.66,
+    frontAxleZ: 0.56,
+    rearAxleZ: -1.2,
+    mass: 420,
+    maxSpeed: 12,
+    maxReverseSpeed: 3.0,
+    engineForce: 3000,
+    brakeForce: 60,
+    maxSteerRad: 0.4,
+    grip: 1.0,
+    driftGrip: 0.6,
+    restitution: 0.05,
+    suspensionRestLength: 0.24,
+    suspensionStiffness: 42,
+    suspensionCompression: 4.2,
+    suspensionRelaxation: 4.8,
+    seats: 2,
+    hasRoof: false,
+    seatOffset: { x: 0, y: 0.6, z: 0 },
+    exitOffset: { x: 1.4, y: 0.15, z: -0.9 },
+    colors: ['#f7d58b', '#9bc7d8', '#f2a699'],
+    model: 'models/vehicles/plane.glb',
+    flies: true,
   },
 };
 

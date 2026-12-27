@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { PLAYER_ATTACK } from '../data/combat';
+import { PLAYER_ATTACK, type BodyZone } from '../data/combat';
 import { PLAYER_LOCOMOTION } from '../data/player';
 import { WEAPONS, type WeaponId } from '../data/weapons';
 import type { AnimState } from '../systems/locomotion';
+import { isOneLegged } from '../systems/pedestrians';
 import { BlobShadow } from './blob-shadow';
 import { CatModel, type DrivingPoseInput } from './cat-model';
 
@@ -14,6 +15,7 @@ export interface AvatarPose {
   anim: AnimState;
   weapon: WeaponId;
   down: boolean;
+  lost: ReadonlySet<BodyZone>;
   /** Si va en un vehículo: asiento, giro y pose; `hidden` cuando el techo lo tapa; `place` 0 es el conductor. */
   seat: { position: THREE.Vector3; quaternion: THREE.Quaternion; pose: DrivingPoseInput; hidden: boolean; place: number } | null;
 }
@@ -21,7 +23,7 @@ export interface AvatarPose {
 /** El personaje de otro jugador, con su nombre encima. */
 export class Avatar {
   readonly root = new THREE.Group();
-  private model: CatModel | null = null;
+  model: CatModel | null = null;
   private readonly shadow = new BlobShadow(0.3, 0.26);
   private readonly label: THREE.Sprite;
   private readonly held = new Map<WeaponId, THREE.Object3D>();
@@ -71,6 +73,7 @@ export class Avatar {
       m.root.position.x += Math.sin(p.facing) * bump;
       m.root.position.z += Math.cos(p.facing) * bump;
       layDown(m.root, p.facing, p.down);
+      if (!p.down) hopOnOneLeg(m.root, p.lost, p.anim);
     }
     const weapon = p.seat || p.down ? null : p.weapon;
     m.hold(weapon && this.weapon(weapon), weapon);
@@ -104,6 +107,14 @@ export class Avatar {
 export function layDown(root: THREE.Object3D, facing: number, down: boolean): void {
   root.rotation.set(down ? -Math.PI / 2 : 0, facing, 0, 'YXZ');
   if (down) root.position.y += 0.18;
+}
+
+/** Sin una pierna avanza a saltitos, cargado sobre la que le queda (como los peatones). */
+export function hopOnOneLeg(root: THREE.Object3D, lost: ReadonlySet<BodyZone>, anim: AnimState): void {
+  if (!isOneLegged({ lost }) || (anim !== 'walk' && anim !== 'run')) return;
+  const t = performance.now() / 1000;
+  root.position.y += Math.abs(Math.sin(t * 7)) * 0.17;
+  root.rotation.z += (lost.has('leg_l') ? 1 : -1) * 0.16 + Math.sin(t * 7) * 0.08;
 }
 
 function disposeTree(root: THREE.Object3D): void {

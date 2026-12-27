@@ -1,14 +1,20 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import type { BodyZone } from '../data/combat';
 import type { VehicleKind } from '../data/vehicles';
 import { BASIC_WEAPON, type WeaponId } from '../data/weapons';
 import type { AnimState } from '../systems/locomotion';
+import { BodyModel, type BodyPiece } from './body-parts';
 import { toonGradient } from './materials';
 
 /** Contorno marrón del gato (casco invertido), como en la hoja de referencia. */
 const OUTLINE_COLOR = '#502817';
 /** Grosor del contorno en metros del modelo (antes de normalizar el alto). */
 const OUTLINE_WIDTH = 0.011;
+
+/** Modelos cortados en partes, por archivo: todos los que usan el mismo comparten las mallas. */
+const bodies = new Map<string, BodyModel>();
 
 interface ArmRig {
   upper: THREE.Object3D;
@@ -148,6 +154,8 @@ function getDrivingPoseConfig(kind: VehicleKind): DrivingPoseConfig {
   if (kind === 'scooter' || kind === 'moto_sport' || kind === 'moto_cruiser') {
     return DRIVING_POSES[kind];
   }
+  if (kind === 'moto_military') return DRIVING_POSES.moto_cruiser;
+  if (kind === 'quad') return DRIVING_POSES.scooter;
   return DRIVING_POSES.car_convertible;
 }
 
@@ -395,13 +403,26 @@ export class CatModel {
    */
   private readonly overlayBones: { bone: THREE.Object3D; baseQ: THREE.Quaternion }[] = [];
 
-  private constructor(gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] }, height: number) {
+  /** Copia en reposo y sin escalar, de la que se cortan las partes. */
+  private readonly rest: THREE.Object3D;
+  private readonly normScale: number;
+  private readonly materials: { skin: THREE.Material; outline: THREE.Material };
+  /** Lo que `PedestrianRenderer` necesita para dibujarle las heridas. */
+  readonly wounded: { group: THREE.Group; meshes: THREE.SkinnedMesh[]; bones: Map<string, THREE.Object3D>; marks: ReturnType<BodyModel['placeMark']>[] };
+
+  private constructor(
+    gltf: { scene: THREE.Group; animations: THREE.AnimationClip[] },
+    height: number,
+    private readonly url: string,
+  ) {
     this.modelScene = gltf.scene;
+    this.rest = SkeletonUtils.clone(gltf.scene);
     this.root.add(gltf.scene);
     // Normalizar al alto pedido (el modelo ya viene en metros; esto absorbe pequeñas diferencias).
     const box = new THREE.Box3().setFromObject(gltf.scene);
     const raw = box.getSize(new THREE.Vector3());
     const k = height / Math.max(raw.y, 1e-6);
+    this.normScale = k;
     gltf.scene.scale.setScalar(k);
     this.size.copy(raw).multiplyScalar(k);
 
@@ -421,6 +442,7 @@ export class CatModel {
       o.castShadow = false; // usa sombra blob
       if (o instanceof THREE.SkinnedMesh) skinned.push(o);
     });
+    const meshes = [...skinned];
     // Contorno: copia de la malla con las caras invertidas, inflada a lo largo de la normal.
     for (const mesh of skinned) {
       const hull = new THREE.SkinnedMesh(mesh.geometry, outline);
@@ -431,7 +453,14 @@ export class CatModel {
       hull.frustumCulled = false;
       hull.name = `${mesh.name}_outline`;
       mesh.parent?.add(hull);
+      meshes.push(hull);
     }
+    const bones = new Map<string, THREE.Object3D>();
+    gltf.scene.traverse((o) => {
+      if (o instanceof THREE.Bone) bones.set(o.name, o);
+    });
+    this.materials = { skin: material!, outline };
+    this.wounded = { group: this.root, meshes, bones, marks: [] };
 
     this.mixer = new THREE.AnimationMixer(gltf.scene);
     for (const clip of gltf.animations) {
@@ -510,7 +539,20 @@ export class CatModel {
 
   static async load(url: string, height: number): Promise<CatModel> {
     const gltf = await new GLTFLoader().loadAsync(url);
-    return new CatModel(gltf, height);
+    return new CatModel(gltf, height, url);
+  }
+
+  /** Se corta recién con la primera herida. */
+  get body(): BodyModel {
+    let b = bodies.get(this.url);
+    if (!b) bodies.set(this.url, (b = new BodyModel(this.rest, this.normScale)));
+    return b;
+  }
+
+  /** Partes sueltas en el lugar del gatito, para que salgan volando. */
+  pieces(zones: readonly BodyZone[]): BodyPiece[] {
+    this.root.updateMatrix();
+    return zones.map((z) => this.body.piece(z, this.materials.skin, this.materials.outline, this.root.matrix));
   }
 
   /** Clips disponibles (para pruebas). */
