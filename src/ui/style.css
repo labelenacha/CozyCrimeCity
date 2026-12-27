@@ -921,6 +921,111 @@ body[data-screen='title'] .caught-banner {
   line-height: 1.35;
 }
 
+[hidden] {
+  display: none !important;
+}
+
+.start-modes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.start-online-btn {
+  background: linear-gradient(135deg, var(--pastel-sky) 0%, var(--pastel-lilac) 100%);
+}
+
+/* Con el formulario abierto el trío cede espacio para que todo entre en un teléfono. */
+.start-screen.joining .start-stage {
+  height: clamp(90px, 26vh, 240px);
+}
+
+.start-join {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--cocoa);
+  font-weight: 800;
+}
+
+.start-field input {
+  display: block;
+  width: min(280px, 80vw);
+  margin-top: 4px;
+  padding: 10px 16px;
+  border: 3px solid var(--border-sticker);
+  border-radius: 999px;
+  background: var(--paper-solid);
+  color: var(--cocoa);
+  /* 16 px o más: con menos, iOS hace zoom al enfocar. */
+  font-family: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.start-characters {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.start-characters legend {
+  float: left;
+  margin-right: 10px;
+}
+
+.start-characters input {
+  position: absolute;
+  opacity: 0;
+}
+
+.start-characters span {
+  display: block;
+  padding: 7px 16px;
+  border: 3px solid var(--border-sticker);
+  border-radius: 999px;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.start-characters input:checked + span {
+  background: var(--pastel-butter);
+  border-color: var(--pastel-terracotta);
+}
+
+.start-field input:focus-visible,
+.start-back-btn:focus-visible,
+.start-characters input:focus-visible + span {
+  outline: 3px solid var(--cocoa);
+  outline-offset: 2px;
+}
+
+.start-back-btn {
+  padding: 10px 22px;
+  border: 3px solid var(--border-sticker);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--cocoa);
+  font: inherit;
+  cursor: pointer;
+}
+
+.start-status {
+  margin: 0;
+  color: var(--pastel-rose-ink);
+  font-weight: 800;
+}
+
+.start-status:empty {
+  display: none;
+}
+
 /* Ajuste compacto para móviles en horizontal */
 @media (max-height: 480px) {
   .start-content {
@@ -954,4 +1059,81 @@ body[data-screen='title'] .caught-banner {
     padding: 4px 12px;
     font-size: 0.7rem;
   }
+}
+
+/* ---------- Multijugador ---------- */
+body[data-mode='online'] .hotline-hud {
+  display: none;
+}
+
+.online-hud {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--cocoa);
+  font-weight: 800;
+  pointer-events: none;
+}
+
+.online-hearts,
+.online-count,
+.online-line {
+  padding: 5px 12px;
+  border: 3px solid var(--border-sticker);
+  border-radius: 999px;
+  background: var(--paper);
+  box-shadow: var(--shadow-cozy);
+}
+
+.online-hearts {
+  display: flex;
+  gap: 4px;
+}
+
+.online-hearts .heart {
+  width: 22px;
+  height: 20px;
+  background: linear-gradient(90deg, var(--pastel-coral) var(--fill, 100%), rgb(107 74 58 / 0.16) var(--fill, 100%));
+  clip-path: path('M11 19 L2.5 10.5 A5.4 5.4 0 0 1 11 4 A5.4 5.4 0 0 1 19.5 10.5 Z');
+}
+
+.online-count,
+.online-line {
+  font-size: 0.78rem;
+}
+
+.online-feed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.online-down {
+  position: fixed;
+  top: 30%;
+  left: 50%;
+  z-index: 21;
+  padding: 14px 28px;
+  transform: translate(-50%, -50%);
+  border: 4px solid var(--border-sticker);
+  border-radius: 24px;
+  background: var(--pastel-peach);
+  box-shadow: var(--shadow-cozy);
+  color: var(--cocoa);
+  font-size: 1.2rem;
+  font-weight: 800;
+  text-align: center;
+  white-space: pre-line;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.online-down.visible {
+  opacity: 1;
 }

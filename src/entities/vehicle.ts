@@ -16,6 +16,7 @@ import {
   type VehicleImpactResult,
 } from '../systems/vehicle-damage';
 import { VEHICLES, type Vec3Like, type VehicleKind, type VehicleSpawnDef, type VehicleSpec } from '../data/vehicles';
+import type { CarPose } from '../net/protocol';
 import type { Rapier } from '../world/physics';
 
 export interface QuatLike {
@@ -57,7 +58,7 @@ export class Vehicle {
   speed = 0;
   isDrifting = false;
   readonly spawn: VehicleSpawnDef;
-  /** Lo maneja el tráfico (cuerpo cinemático que sigue los carriles). */
+  /** Cuerpo cinemático: lo maneja el tráfico o, en línea, lo simula otro jugador. */
   ai = false;
   /** Está en el mundo (false = guardado en el pool, sin colisiones ni dibujo). */
   active = true;
@@ -321,6 +322,34 @@ export class Vehicle {
     this.speed = speed;
     this.isDrifting = false;
     this.wheelSpin += (speed * dt) / Math.max(this.spec.wheelRadius, 0.1);
+  }
+
+  /** Pose completa para enviar por la red: posición, giro, velocidad y volante. */
+  pose(): CarPose {
+    const { currentPos: p, currentQuat: q } = this;
+    return [p.x, p.y, p.z, q.x, q.y, q.z, q.w, this.speed, this.steerAngle].map((n) => Math.round(n * 1e5) / 1e5) as CarPose;
+  }
+
+  /** Paso de un auto que simula otro jugador: el cuerpo cinemático sigue la pose recibida. */
+  driveRemote([x, y, z, qx, qy, qz, qw, speed, steer]: CarPose, dt: number): void {
+    this.body.setNextKinematicTranslation({ x, y, z });
+    this.body.setNextKinematicRotation({ x: qx, y: qy, z: qz, w: qw });
+    this.speed = speed;
+    this.steerAngle = steer;
+    this.wheelSpin += (speed * dt) / Math.max(this.spec.wheelRadius, 0.1);
+  }
+
+  /** Teletransporta el auto a una pose exacta, quieto y sin interpolar. */
+  setPose([x, y, z, qx, qy, qz, qw]: CarPose): void {
+    this.body.setTranslation({ x, y, z }, true);
+    this.body.setRotation({ x: qx, y: qy, z: qz, w: qw }, true);
+    if (!this.ai) {
+      this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    }
+    this.speed = 0;
+    this.syncFromPhysics();
+    this.syncFromPhysics();
   }
 
   /** Copia transformaciones tras `world.step()` para interpolar el render. */

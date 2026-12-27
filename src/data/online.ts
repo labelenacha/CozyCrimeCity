@@ -1,0 +1,41 @@
+/** Reglas del modo multijugador. El servidor (Rust) las recibe por `server/world.json`. */
+export const ONLINE = {
+  maxPlayers: 32,
+  /** Largo máximo del nombre. */
+  nameMax: 16,
+  maxHp: 100,
+  /** Daño de los golpes: [¡poc!, ¡bonk!]. */
+  punchDamage: [10, 20],
+  /** Atropello: [velocidad mínima (m/s), daño], de menor a mayor. */
+  runOver: [
+    [3, 25],
+    [6.5, 60],
+    [10, 100],
+  ],
+  /** Daño máximo de un auto que explota, fuera del radio letal. */
+  blastDamage: 60,
+  /** Segundos hasta reaparecer tras caer. */
+  respawnTime: 4,
+  /** Segundos hasta que vuelve un auto que explotó. */
+  carRespawn: 20,
+  /** Si el auto va más rápido (m/s), no se puede bajar a su conductor. */
+  stealSpeed: 4,
+  /** Distancia a la que se pide simular un auto quieto antes de chocarlo (m). */
+  claimRadius: 9,
+} as const;
+
+/** Personajes del multijugador. Para sumar uno basta agregarlo aquí. */
+export const CHARACTERS = [{ id: 'cat', name: 'Gato', emoji: '🐱', model: 'models/characters/cat.glb', height: 1 }] as const;
+export type CharacterId = (typeof CHARACTERS)[number]['id'];
+
+/** Celdas de calle donde aparecen los jugadores (columna, fila). */
+export const SPAWN_CELLS: readonly (readonly [number, number])[] = [
+  [6, 6],
+  [1, 9],
+  [9, 5],
+  [14, 6],
+  [11, 4],
+  [17, 8],
+  [4, 11],
+  [14, 11],
+];

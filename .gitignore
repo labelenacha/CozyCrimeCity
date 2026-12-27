@@ -11,3 +11,6 @@ art/blender/**/_preview/
 art/blender/**/_build/
 art/blockbench/**/_preview/
 __pycache__/
+
+# Servidor en Rust
+server/target/

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CHARACTERS, ONLINE } from '../data/online';
 import type { WeaponId } from '../data/weapons';
 import { blobTexture } from '../render/blob-shadow';
 import { CatModel } from '../render/cat-model';
@@ -13,7 +14,9 @@ export interface StartScreenOptions {
   readonly weaponModels: Record<WeaponId, THREE.Group>;
   /** True en dispositivos táctiles para ajustar la pista de controles. */
   readonly coarse: boolean;
-  /** Callback al pulsar Jugar (o Enter/Espacio). */
+  /** Entra al servidor; si falla, el mensaje del error se muestra en el formulario. */
+  readonly onJoin: (name: string, character: string) => Promise<void>;
+  /** Callback al entrar al juego, solo o en línea. */
   readonly onPlay: () => void;
 }
 
@@ -83,6 +86,8 @@ export class StartScreen {
   private readonly stageEl: HTMLDivElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly onPlay: () => void;
+  private readonly onJoin: StartScreenOptions['onJoin'];
+  private readonly form: HTMLFormElement;
 
   private renderer: THREE.WebGLRenderer | null = null;
   private scene: THREE.Scene | null = null;
@@ -101,6 +106,7 @@ export class StartScreen {
 
   constructor(opts: StartScreenOptions) {
     this.onPlay = opts.onPlay;
+    this.onJoin = opts.onJoin;
 
     this.el = document.createElement('div');
     this.el.id = 'start-screen';
@@ -125,10 +131,27 @@ export class StartScreen {
           <canvas class="start-stage-canvas" aria-label="El gato, el cerdito y el pingüino policía armados"></canvas>
         </div>
         <div class="start-actions">
-          <button type="button" id="start-play-btn" class="start-play-btn">
-            <span class="start-play-icon" aria-hidden="true">▶</span>
-            <span>Jugar</span>
-          </button>
+          <div class="start-modes">
+            <button type="button" id="start-play-btn" class="start-play-btn">
+              <span class="start-play-icon" aria-hidden="true">▶</span>
+              <span>Un jugador</span>
+            </button>
+            <button type="button" id="start-online-btn" class="start-play-btn start-online-btn">Multijugador</button>
+          </div>
+          <form class="start-join" hidden>
+            <label class="start-field">Tu nombre
+              <input name="name" type="text" required maxlength="${ONLINE.nameMax}" autocomplete="nickname" spellcheck="false" />
+            </label>
+            <fieldset class="start-characters">
+              <legend>Personaje</legend>
+              ${CHARACTERS.map((c, i) => `<label><input type="radio" name="character" value="${c.id}" ${i === 0 ? 'checked' : ''} /><span>${c.emoji} ${c.name}</span></label>`).join('')}
+            </fieldset>
+            <div class="start-modes">
+              <button type="button" class="start-back-btn">Volver</button>
+              <button type="submit" class="start-play-btn">Entrar</button>
+            </div>
+          </form>
+          <p class="start-status" role="status"></p>
           <p class="start-controls-hint">${controlsHint}</p>
         </div>
       </div>
@@ -140,10 +163,13 @@ export class StartScreen {
     this.stageEl = this.el.querySelector('.start-stage') as HTMLDivElement;
     this.canvas = this.el.querySelector('.start-stage-canvas') as HTMLCanvasElement;
 
+    this.form = this.el.querySelector('.start-join') as HTMLFormElement;
     this.playBtn.addEventListener('click', () => this.dismiss());
+    this.setupJoin();
 
     this.onKeyDownBound = (e: KeyboardEvent) => {
-      if (this.dismissed) return;
+      // Con un botón o campo enfocado, Enter y Espacio son suyos.
+      if (this.dismissed || !this.form.hidden || (e.target as Element | null)?.closest?.('button, input')) return;
       if (e.code === 'Enter' || e.code === 'Space') {
         e.preventDefault();
         this.dismiss();
@@ -162,6 +188,39 @@ export class StartScreen {
     this.initScene();
     this.ready = this.loadCast(opts.baseUrl, opts.weaponModels).then(() => {
       if (!this.dismissed) this.startLoop();
+    });
+  }
+
+  /** Formulario del multijugador: nombre, personaje y estado de la conexión. */
+  private setupJoin(): void {
+    const modes = this.el.querySelector('.start-actions > .start-modes') as HTMLElement;
+    const status = this.el.querySelector('.start-status') as HTMLElement;
+    const hint = this.el.querySelector('.start-controls-hint') as HTMLElement;
+    const name = this.form.elements.namedItem('name') as HTMLInputElement;
+    const submit = this.form.querySelector('[type=submit]') as HTMLButtonElement;
+    const show = (open: boolean): void => {
+      this.form.hidden = !open;
+      modes.hidden = hint.hidden = open;
+      this.el.classList.toggle('joining', open);
+      status.textContent = '';
+      (open ? name : modes.querySelector<HTMLElement>('#start-online-btn')!).focus();
+    };
+    name.value = localStorage.getItem('ccc-name') ?? '';
+    status.textContent = sessionStorage.getItem('ccc-notice') ?? '';
+    sessionStorage.removeItem('ccc-notice');
+    this.el.querySelector('#start-online-btn')!.addEventListener('click', () => show(true));
+    this.form.querySelector('.start-back-btn')!.addEventListener('click', () => show(false));
+    this.form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (submit.disabled) return;
+      submit.disabled = true;
+      status.textContent = 'Conectando…';
+      localStorage.setItem('ccc-name', name.value.trim());
+      const character = String(new FormData(this.form).get('character'));
+      this.onJoin(name.value, character)
+        .then(() => this.dismiss())
+        .catch((err: unknown) => (status.textContent = err instanceof Error ? err.message : String(err)))
+        .finally(() => (submit.disabled = false));
     });
   }
 

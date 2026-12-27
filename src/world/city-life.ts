@@ -91,6 +91,8 @@ export class CityLife {
   private playerBurnCooldown = 0;
   /** Impactos del último paso (para los efectos). */
   projectileHits: readonly ProjectileHit[] = NO_HITS;
+  /** En línea: los demás jugadores, como blanco. Si no es `null`, no hay NPCs y los impactos los decide el servidor. */
+  remoteTargets: readonly { id: string; x: number; z: number }[] | null = null;
   /** Rayo contra el mundo estático para los proyectiles (lo pone el juego, con Rapier). */
   rayBlocked: ProjectileWorld['blocked'] = () => null;
   /** Búsqueda y policía (H7). */
@@ -580,6 +582,7 @@ export class CityLife {
             a.reaction !== 'poof' &&
             a.reaction !== 'downed',
         ),
+        ...(this.remoteTargets ?? []),
       ];
       const id = pickAimTarget(o, targets, weapon.range, AIM.coneDeg);
       const t = id ? targets.find((p) => p.id === id)! : null;
@@ -628,6 +631,7 @@ export class CityLife {
       ...this.livestock.animals.filter(
         (a) => !a.gone && a.reaction !== 'airborne' && a.reaction !== 'hood' && a.reaction !== 'shattered' && a.reaction !== 'poof',
       ),
+      ...(this.remoteTargets ?? []),
     ];
     const vehicles = this.vehicles
       .filter((v) => v.active)
@@ -645,6 +649,7 @@ export class CityLife {
       player: this.lastPlayer?.onFoot ? { x: this.lastPlayer.x, z: this.lastPlayer.z } : null,
       blocked: this.rayBlocked,
     });
+    if (this.remoteTargets) return;
     const ctx = { time: this.time, emit: (inc: Parameters<IncidentBus['emit']>[0]) => this.incidents.emit(inc) };
     for (const hit of this.projectileHits) {
       // Desde un poco atrás del impacto: el empujón sale hacia afuera del estallido.
@@ -725,6 +730,11 @@ export class CityLife {
   step(dt: number, player: PlayerSnapshot): void {
     this.time += dt;
     this.lastPlayer = player;
+    if (this.remoteTargets) {
+      this.stepProjectiles(dt);
+      this.fire.step(dt);
+      return;
+    }
     this.updateVelocities(dt);
 
     // Tráfico.

@@ -209,6 +209,8 @@ export class Input {
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    // En la pantalla de inicio las teclas son para escribir el nombre y elegir botones.
+    if ((e.target as Element | null)?.closest?.('.start-screen')) return;
     const isBound = Object.values(KEY_BINDINGS).some((codes) => codes.includes(e.code));
     if (isBound) e.preventDefault();
     if (!e.repeat) {

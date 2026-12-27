@@ -31,6 +31,16 @@ export function createPickups(spots: readonly PickupSpot[], toWorld: (col: numbe
   }));
 }
 
+/** Entrega la cajita: el arma si no la tiene (y la empuña) o su munición. */
+export function takePickup(p: Pickup, arsenal: Arsenal): void {
+  if (p.kind === 'weapon' && !arsenal.owned.includes(p.weapon)) {
+    giveWeapon(arsenal, p.weapon);
+    arsenal.current = p.weapon;
+    arsenal.reloading = 0;
+    arsenal.cooldown = 0;
+  } else giveAmmo(arsenal, p.weapon, p.amount);
+}
+
 /** Avanza las reapariciones y entrega las cajitas que toca el gatito (`player` = null al conducir). */
 export function stepPickups(pickups: Pickup[], player: { x: number; z: number } | null, arsenal: Arsenal, dt: number): Pickup[] {
   const taken: Pickup[] = [];
@@ -42,12 +52,7 @@ export function stepPickups(pickups: Pickup[], player: { x: number; z: number } 
     if (!player || Math.hypot(player.x - p.x, player.z - p.z) > PICKUP.radius) continue;
     // La munición de un arma que todavía no se tiene se queda en su cajita.
     if (p.kind === 'ammo' && !arsenal.owned.includes(p.weapon)) continue;
-    if (p.kind === 'weapon' && !arsenal.owned.includes(p.weapon)) {
-      giveWeapon(arsenal, p.weapon);
-      arsenal.current = p.weapon;
-      arsenal.reloading = 0;
-      arsenal.cooldown = 0;
-    } else giveAmmo(arsenal, p.weapon, p.amount);
+    takePickup(p, arsenal);
     p.respawnIn = p.respawn;
     taken.push(p);
   }

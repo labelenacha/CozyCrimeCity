@@ -1,6 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 4173;
+// Con varios worktrees a la vez, `E2E_PORT` evita probar el build de otra carpeta.
+const PORT = Number(process.env.E2E_PORT ?? 4173);
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -8,12 +9,18 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: { baseURL: `http://localhost:${PORT}` },
-  webServer: {
+  webServer: [{
     command: `pnpm run build && pnpm exec vite preview --port ${PORT} --strictPort`,
     port: PORT,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
-  },
+  }, {
+    // Servidor del multijugador (`online.spec.ts`).
+    command: 'pnpm run server',
+    port: 8787,
+    reuseExistingServer: !process.env.CI,
+    timeout: 240_000,
+  }],
   projects: [
     { name: 'desktop', testIgnore: /perf\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
     // Móvil en horizontal: es la orientación objetivo del juego.

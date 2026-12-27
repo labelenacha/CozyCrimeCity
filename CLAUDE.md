@@ -161,7 +161,7 @@ Reglas para los modelos:
 - NPCs reaccionan al crimen: huyen, se esconden, llaman a la policía.
 
 ### 3.6 Fuera del MVP (por ahora)
-- Misiones con historia, multijugador, personalización de personaje,
+- Misiones con historia, personalización de personaje,
   economía/propiedades, ciclo día/noche y clima. Se evaluarán después.
 
 ---
@@ -182,6 +182,7 @@ No hay builds nativos ni instaladores (como mucho, PWA "Agregar a pantalla de in
 | Controles móviles | Joystick virtual + botones en pantalla (HTML/CSS sobre el canvas) | |
 | PWA | **vite-plugin-pwa** | Pantalla completa, ícono de inicio, caché de assets. |
 | Tests | **Vitest** (lógica) + **Playwright** (smoke test en navegador, viewport móvil) | |
+| Servidor multijugador | **Rust** (`server/`: tokio + tokio-tungstenite) | Un solo servidor; WebSocket con JSON. |
 | Hosting | Estático (GitHub Pages / Cloudflare Pages / Netlify) | |
 
 ### Decisiones técnicas clave
@@ -224,6 +225,9 @@ tests/
 | `pnpm test` | Tests de lógica con Vitest (`tests/unit/`). |
 | `pnpm run test:e2e` | Smoke tests con Playwright en escritorio y móvil horizontal (`tests/e2e/`; la primera vez: `pnpm exec playwright install chromium`). |
 | `pnpm run test:perf` | Prueba de rendimiento simulada (opt-in; necesita GPU real, CPU 4× más lenta; no corre en CI). |
+| `pnpm run server` | Servidor del multijugador en `ws://localhost:8787` (`CCC_ADDR` cambia dirección y puerto). |
+| `pnpm run server:data` | Regenera `server/world.json` tras cambiar mapa, armas, autos o reglas en `src/data`. |
+| `pnpm run test:server` | Tests del servidor (`cargo test`). |
 | `pnpm run build` | Typecheck + build estático en `dist/`. |
 | `pnpm run preview` | Sirve el build de `dist/`. |
 
@@ -301,6 +305,17 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   `fineArsenal` (`src/systems/weapons.ts`). HUD de donitas en `src/ui/wanted-hud.ts`; letrero en `src/render/station-sign.ts`.
   Incidentes nuevos: `wanted_changed` (`detail`: nivel), `player_caught`, `police_deployed`.
 - Ganchos `window.__ccc` de H7: `wanted()`, `police()`, `setWanted(level)`, `caught()`, `station()`.
+- Multijugador (hito 1, 27 dic 2026): la pantalla de inicio ofrece «Un jugador» (igual que siempre) y «Multijugador» (nombre + personaje;
+  `CHARACTERS` en `src/data/online.ts`, por ahora solo el gato). En línea no hay NPCs, ganado, máscaras, modo letal ni lanzar armas.
+  - **Servidor** (`server/src/`): `game.rs` (reglas, sin red, con tests), `world.rs` (datos y rayos), `main.rs` (conexiones). Decide cajitas, munición,
+    balas, fuego, vida (100), muertes, quién maneja y explosiones; el cliente mueve a su gato y el servidor rechaza saltos imposibles.
+  - **Autos:** cada uno lo simula **un solo cliente** (`sim`); en los demás es cinemático (`Vehicle.driveRemote`). Subir y bajar ocurre cuando el servidor lo confirma.
+  - **Cliente** (`src/net/`): `protocol.ts` (mismos mensajes que `game.rs`: cambiar ambos a la vez), `connection.ts`, `interp.ts`, `online.ts` (sesión);
+    `src/render/avatar.ts` y `src/ui/online-hud.ts`. Con `CityLife.remoteTargets` ≠ `null` los impactos no se resuelven en el navegador.
+  - Datos: `server/world.json` se genera desde `src/data`; un test de Vitest falla si quedó viejo.
+  - Para publicarlo: compilar el sitio con `VITE_SERVER_URL=wss://…` y poner el servidor detrás de un proxy con TLS (una página https no puede usar `ws://`).
+  - Carga simulada: `cargo run --release --example load -- 32 15` en `server/` (32 jugadores: 3 % de un núcleo, 8 MB, 46 KB/s por jugador).
+  - Gancho `window.__ccc.online()`. `E2E_PORT` cambia el puerto de Playwright si otra carpeta usa el 4173.
 - Panel de depuración: **F3** o la tecla `` ` `` (o `?debug` en la URL).
 - Escaleras: se ven con peldaños pero colisionan como **rampa invisible** (el autostep de Rapier
   falla al acercarse despacio). El autostep (≤ 0,35 m) queda para cordones y bordes bajos.
@@ -334,4 +349,6 @@ Plan de trabajo por hitos: ver [ROADMAP.md](ROADMAP.md) (indica en qué hito se 
 - [x] Armas y combate (rediseño 21 dic 2026): **arma de fuego real (AK-47)** diseñada desde `art/references/weapons/ak47_ref.jpg` → Gemini → modelo 3D en Blender (`public/models/weapons/ak47.glb`), disparos con **sangre** y NPCs **dañados y heridos** (reemplaza lanzaburbujas y cañón de confeti).
 - [x] Policía (H7): perritos policía a pie y en patrulla; atrapado → comisaría y multa suave.
 - [x] Mapa inicial (H2): un primer barrio de 8×8 celdas (48 m); más barrios más adelante.
+- [x] Multijugador (27 dic 2026): servidor único en Rust, con autos compartidos desde el primer hito.
+- [ ] Alojamiento del servidor multijugador.
 - [ ] Nombre definitivo del juego y de la ciudad.

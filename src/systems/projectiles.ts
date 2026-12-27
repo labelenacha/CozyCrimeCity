@@ -148,6 +148,7 @@ export class ProjectilePool {
         }
       } else {
         for (const o of world.peds) {
+          if (o.id === p.actor) continue;
           const d = circleEntry(p.x, p.z, p.dx, p.dz, len, o.x, o.z, PED_RADIUS + w.projectileRadius);
           if (d !== null && d < best) {
             best = d;

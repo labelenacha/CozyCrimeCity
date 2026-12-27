@@ -42,7 +42,7 @@ import {
 import type { Incident } from './systems/incidents';
 import { addFlash, addHitstop, addShake, computeLookAhead, createJuiceState, resetJuice, stepJuice } from './systems/juice';
 import { isLivestockSolid } from './systems/livestock';
-import { createPickups, stepPickups } from './systems/pickups';
+import { createPickups, stepPickups, takePickup } from './systems/pickups';
 import { createRunState, performInstantRestart, stepRunState, toggleHotlineMode, triggerPlayerDeath } from './systems/run-state';
 import { computeRank, createScoreState, registerScoreAction, resetScoreState, stepScore } from './systems/score';
 import { isDown } from './systems/pedestrians';
@@ -53,6 +53,9 @@ import { buildStationSign } from './render/station-sign';
 import { WorldProps } from './render/world-props';
 import { HotlineHud } from './ui/hotline-hud';
 import { StartScreen } from './ui/start-screen';
+import { connect } from './net/connection';
+import { OnlineSession } from './net/online';
+import { layDown } from './render/avatar';
 import { WantedHud } from './ui/wanted-hud';
 import { DebugPanel } from './ui/debug-panel';
 import { TouchControls } from './ui/touch-controls';
@@ -209,6 +212,8 @@ declare global {
       toggleHotlineMode(): boolean;
       instantRestart(): void;
       /** Pantalla de inicio: indica si está abierta y permite entrar al juego. */
+      /** Partida en línea, o `null` en un jugador. */
+      online(): ReturnType<OnlineSession['debug']> | null;
       startScreenOpen(): boolean;
       startGame(): void;
     };
@@ -372,6 +377,8 @@ async function boot(): Promise<void> {
   const pedRenderer = new PedestrianRenderer(POPULATION.pedestrians + 24, import.meta.env.BASE_URL, weaponModels);
   stage.scene.add(pedRenderer.root);
   let activeVehicle: Vehicle | null = null;
+  /** Partida en línea; `null` en un jugador. */
+  let online: OnlineSession | null = null;
   let punches = 0;
 
   // Armas de juguete (H6): arsenal, cajitas y rayo de los proyectiles contra el mundo estático.
@@ -385,7 +392,9 @@ async function boot(): Promise<void> {
     if (len < 1e-6) return null;
     shotRay.origin = { x: ax, y, z: az };
     shotRay.dir = { x: (bx - ax) / len, y: 0, z: (bz - az) / len };
-    const hit = world.castRay(shotRay, len, true, rapier.QueryFilterFlags.ONLY_FIXED);
+    // En línea las balas ignoran bancas, cercas y faroles, igual que en el servidor.
+    const breakable = online ? new Set([...lampColliders.values()].map((c) => c.handle)) : null;
+    const hit = world.castRay(shotRay, len, true, rapier.QueryFilterFlags.ONLY_FIXED, undefined, undefined, undefined, breakable ? (c) => !breakable.has(c.handle) : undefined);
     return hit ? hit.timeOfImpact / len : null;
   };
   const weaponRenderer = new ProjectileRenderer(life.projectiles.items.length, weaponModels);
@@ -800,6 +809,14 @@ async function boot(): Promise<void> {
   life.incidents.on('pickup_taken', (inc) => {
     effects.stars(inc.x, player.current.y + 0.7, inc.z, 6);
   });
+  /** Sienta al jugador al volante. */
+  const board = (v: Vehicle): void => {
+    v.occupiedBy = 'player';
+    activeVehicle = v;
+    player.setDriving(true);
+    rig.setTargetViewHeight(DRIVE_VIEW_HEIGHT);
+    touch.setMode('driving');
+  };
   /** Baja al jugador del vehículo actual dejándolo al costado (manual o sacado por la policía). */
   const exitActiveVehicle = (): void => {
     if (!activeVehicle) return;
@@ -954,6 +971,40 @@ async function boot(): Promise<void> {
     baseUrl: import.meta.env.BASE_URL,
     weaponModels,
     coarse,
+    onJoin: async (name, character) => {
+      const net = await connect(name, character);
+      // En línea no hay NPCs ni ganado: solo jugadores, armas y autos.
+      for (const a of life.livestock.animals) a.gone = true;
+      syncLivestockColliders();
+      document.body.dataset.mode = 'online';
+      const spot = KATANA_SPOTS[net.welcome.katana]!;
+      Object.assign(pickups.at(-1)!, cellCenter(grid, spot.col, spot.row));
+      online = new OnlineSession(net, {
+        scene: stage.scene,
+        baseUrl: import.meta.env.BASE_URL,
+        player,
+        vehicles,
+        vehicleModels,
+        pickups,
+        weaponModels,
+        life,
+        effects,
+        audio,
+        drivingPose,
+        groundBelow,
+        weapon: () => arsenal.current,
+        driving: () => activeVehicle,
+        board,
+        leaveCar: exitActiveVehicle,
+        respawn: (p) => {
+          Object.assign(arsenal, createArsenal());
+          player.teleport(p);
+          rig.snapTo(focus.set(p.x, p.y + PLAYER_CENTER_HEIGHT, p.z));
+        },
+        takePickup: (p) => takePickup(p, arsenal),
+        shake: (amount) => addShake(juice, amount),
+      });
+    },
     onPlay: () => {
       gameStarted = true;
       document.body.dataset.screen = 'playing';
@@ -982,8 +1033,8 @@ async function boot(): Promise<void> {
       }
 
       // Controles globales estilo Hotline Miami (siempre activos, incluso en muerte instantánea).
-      if (input.consumePressed('mask')) applyMask(nextMask(currentMask));
-      if (input.consumePressed('hotlineMode')) {
+      if (input.consumePressed('mask') && !online) applyMask(nextMask(currentMask));
+      if (input.consumePressed('hotlineMode') && !online) {
         toggleHotlineMode(run);
         audio.playMaskSwitch();
       }
@@ -991,7 +1042,8 @@ async function boot(): Promise<void> {
         audio.unlock();
         audio.toggleMute();
       }
-      const restartPressed = input.consumePressed('restart');
+      // En línea el mundo es de todos: no se reinicia ni se congela.
+      const restartPressed = input.consumePressed('restart') && !online;
       if (run.phase === 'dead') {
         if (restartPressed || input.consumePressed('reload')) {
           instantRestart();
@@ -1006,7 +1058,7 @@ async function boot(): Promise<void> {
       }
 
       lastJuiceOut = stepJuice(juice, dt);
-      if (lastJuiceOut.frozen) {
+      if (lastJuiceOut.frozen && !online) {
         // Hitstop: congela la simulación unos milisegundos para enfatizar el impacto.
         return;
       }
@@ -1038,7 +1090,10 @@ async function boot(): Promise<void> {
       }
 
       const combo = stepAttack(player.attack, attackPressed && !didExecute, dt);
-      if (combo) {
+      if (combo && online) {
+        punches++;
+        online.punch(combo === 2);
+      } else if (combo) {
         punches++;
         const m = MASKS[currentMask];
         const hitId = life.punch(
@@ -1054,7 +1109,7 @@ async function boot(): Promise<void> {
       // Lanzamiento de arma (G / clic derecho): derriba a distancia y deja el arma en el suelo.
       // Con la molotov, lanzar el arma es lanzarla encendida.
       const lobPressed = throwPressed && WEAPONS[arsenal.current].kind === 'thrown';
-      if (throwPressed && !disarmed && !lobPressed) {
+      if (throwPressed && !disarmed && !lobPressed && !online) {
         const c = player.current;
         const aim = forcedAim ?? pointerOnGround(c.y);
         const wId = arsenal.current;
@@ -1104,10 +1159,11 @@ async function boot(): Promise<void> {
         const dir = weapon.kind === 'melee' ? life.slash(from, weapon, aim) : life.shoot(from, weapon, aim);
         player.face(Math.atan2(dir.dirX, dir.dirZ));
         player.kickBack(dir.dirX, dir.dirZ, weapon);
+        online?.shoot(weapon.id, dir);
       } else if (shot === 'click') {
         effects.word('click', player.current.x, player.current.y + 1.3, player.current.z);
       }
-      for (const box of stepPickups(pickups, activeVehicle ? null : player.current, arsenal, dt)) {
+      for (const box of online ? [] : stepPickups(pickups, activeVehicle ? null : player.current, arsenal, dt)) {
         disarmed = false;
         life.incidents.emit({ type: 'pickup_taken', x: box.x, z: box.z, time: life.now, actor: 'player', target: box.id, detail: box.weapon });
       }
@@ -1133,22 +1189,21 @@ async function boot(): Promise<void> {
         else if (hit.targets.length === 0) effects.spark(hit.x, player.current.y + 0.62, hit.z);
       }
 
+      online?.step(dt);
+      const toggleCar = interactPressed && !online;
+      if (interactPressed && online) online.interact(nearbyVehicle());
       if (!activeVehicle) {
         const near = nearbyVehicle();
-        if (interactPressed && caughtTimer === 0 && near) {
+        if (toggleCar && caughtTimer === 0 && near) {
           // Si tiene conductor NPC, lo sacamos a la calle: querrá recuperarlo.
           if (near.occupiedBy === 'npc') life.steal(near, pickExitPoint(near));
-          near.occupiedBy = 'player';
-          activeVehicle = near;
-          player.setDriving(true);
-          rig.setTargetViewHeight(DRIVE_VIEW_HEIGHT);
-          touch.setMode('driving');
+          board(near);
         } else {
           player.update(input, rig.yaw, dt, MASKS[currentMask].speedMult);
         }
         updateVehicles(dt, null, null);
       } else {
-        if (interactPressed) {
+        if (toggleCar) {
           exitActiveVehicle();
           updateVehicles(dt, null, null);
         } else {
@@ -1178,7 +1233,7 @@ async function boot(): Promise<void> {
       for (const v of vehicles) {
         if (!v.active) continue;
         v.syncFromPhysics();
-        if (v.currentPos.y < FALL_LIMIT && !v.ai) v.respawn();
+        if (v.currentPos.y < FALL_LIMIT && !v.ai && !online) v.respawn();
       }
 
       // Colisiones vehículo-vehículo (respuesta proporcional al impacto; las motos casi no saltan).
@@ -1228,7 +1283,7 @@ async function boot(): Promise<void> {
           const dx = self.currentPos.x - crash.x;
           const dz = self.currentPos.z - crash.z;
           const localIn = worldDirToVehicleLocal(dx, 0.08, dz, self.yaw);
-          const res = self.applyImpact({
+          const impact = {
             damage: cd.damage,
             lx: localPt.x,
             ly: localPt.y,
@@ -1238,7 +1293,9 @@ async function boot(): Promise<void> {
             nz: localIn.z,
             radius: cd.radius,
             depth: cd.depth,
-          });
+          };
+          if (online) return online.impact(self, impact);
+          const res = self.applyImpact(impact);
           if (res.justIgnited) {
             life.incidents.emit({
               type: 'vehicle_burning',
@@ -1273,14 +1330,15 @@ async function boot(): Promise<void> {
         const wallImpact = computeWallImpact(pre.vx, pre.vz, lv.x, lv.z, v.yaw, v.spec);
         if (!wallImpact) continue;
         v.damage.wallCooldown = VEHICLE_DAMAGE.wallImpactCooldown;
-        const res = v.applyImpact(wallImpact);
+        const res = online ? null : v.applyImpact(wallImpact);
+        online?.impact(v, wallImpact);
         effects.spark(v.currentPos.x, v.currentPos.y + 0.35, v.currentPos.z);
         effects.dust(v.currentPos.x, Math.max(0.1, v.currentPos.y - 0.2), v.currentPos.z);
         if (v === activeVehicle) {
           addShake(juice, 0.34);
           audio.playCrash(0.65);
         }
-        if (res.justIgnited) {
+        if (res?.justIgnited) {
           life.incidents.emit({
             type: 'vehicle_burning',
             x: v.currentPos.x,
@@ -1289,12 +1347,14 @@ async function boot(): Promise<void> {
             target: v.id,
           });
         }
-        if (res.justExploded) triggerVehicleExplosion(v);
+        if (res?.justExploded) triggerVehicleExplosion(v);
       }
 
       // Avanza temporizadores de fuego → explosión y emite humo/fuego desde el motor.
       for (const v of vehicles) {
         if (!v.active) continue;
+        // En línea la explosión la decide el servidor: aquí el fuego solo se ve.
+        if (online && v.damage.stage === 'burning') v.damage.burnTimer = Math.max(v.damage.burnTimer, dt * 2);
         if (v.stepDamage(dt)) {
           triggerVehicleExplosion(v);
         }
@@ -1406,7 +1466,8 @@ async function boot(): Promise<void> {
         return y;
       };
       weaponRenderer.update(life.projectiles.items, pickups, fixedGround, frameSeconds);
-      const burning: BurningBody[] = [];
+      online?.render(frameSeconds);
+      const burning: BurningBody[] = online?.burningBodies() ?? [];
       for (const p of life.peds.peds) {
         if (p.burning > 0) burning.push({ x: p.x, y: p.y, z: p.z, facing: p.facing, size: p.species.size, lying: isDown(p) });
       }
@@ -1426,7 +1487,7 @@ async function boot(): Promise<void> {
       wantedHud.tick(frameSeconds);
       // Con la molotov recién lanzada, la mano queda vacía hasta sacar la siguiente.
       const emptyHand = WEAPONS[arsenal.current].kind === 'thrown' && arsenal.ammo[arsenal.current].mag === 0;
-      const heldId = activeVehicle || disarmed || emptyHand ? null : arsenal.current;
+      const heldId = activeVehicle || disarmed || emptyHand || online?.dead ? null : arsenal.current;
       cat.hold(heldId && weaponModels[heldId], heldId);
       cat.setRecoil(activeVehicle ? 0 : player.recoilIntensity);
 
@@ -1469,7 +1530,7 @@ async function boot(): Promise<void> {
         cat.setDriving(null);
         cat.root.visible = true;
         cat.root.position.copy(renderPos);
-        cat.root.rotation.set(0, facing, 0);
+        layDown(cat.root, facing, online?.dead ?? false);
         // Golpe (greybox hasta el clip `punch`): estocada corta al frente con un aplastadito.
         const swing = player.attack.swing / PLAYER_ATTACK.swingTime;
         if (swing > 0) {
@@ -1479,7 +1540,7 @@ async function boot(): Promise<void> {
           cat.root.scale.set(1 + bump * 0.1, 1 - bump * 0.08, 1 + bump * 0.1);
         }
         // Mareado: se tambalea y le salen estrellitas.
-        if (player.isStunned) {
+        if (player.isStunned && !online?.dead) {
           const k = player.stun.timer / player.stun.total;
           cat.root.rotation.z = Math.sin(performance.now() / 70) * 0.2 * k;
           stunStars -= frameSeconds;
@@ -1498,13 +1559,15 @@ async function boot(): Promise<void> {
 
       // Pistas contextuales (táctil y escritorio).
       const near = !activeVehicle ? nearbyVehicle() : null;
-      touch.setActionLabel(near ? (near.occupiedBy === 'npc' ? 'Robar' : 'Subir') : 'Acción');
+      touch.setActionLabel(near ? (near.occupiedBy !== 'none' ? 'Robar' : 'Subir') : 'Acción');
       if (hintEl) {
         hintEl.textContent = activeVehicle
           ? `${activeVehicle.spec.name} · W/S: acelerar/frenar · A/D: girar · Espacio: derrape · E/F: bajar`
           : near
-            ? `E / F: ${near.occupiedBy === 'npc' ? 'robar' : 'subir a'} ${near.spec.name}`
-            : 'WASD: mover · Clic izq/K: disparar · Clic der/G: lanzar arma · J/X: golpear/ejecutar · C/Alt: explorar cámara · M: máscara · H: modo letal · V: audio';
+            ? `E / F: ${near.occupiedBy !== 'none' ? 'robar' : 'subir a'} ${near.spec.name}`
+            : online
+              ? 'WASD: mover · Shift: correr · Clic izq/K: disparar · J: golpear · R: recargar · Q: cambiar arma · E/F: autos'
+              : 'WASD: mover · Clic izq/K: disparar · Clic der/G: lanzar arma · J/X: golpear/ejecutar · C/Alt: explorar cámara · M: máscara · H: modo letal · V: audio';
       }
 
       // Cámara Look-Ahead estilo Hotline Miami + Screen Shake.
@@ -1714,6 +1777,7 @@ async function boot(): Promise<void> {
     setMask: (mask) => applyMask(mask),
     toggleHotlineMode: () => toggleHotlineMode(run),
     instantRestart,
+    online: () => online?.debug() ?? null,
     startScreenOpen: () => startScreen.isOpen,
     startGame: () => startScreen.dismiss(),
     placePedestrian: (x, z) => {

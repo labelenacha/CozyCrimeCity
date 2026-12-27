@@ -292,7 +292,8 @@ Fuera del alcance actual según CLAUDE.md §3.6; se priorizarán tras el lanzami
 - Personalización del animalito (gorritos, ropa).
 - Economía: tiendas, dinero, propiedades.
 - Actividades secundarias (carreras, entregas, minijuegos).
-- Multijugador.
+- Multijugador: hito 1 hecho (27 dic 2026; ver `docs/superpowers/specs/2026-12-27-multijugador-design.md`). Falta alojar el servidor,
+  más personajes, y llevar peatones, tráfico y policía al mundo compartido.
 
 ---
 

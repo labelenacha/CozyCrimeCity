@@ -12,6 +12,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "server": "cargo run --release --manifest-path server/Cargo.toml",
+    "server:data": "vitest run tests/unit/server-world.test.ts -u",
+    "test:server": "cargo test --manifest-path server/Cargo.toml",
     "test:perf": "PERF=1 playwright test --project=perf"
   },
   "dependencies": {
