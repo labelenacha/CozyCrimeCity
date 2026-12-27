@@ -65,6 +65,12 @@ pub struct Rules {
     pub blast_damage: f32,
     pub car_blast_radius: f32,
     pub car_blast_damage: f32,
+    pub npcs: usize,
+    pub npc_species: Vec<String>,
+    pub npc_walk_speed: f32,
+    pub npc_run_speed: f32,
+    pub npc_scare_radius: f32,
+    pub npc_flee_time: f32,
 }
 
 #[derive(Clone, Deserialize)]
@@ -88,6 +94,13 @@ pub struct CarDef {
     pub hp: f32,
 }
 
+/// Punto de los senderos de peatones, con sus vecinos: (índice, es cruce peatonal).
+#[derive(Deserialize)]
+pub struct WalkNode {
+    pub p: V3,
+    pub links: Vec<(usize, bool)>,
+}
+
 #[derive(Deserialize)]
 pub struct World {
     pub rules: Rules,
@@ -98,6 +111,7 @@ pub struct World {
     pub pickups: Vec<PickupSpot>,
     pub katana_spots: Vec<PickupSpot>,
     pub cars: Vec<CarDef>,
+    pub walk: Vec<WalkNode>,
     /// Cajas fijas: centro (3), mitades (3) y rotación como cuaternión (4).
     pub boxes: Vec<[f32; 10]>,
 }
@@ -182,5 +196,6 @@ mod tests {
         let w = World::load();
         assert_eq!(w.weapons.len(), 5);
         assert!(w.boxes.len() > 100 && w.spawns.len() >= 4 && !w.cars.is_empty());
+        assert!(w.walk.iter().all(|n| !n.links.is_empty()));
     }
 }

@@ -91,7 +91,7 @@ export class CityLife {
   private playerBurnCooldown = 0;
   /** Impactos del último paso (para los efectos). */
   projectileHits: readonly ProjectileHit[] = NO_HITS;
-  /** En línea: los demás jugadores, como blanco. Si no es `null`, no hay NPCs y los impactos los decide el servidor. */
+  /** En línea: los demás jugadores y los peatones del servidor, como blanco. Si no es `null`, no hay NPCs locales y los impactos los decide el servidor. */
   remoteTargets: readonly { id: string; x: number; z: number }[] | null = null;
   /** Rayo contra el mundo estático para los proyectiles (lo pone el juego, con Rapier). */
   rayBlocked: ProjectileWorld['blocked'] = () => null;

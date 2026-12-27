@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { FIRE, PLAYER_ATTACK } from '../../src/data/combat';
 import { COZY_WORLD, COZY_WORLD_PICKUPS, COZY_WORLD_VEHICLES, KATANA_SPOTS } from '../../src/data/maps/cozy-world';
 import { CHARACTERS, ONLINE, SPAWN_CELLS } from '../../src/data/online';
+import { SPECIES } from '../../src/data/npcs';
 import { VEHICLES } from '../../src/data/vehicles';
 import { PICKUP, SLASH_ARC_DEG, WEAPONS } from '../../src/data/weapons';
 import { BREAKABLE_PIECE_IDS } from '../../src/systems/breakable-lamps';
@@ -9,7 +10,9 @@ import { VEHICLE_DAMAGE, maxHpForVehicle } from '../../src/systems/vehicle-damag
 import { pieceColliders, seaColliders, slabColliders } from '../../src/world/city/colliders';
 import { layoutCity } from '../../src/world/city/layout';
 import { cellCenter, kindAt, mapBounds, parseMap } from '../../src/world/city/map';
+import { buildNavGraph } from '../../src/world/city/nav';
 import { computeSeaProfile } from '../../src/world/city/sea';
+import { WalkGraph } from '../../src/world/city/walk';
 
 const grid = parseMap(COZY_WORLD);
 
@@ -31,10 +34,17 @@ test('server/world.json está al día con src/data', async () => {
     const c = cellCenter(grid, s.col, s.row);
     return { x: c.x, z: c.z, ammo_only: s.kind === 'ammo', weapon: s.weapon, amount: s.amount, respawn: s.respawn ?? PICKUP.respawn };
   };
+  // Senderos de los peatones: solo lo que se alcanza caminando desde la primera calle.
+  const walk = new WalkGraph(grid, buildNavGraph(grid));
+  const start = cellCenter(grid, ...SPAWN_CELLS[0]!);
+  const from = walk.nearest(start.x, start.z).id;
+  const ids = walk.walkableIds().filter((id) => walk.path(from, id));
+  expect(ids.length).toBeGreaterThan(walk.walkableIds().length * 0.8);
   const world = {
     rules: {
       ...ONLINE,
       characters: CHARACTERS.map((c) => c.id),
+      npcSpecies: SPECIES.map((s) => s.id),
       pickupRadius: PICKUP.radius,
       punchReach: PLAYER_ATTACK.reach,
       punchArc: PLAYER_ATTACK.arcDeg,
@@ -75,6 +85,11 @@ test('server/world.json está al día con src/data', async () => {
     cars: COZY_WORLD_VEHICLES.map((d) => {
       const s = VEHICLES[d.kind];
       return { x: d.x, y: s.groundClearance + s.height / 2, z: d.z, yaw: d.yaw, half_length: s.length / 2, half_width: s.width / 2, hp: maxHpForVehicle(d.kind) };
+    }),
+    walk: ids.map((id) => {
+      const n = walk.nodes.get(id)!;
+      const links = n.links.filter((l) => ids.includes(l.to)).map((l) => [ids.indexOf(l.to), l.crosswalk]);
+      return { p: [n.x, n.y, n.z].map(round), links };
     }),
     boxes,
   };

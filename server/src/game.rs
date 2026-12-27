@@ -16,6 +16,12 @@ const CAR_SPEED: f32 = 36.0;
 /// Metros de sobra que se toleran por la red.
 const SLACK: f32 = 3.0;
 const STEAL_REACH: f32 = 4.0;
+/// Un peatón nuevo aparece al menos a esta distancia de los jugadores (m), si se puede.
+const NPC_SPAWN_GAP: f32 = 20.0;
+/// Índices de `ANIMS` en `protocol.ts`.
+const IDLE: u8 = 0;
+const WALK: u8 = 1;
+const RUN: u8 = 2;
 
 /// Pose de un auto: posición, cuaternión, velocidad y volante.
 pub type Pose = [f32; 9];
@@ -106,6 +112,7 @@ pub struct PlayerInfo {
     id: Id,
     name: String,
     character: String,
+    npc: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -218,8 +225,19 @@ pub enum To {
     Except(Id),
 }
 
+/// Paseo de un peatón entre dos puntos de los senderos.
+struct Walk {
+    from: usize,
+    to: usize,
+    wait_until: f64,
+    flee_until: f64,
+    danger: [f32; 2],
+}
+
+/// Un jugador o, si tiene `npc`, un peatón que mueve el servidor.
 struct Player {
     info: PlayerInfo,
+    npc: Option<Walk>,
     epoch: u32,
     pos: V3,
     facing: f32,
@@ -240,6 +258,26 @@ struct Player {
 }
 
 impl Player {
+    fn new(info: PlayerInfo, npc: Option<Walk>, now: f64) -> Self {
+        Player {
+            info,
+            npc,
+            epoch: 0,
+            pos: [0.0; 3],
+            facing: 0.0,
+            anim: IDLE,
+            weapon: Weapon::Pistol,
+            ammo: BTreeMap::new(),
+            hp: 0.0,
+            respawn_at: 0.0,
+            burn_until: 0.0,
+            burned_by: None,
+            next_shot: 0.0,
+            next_punch: 0.0,
+            run_over_until: 0.0,
+            budget: Budget::new(now),
+        }
+    }
     fn alive(&self) -> bool {
         self.hp > 0.0
     }
@@ -388,10 +426,30 @@ impl Game {
         let cars = (0..world.cars.len())
             .map(|i| new_car(&world, i, 0.0))
             .collect();
+        let players: BTreeMap<Id, Player> = (1..=world.rules.npcs as Id)
+            .map(|id| {
+                let species = &world.rules.npc_species;
+                let info = PlayerInfo {
+                    id,
+                    name: String::new(),
+                    character: species[id as usize % species.len()].clone(),
+                    npc: true,
+                };
+                let walk = Walk {
+                    from: 0,
+                    to: 0,
+                    wait_until: 0.0,
+                    flee_until: 0.0,
+                    danger: [0.0; 2],
+                };
+                // Sin vida: aparecen en el primer `tick`.
+                (id, Player::new(info, Some(walk), 0.0))
+            })
+            .collect();
         Game {
             now: 0.0,
-            next_id: 1,
-            players: BTreeMap::new(),
+            next_id: players.len() as Id + 1,
+            players,
             cars,
             taken: vec![None; pickups.len()],
             pickups,
@@ -416,7 +474,7 @@ impl Game {
         if !r.characters.iter().any(|c| c == character) {
             return Err("Ese personaje no existe.");
         }
-        if self.players.len() >= r.max_players {
+        if self.humans().count() >= r.max_players {
             return Err("El servidor está lleno. Prueba en un rato.");
         }
         let id = self.next_id;
@@ -425,28 +483,10 @@ impl Game {
             id,
             name,
             character: character.to_string(),
+            npc: false,
         };
         self.out.push((To::All, ServerMsg::Join(info.clone())));
-        self.players.insert(
-            id,
-            Player {
-                info,
-                epoch: 0,
-                pos: [0.0; 3],
-                facing: 0.0,
-                anim: 0,
-                weapon: Weapon::Pistol,
-                ammo: BTreeMap::new(),
-                hp: 0.0,
-                respawn_at: 0.0,
-                burn_until: 0.0,
-                burned_by: None,
-                next_shot: 0.0,
-                next_punch: 0.0,
-                run_over_until: 0.0,
-                budget: Budget::new(self.now),
-            },
-        );
+        self.players.insert(id, Player::new(info, None, self.now));
         let welcome = ServerMsg::Welcome {
             id,
             players: self.players.values().map(|p| p.info.clone()).collect(),
@@ -491,7 +531,13 @@ impl Game {
     }
 
     fn spawn(&mut self, id: Id) {
-        let p = self.world.spawns[random(self.world.spawns.len())];
+        let npc = self.players.get(&id).is_some_and(|p| p.npc.is_some());
+        let node = if npc { self.npc_spawn() } else { 0 };
+        let p = if npc {
+            self.world.walk[node].p
+        } else {
+            self.world.spawns[random(self.world.spawns.len())]
+        };
         let w = &self.world.weapons[&Weapon::Pistol];
         let full = w.magazine + w.reserve;
         let now = self.now;
@@ -506,8 +552,117 @@ impl Game {
         pl.ammo = BTreeMap::from([(Weapon::Pistol, full)]);
         pl.burn_until = 0.0;
         pl.budget = Budget::new(now);
+        if let Some(w) = &mut pl.npc {
+            (w.from, w.to) = (node, node);
+            (w.wait_until, w.flee_until) = (0.0, 0.0);
+        }
         let e = pl.epoch;
         self.all(ServerMsg::Spawn { id, e, p });
+    }
+
+    fn humans(&self) -> impl Iterator<Item = (&Id, &Player)> {
+        self.players.iter().filter(|(_, p)| p.npc.is_none())
+    }
+
+    /// Punto al azar lejos de los jugadores; si todos están cerca de alguno, cualquiera.
+    fn npc_spawn(&self) -> usize {
+        let walk = &self.world.walk;
+        let far: Vec<usize> = (0..walk.len())
+            .filter(|&i| {
+                let [x, _, z] = walk[i].p;
+                self.humans()
+                    .all(|(_, p)| dist(x, z, p.pos[0], p.pos[2]) > NPC_SPAWN_GAP)
+            })
+            .collect();
+        if far.is_empty() {
+            random(walk.len())
+        } else {
+            far[random(far.len())]
+        }
+    }
+
+    /// Los peatones cerca de (x, z) huyen de `danger`.
+    fn scare(&mut self, x: f32, z: f32, danger: [f32; 2]) {
+        let r = &self.world.rules;
+        let away = |i: usize| {
+            let [x, _, z] = self.world.walk[i].p;
+            dist(x, z, danger[0], danger[1])
+        };
+        for p in self.players.values_mut() {
+            let Some(w) = &mut p.npc else { continue };
+            if dist(p.pos[0], p.pos[2], x, z) > r.npc_scare_radius {
+                continue;
+            }
+            // Asustado de nuevo no cambia de rumbo: con cada bala daría media vuelta.
+            if w.flee_until <= self.now && away(w.from) > away(w.to) {
+                (w.from, w.to) = (w.to, w.from);
+            }
+            w.flee_until = self.now + r.npc_flee_time as f64;
+            w.danger = danger;
+        }
+    }
+
+    fn step_npcs(&mut self, dt: f32) {
+        let (now, nodes, r) = (self.now, &self.world.walk, &self.world.rules);
+        let on_car = |x: f32, z: f32| {
+            self.cars.iter().zip(&self.world.cars).any(|(c, d)| {
+                let (f, s) = c.local(x, z);
+                f.abs() <= d.half_length + BODY_RADIUS && s.abs() <= d.half_width + BODY_RADIUS
+            })
+        };
+        for p in self.players.values_mut().filter(|p| p.alive()) {
+            let Some(w) = &mut p.npc else { continue };
+            let fleeing = w.flee_until > now;
+            let running = fleeing || p.burn_until > now;
+            if !running && w.wait_until > now {
+                p.anim = IDLE;
+                continue;
+            }
+            let (anim, speed) = if running {
+                (RUN, r.npc_run_speed)
+            } else {
+                (WALK, r.npc_walk_speed)
+            };
+            p.anim = anim;
+            let [x, _, z] = p.pos;
+            let [tx, ty, tz] = nodes[w.to].p;
+            let left = dist(x, z, tx, tz);
+            if left <= speed * dt {
+                p.pos = [tx, ty, tz];
+                // Sin volver sobre sus pasos, salvo en un callejón sin salida.
+                let mut next: Vec<usize> = nodes[w.to].links.iter().map(|l| l.0).collect();
+                if next.len() > 1 {
+                    next.retain(|&n| n != w.from);
+                }
+                let away =
+                    |n: &usize| dist(nodes[*n].p[0], nodes[*n].p[2], w.danger[0], w.danger[1]);
+                let go = if fleeing {
+                    next.iter()
+                        .copied()
+                        .max_by(|a, b| away(a).total_cmp(&away(b)))
+                } else {
+                    next.get(random(next.len().max(1))).copied()
+                };
+                (w.from, w.to) = (w.to, go.unwrap_or(w.to));
+                if !running && random(5) == 0 {
+                    w.wait_until = now + 2.0 + random(5) as f64;
+                }
+                continue;
+            }
+            let (dx, dz) = dir(x, z, tx, tz);
+            let (nx, nz) = (x + dx * speed * dt, z + dz * speed * dt);
+            if on_car(nx, nz) && !on_car(x, z) {
+                (w.from, w.to) = (w.to, w.from);
+                w.wait_until = now + 1.0;
+                continue;
+            }
+            // Igual que `walkHeight`: la calzada de un cruce está a 0 y la vereda más arriba.
+            let [fx, _, fz] = nodes[w.from].p;
+            let crossing = nodes[w.from].links.contains(&(w.to, true));
+            let on_road = crossing && left.min(dist(x, z, fx, fz)) > 0.45;
+            p.pos = [nx, if on_road { 0.0 } else { ty }, nz];
+            p.facing = dx.atan2(dz);
+        }
     }
 
     fn car_changed(&mut self, car: usize) {
@@ -713,6 +868,7 @@ impl Game {
             }
             return;
         }
+        let gun = def.kind == Kind::Gun;
         let range = if def.kind == Kind::Thrown {
             range.clamp(1.5, def.range)
         } else {
@@ -742,6 +898,9 @@ impl Game {
                 range,
             },
         ));
+        if gun {
+            self.scare(pos[0], pos[2], [pos[0], pos[2]]);
+        }
     }
 
     /// Jugadores a pie dentro del arco, del más cercano al más lejano.
@@ -794,7 +953,12 @@ impl Game {
             return;
         };
         p.hp -= damage;
-        if p.hp > 0.0 {
+        let (hp, [x, _, z]) = (p.hp, p.pos);
+        let from = by
+            .and_then(|b| self.players.get(&b))
+            .map_or([x, z], |b| [b.pos[0], b.pos[2]]);
+        self.scare(x, z, from);
+        if hp > 0.0 {
             self.all(ServerMsg::Hurt {
                 id,
                 by,
@@ -804,6 +968,7 @@ impl Game {
             });
             return;
         }
+        let p = self.players.get_mut(&id).expect("vivo");
         p.hp = 0.0;
         p.burn_until = 0.0;
         p.respawn_at = self.now + self.world.rules.respawn_time as f64;
@@ -866,10 +1031,10 @@ impl Game {
         c.respawn_at = now + back;
         let ([x, _, z, ..], by, driver) = (c.pose, c.last_hit_by, c.driver);
 
+        self.scare(x, z, [x, z]);
         // Alguien tiene que simular a los autos sueltos que van a salir volando: el jugador más cercano.
         let nearest = self
-            .players
-            .iter()
+            .humans()
             .map(|(&id, p)| (dist(p.pos[0], p.pos[2], x, z), id))
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|n| n.1);
@@ -968,6 +1133,7 @@ impl Game {
         self.step_fire(dt);
         self.step_cars();
         self.step_pickups();
+        self.step_npcs(dt);
         let back: Vec<Id> = self
             .players
             .iter()
@@ -1071,6 +1237,7 @@ impl Game {
                 by: s.by,
             });
             self.all(ServerMsg::Fire { x, z });
+            self.scare(x, z, [x, z]);
         } else if burst > 0.0 {
             let hit: Vec<_> = self
                 .players
@@ -1222,7 +1389,7 @@ impl Game {
             }
             let s = &self.pickups[i];
             let reach = self.world.rules.pickup_radius;
-            let who = self.players.iter().find(|&(&id, p)| {
+            let who = self.humans().find(|&(&id, p)| {
                 p.alive()
                     && dist(p.pos[0], p.pos[2], s.x, s.z) <= reach
                     && (!s.ammo_only || p.ammo.contains_key(&s.weapon))
@@ -1282,7 +1449,88 @@ mod tests {
     fn game() -> Game {
         let mut w = World::load();
         w.boxes.clear();
+        w.rules.npcs = 0;
         Game::new(w)
+    }
+
+    fn with_npcs(n: usize) -> Game {
+        let mut w = World::load();
+        w.rules.npcs = n;
+        let mut g = Game::new(w);
+        g.tick(0.05);
+        g
+    }
+
+    #[test]
+    fn los_peatones_pasean_sin_ocupar_cupo_ni_tomar_cajitas() {
+        let mut g = with_npcs(16);
+        let start: Vec<V3> = g.players.values().map(|p| p.pos).collect();
+        for i in 0..32 {
+            g.join(&format!("bot {i}"), "cat").unwrap();
+        }
+        assert!(g.join("uno más", "cat").is_err());
+        for p in g.players.values_mut().filter(|p| p.npc.is_none()) {
+            p.pos = [500.0, 0.0, 500.0];
+        }
+        g.out.clear();
+        let [bx, bz] = g.world.bounds;
+        let mut last: Vec<V3> = g.players.values().map(|p| p.pos).collect();
+        for _ in 0..20 * 120 {
+            g.tick(0.05);
+            for (p, l) in g.players.values().zip(&mut last) {
+                assert!(dist(p.pos[0], p.pos[2], l[0], l[2]) < 0.2, "saltó");
+                assert!(p.npc.is_none() || (p.pos[0].abs() <= bx && p.pos[2].abs() <= bz));
+                *l = p.pos;
+            }
+        }
+        let moved = g
+            .players
+            .values()
+            .zip(&start)
+            .filter(|(p, s)| dist(p.pos[0], p.pos[2], s[0], s[2]) > 3.0);
+        assert!(moved.count() > 8);
+        assert_eq!(sent(&g, |m| matches!(m, ServerMsg::Pickup { .. })), 0);
+    }
+
+    #[test]
+    fn un_peaton_huye_muere_y_vuelve_lejos() {
+        let mut g = with_npcs(1);
+        let a = g.join("Ana", "cat").unwrap();
+        let [x, _, z] = g.players[&1].pos;
+        put(&mut g, a, x, z - 3.0);
+        g.world.boxes.clear();
+        g.cars.clear();
+        g.world.cars.clear();
+        g.handle(
+            a,
+            ClientMsg::Shoot {
+                w: Weapon::Pistol,
+                dx: 0.0,
+                dz: -1.0,
+                range: 15.0,
+            },
+        );
+        run(&mut g, 3.0);
+        let [x, _, z] = g.players[&1].pos;
+        let me = g.players[&a].pos;
+        assert_eq!(g.players[&1].anim, RUN);
+        assert!(dist(x, z, me[0], me[2]) > 6.0);
+        g.hurt(1, Some(a), How::Pistol, 500.0, 0.0, 1.0);
+        assert!(!g.players[&1].alive());
+        run(&mut g, 4.1);
+        let [x, _, z] = g.players[&1].pos;
+        assert!(g.players[&1].alive() && dist(x, z, me[0], me[2]) > NPC_SPAWN_GAP - 1.0);
+    }
+
+    #[test]
+    fn una_explosion_no_le_da_autos_a_los_peatones() {
+        let mut g = with_npcs(16);
+        let a = g.join("Ana", "cat").unwrap();
+        put(&mut g, a, 500.0, 500.0);
+        for i in 0..g.cars.len() {
+            g.explode(i);
+        }
+        assert!(g.cars.iter().all(|c| c.sim.is_none_or(|s| s == a)));
     }
 
     fn put(g: &mut Game, id: Id, x: f32, z: f32) {

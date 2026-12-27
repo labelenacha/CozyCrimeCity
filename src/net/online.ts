@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { HotlineAudio } from '../core/audio';
+import { POPULATION, SPECIES } from '../data/npcs';
 import { CHARACTERS, ONLINE } from '../data/online';
 import { WEAPONS, type WeaponId } from '../data/weapons';
 import type { Player } from '../entities/player';
@@ -173,7 +174,7 @@ export class OnlineSession {
     if (this.cars[car]?.sim === this.me) this.net.send({ t: 'impact', car, hit });
   }
 
-  /** Dibuja a los demás jugadores. */
+  /** Dibuja a los demás jugadores y a los peatones. */
   render(dt: number): void {
     const at = this.clock.renderTime(performance.now() / 1000);
     const targets: { id: string; x: number; z: number }[] = [];
@@ -183,11 +184,18 @@ export class OnlineSession {
       if (!pose || !r.snap) continue;
       const [, , , , , anim, weapon, hp, car] = r.snap;
       [r.x, r.y, r.z] = pose;
+      const { npc } = r.info;
+      const me = this.g.player.current;
+      // Lejos queda fuera de cámara: no se gasta en animarlo.
+      if (npc && Math.hypot(r.x - me.x, r.z - me.z) > POPULATION.despawn) {
+        r.avatar.root.visible = false;
+        continue;
+      }
       const v = car === null ? undefined : this.g.vehicles[car];
       const model = car === null ? undefined : this.g.vehicleModels[car];
       const seat = v && model ? { position: model.seatPosition(this.seat), quaternion: model.root.quaternion, pose: this.g.drivingPose(v), hidden: v.spec.hasRoof } : null;
       const ground = seat ? null : this.g.groundBelow(r.x, r.y, r.z);
-      r.avatar.update({ x: r.x, y: r.y, z: r.z, facing: pose[3], anim: ANIMS[anim] ?? 'idle', weapon, down: hp === 0, seat }, ground, dt);
+      r.avatar.update({ x: r.x, y: r.y, z: r.z, facing: pose[3], anim: ANIMS[anim] ?? 'idle', weapon: npc ? null : weapon, ...(npc ? { speed: ANIMS[anim] === 'run' ? ONLINE.npcRunSpeed : ONLINE.npcWalkSpeed } : {}), down: hp === 0, seat }, ground, dt);
       if (hp > 0 && !seat) targets.push({ id: actor(r.info.id), x: r.x, z: r.z });
     }
     this.g.life.remoteTargets = targets;
@@ -209,7 +217,7 @@ export class OnlineSession {
       id: this.me,
       hp: this.hp,
       dead: this.dead,
-      players: [...this.remotes.values()].map((r) => ({ id: r.info.id, name: r.info.name, x: r.x, z: r.z, weapon: r.snap?.[6] ?? null, hp: r.snap?.[7] ?? 0, car: r.snap?.[8] ?? null })),
+      players: [...this.remotes.values()].map((r) => ({ id: r.info.id, name: r.info.name, npc: r.info.npc, x: r.x, z: r.z, weapon: r.snap?.[6] ?? null, hp: r.snap?.[7] ?? 0, car: r.snap?.[8] ?? null })),
     };
   }
 
@@ -243,11 +251,16 @@ export class OnlineSession {
 
   private add(info: PlayerInfo): void {
     if (info.id === this.me || this.remotes.has(info.id)) return;
+    const s = info.npc ? SPECIES.find((o) => o.id === info.character) : undefined;
     const c = CHARACTERS.find((o) => o.id === info.character) ?? CHARACTERS[0];
-    const avatar = new Avatar(info.name, this.g.baseUrl + c.model, c.height, this.g.weaponModels);
+    const avatar = new Avatar(info.name, this.g.baseUrl + (s?.model ?? c.model), s?.size ?? c.height, this.g.weaponModels);
     this.g.scene.add(avatar.root);
     this.remotes.set(info.id, { info, avatar, poses: new PoseBuffer(mixFoot), snap: null, x: 0, y: 0, z: 0 });
-    this.hud.setCount(this.remotes.size + 1);
+    this.showCount();
+  }
+
+  private showCount(): void {
+    this.hud.setCount([...this.remotes.values()].filter((r) => !r.info.npc).length + 1);
   }
 
   private nameOf(id: number | null): string {
@@ -294,7 +307,7 @@ export class OnlineSession {
         this.hud.say(`${r.info.name} salió`);
         r.avatar.dispose();
         this.remotes.delete(m.id);
-        this.hud.setCount(this.remotes.size + 1);
+        this.showCount();
         return;
       }
       case 'spawn':
@@ -411,6 +424,7 @@ export class OnlineSession {
       return;
     }
     effects.word('ko', p.x, p.y + 1.35, p.z);
+    if (this.remotes.get(m.id)?.info.npc) return;
     const solo = m.by === null || m.by === m.id;
     this.hud.say(solo ? `${this.nameOf(m.id)} ${mine ? 'caíste' : 'cayó'} ${HOW[m.how]}` : `${this.nameOf(m.by)} ➜ ${this.nameOf(m.id)} ${HOW[m.how]}`);
     if (!mine) return;

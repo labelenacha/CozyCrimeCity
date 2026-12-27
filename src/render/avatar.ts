@@ -12,13 +12,15 @@ export interface AvatarPose {
   z: number;
   facing: number;
   anim: AnimState;
-  weapon: WeaponId;
+  weapon: WeaponId | null;
+  /** Velocidad a pie (m/s), si no es la del jugador. */
+  speed?: number;
   down: boolean;
   /** Si maneja: asiento, giro y pose; `hidden` cuando el techo lo tapa. */
   seat: { position: THREE.Vector3; quaternion: THREE.Quaternion; pose: DrivingPoseInput; hidden: boolean } | null;
 }
 
-/** El personaje de otro jugador, con su nombre encima. */
+/** El personaje de otro jugador, con su nombre encima, o un peatón (sin nombre). */
 export class Avatar {
   readonly root = new THREE.Group();
   private model: CatModel | null = null;
@@ -37,6 +39,7 @@ export class Avatar {
     private readonly weapons: Record<WeaponId, THREE.Group>,
   ) {
     this.label = nameLabel(name);
+    this.label.visible = name !== '';
     this.root.add(this.shadow.mesh, this.label);
     CatModel.load(url, height).then(
       (m) => {
@@ -76,7 +79,7 @@ export class Avatar {
     m.setRecoil(this.recoil / this.recoilTime);
     m.setDriving(p.seat?.pose ?? null);
     const { walkSpeed, runSpeed } = PLAYER_LOCOMOTION;
-    m.animate(p.seat || p.down ? 'idle' : p.anim, p.anim === 'run' ? runSpeed : walkSpeed, dt, walkSpeed, runSpeed);
+    m.animate(p.seat || p.down ? 'idle' : p.anim, p.speed ?? (p.anim === 'run' ? runSpeed : walkSpeed), dt, walkSpeed, runSpeed);
   }
 
   dispose(): void {
