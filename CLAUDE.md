@@ -310,6 +310,9 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   `CHARACTERS` en `src/data/online.ts`, por ahora solo el gato). En línea no hay NPCs, ganado, máscaras, modo letal ni lanzar armas.
   - **Servidor** (`server/src/`): `game.rs` (reglas, sin red, con tests), `world.rs` (datos y rayos), `main.rs` (conexiones). Decide cajitas, munición,
     balas, fuego, vida (100), muertes, quién maneja y explosiones; el cliente mueve a su gato y el servidor rechaza saltos imposibles.
+  - **Heridas de los jugadores:** como las de los NPC (`DISMEMBER`), pero las decide el servidor (`Player::tear`) y viajan como bits en el orden de `ZONES`
+    (`protocol.ts`). Vivo, un jugador nunca pierde el brazo derecho (el del arma), el cráneo ni la segunda pierna; perder partes no lo frena ni lo desarma.
+    Dibuja `PedestrianRenderer.drawPlayers` (misma barra de vida, marcas y muñones); al reaparecer vuelve entero.
   - **Autos:** cada uno lo simula **un solo cliente** (`sim`); en los demás es cinemático (`Vehicle.driveRemote`). Subir y bajar ocurre cuando el servidor lo confirma.
   - **Cliente** (`src/net/`): `protocol.ts` (mismos mensajes que `game.rs`: cambiar ambos a la vez), `connection.ts`, `interp.ts`, `online.ts` (sesión);
     `src/render/avatar.ts` y `src/ui/online-hud.ts`. Con `CityLife.remoteTargets` ≠ `null` los impactos no se resuelven en el navegador.

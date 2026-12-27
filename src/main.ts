@@ -56,7 +56,7 @@ import { HotlineHud } from './ui/hotline-hud';
 import { StartScreen } from './ui/start-screen';
 import { connect } from './net/connection';
 import { OnlineSession } from './net/online';
-import { layDown } from './render/avatar';
+import { hopOnOneLeg, layDown } from './render/avatar';
 import { WantedHud } from './ui/wanted-hud';
 import { DebugPanel } from './ui/debug-panel';
 import { TouchControls } from './ui/touch-controls';
@@ -992,6 +992,7 @@ async function boot(): Promise<void> {
         scene: stage.scene,
         baseUrl: import.meta.env.BASE_URL,
         player,
+        cat,
         vehicles,
         vehicleModels,
         pickups,
@@ -1558,6 +1559,7 @@ async function boot(): Promise<void> {
             effects.stars(renderPos.x, renderPos.y + 1.1, renderPos.z, 2);
           }
         }
+        if (online && !online.dead) hopOnOneLeg(cat.root, online.lost, player.loco.anim);
         const v = player.loco.velocity;
         cat.animate(player.loco.anim, Math.hypot(v.x, v.z), frameSeconds, PLAYER_LOCOMOTION.walkSpeed, PLAYER_LOCOMOTION.runSpeed);
         shadow.mesh.visible = true;
@@ -1565,6 +1567,8 @@ async function boot(): Promise<void> {
         // La cámara sigue a media altura del gatito, sin rebotar con cada salto pequeño.
         focus.set(renderPos.x, renderPos.y * 0.6 + PLAYER_CENTER_HEIGHT, renderPos.z);
       }
+
+      if (online) pedRenderer.drawPlayers(online.cats());
 
       // Pistas contextuales (táctil y escritorio).
       const near = !activeVehicle ? nearbyVehicle() : null;

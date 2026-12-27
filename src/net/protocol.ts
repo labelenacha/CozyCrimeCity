@@ -1,3 +1,4 @@
+import type { BodyZone } from '../data/combat';
 import type { WeaponId } from '../data/weapons';
 import type { AnimState } from '../systems/locomotion';
 import type { VehicleImpactInput } from '../systems/vehicle-damage';
@@ -6,11 +7,14 @@ import type { VehicleImpactInput } from '../systems/vehicle-damage';
 
 /** x, y, z, qx, qy, qz, qw, velocidad, volante. */
 export type CarPose = [number, number, number, number, number, number, number, number, number];
-/** id, x, y, z, rumbo, animación, arma, vida, auto que maneja, en llamas. */
-export type PlayerSnap = [number, number, number, number, number, number, WeaponId, number, number | null, boolean];
+/** id, x, y, z, rumbo, animación, arma, vida, auto que maneja, en llamas, partes perdidas. */
+export type PlayerSnap = [number, number, number, number, number, number, WeaponId, number, number | null, boolean, number];
 
 /** La animación viaja como índice de esta lista. */
 export const ANIMS: readonly AnimState[] = ['idle', 'walk', 'run', 'jump', 'fall', 'land'];
+
+/** Las partes perdidas viajan como bits, en este orden (`TORSO`… en `game.rs`). */
+export const ZONES: readonly BodyZone[] = ['torso', 'arm_l', 'arm_r', 'leg_l', 'leg_r', 'skull'];
 
 export interface PlayerInfo {
   id: number;
@@ -53,7 +57,7 @@ export type ServerMsg =
   | { t: 'snap'; ts: number; p: PlayerSnap[]; c: [number, CarPose][] }
   | { t: 'shot'; id: number; w: WeaponId; p: P3; dx: number; dz: number; range: number }
   | { t: 'swing'; id: number; w: WeaponId | null }
-  | { t: 'hurt' | 'died'; id: number; by: number | null; how: How; dx: number; dz: number }
+  | { t: 'hurt' | 'died'; id: number; by: number | null; how: How; dx: number; dz: number; lost: number }
   | { t: 'fire'; x: number; z: number }
   | { t: 'pickup'; i: number; id: number | null }
   | { t: 'car'; car: number; driver: number | null; sim: number | null }

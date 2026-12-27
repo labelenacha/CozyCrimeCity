@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import type { HotlineAudio } from '../core/audio';
+import { wrapAngle } from '../core/math';
+import { DISMEMBER, WOUND } from '../data/combat';
 import { CHARACTERS, ONLINE } from '../data/online';
 import { WEAPONS, type WeaponId } from '../data/weapons';
 import type { Player } from '../entities/player';
 import type { Vehicle } from '../entities/vehicle';
 import { Avatar } from '../render/avatar';
-import type { DrivingPoseInput } from '../render/cat-model';
+import type { CatModel, DrivingPoseInput } from '../render/cat-model';
 import type { CozyEffects } from '../render/effects';
 import type { BurningBody } from '../render/fire-renderer';
+import type { PlayerCat, Wounds } from '../render/pedestrian-renderer';
 import type { VehicleModel } from '../render/vehicle-model';
 import { stunPlayer } from '../systems/combat';
 import type { Pickup } from '../systems/pickups';
@@ -16,7 +19,7 @@ import { OnlineHud } from '../ui/online-hud';
 import type { CityLife } from '../world/city-life';
 import type { Connection } from './connection';
 import { PoseBuffer, ServerClock, mixCar, mixFoot, type FootPose } from './interp';
-import { ANIMS, type CarPose, type How, type PlayerInfo, type PlayerSnap, type ServerMsg } from './protocol';
+import { ANIMS, ZONES, type CarPose, type How, type PlayerInfo, type PlayerSnap, type ServerMsg } from './protocol';
 
 /** Segundos entre envíos de la propia posición. */
 const SEND_PERIOD = 0.05;
@@ -41,6 +44,7 @@ export interface OnlineGame {
   readonly scene: THREE.Scene;
   readonly baseUrl: string;
   readonly player: Player;
+  readonly cat: CatModel;
   readonly vehicles: readonly Vehicle[];
   readonly vehicleModels: readonly VehicleModel[];
   readonly pickups: Pickup[];
@@ -60,11 +64,17 @@ export interface OnlineGame {
   shake(amount: number): void;
 }
 
+/** Heridas visibles y tiempo hasta la próxima gota de sangre. */
+interface Body extends Wounds {
+  bleedIn: number;
+}
+
 interface Remote {
   readonly info: PlayerInfo;
   readonly avatar: Avatar;
   readonly poses: PoseBuffer<FootPose>;
   snap: PlayerSnap | null;
+  readonly body: Body;
   /** Dónde se lo dibuja ahora. */
   x: number;
   y: number;
@@ -97,6 +107,7 @@ export class OnlineSession {
   private time = 0;
   private burning = false;
   private hp: number = ONLINE.maxHp;
+  private readonly body = newBody();
   private respawnIn = 0;
   private readonly seat = new THREE.Vector3();
 
@@ -187,10 +198,35 @@ export class OnlineSession {
       const model = car === null ? undefined : this.g.vehicleModels[car];
       const seat = v && model ? { position: model.seatPosition(this.seat), quaternion: model.root.quaternion, pose: this.g.drivingPose(v), hidden: v.spec.hasRoof } : null;
       const ground = seat ? null : this.g.groundBelow(r.x, r.y, r.z);
-      r.avatar.update({ x: r.x, y: r.y, z: r.z, facing: pose[3], anim: ANIMS[anim] ?? 'idle', weapon, down: hp === 0, seat }, ground, dt);
+      r.avatar.update({ x: r.x, y: r.y, z: r.z, facing: pose[3], anim: ANIMS[anim] ?? 'idle', weapon, down: hp === 0, lost: r.body.lost, seat }, ground, dt);
       if (hp > 0 && !seat) targets.push({ id: actor(r.info.id), x: r.x, z: r.z });
     }
     this.g.life.remoteTargets = targets;
+    for (const r of this.remotes.values()) this.bleed(r.body, r.snap?.[7] ?? 0, r, dt);
+    this.bleed(this.body, this.hp, this.g.player.current, dt);
+  }
+
+  /** Partes que perdió el propio gatito. */
+  get lost(): Wounds['lost'] {
+    return this.body.lost;
+  }
+
+  /** Gatitos a la vista, para dibujarles las heridas y la barra de vida. */
+  cats(): PlayerCat[] {
+    const list: PlayerCat[] = [{ model: this.g.cat, wounds: this.body, hp: this.hp, maxHp: ONLINE.maxHp }];
+    for (const { avatar, snap, body } of this.remotes.values()) {
+      if (avatar.model && snap && avatar.root.visible) list.push({ model: avatar.model, wounds: body, hp: snap[7], maxHp: ONLINE.maxHp });
+    }
+    return list.filter((c) => c.model.root.visible);
+  }
+
+  /** El muñón sigue escupiendo sangre mientras vive, como en los peatones. */
+  private bleed(b: Body, hp: number, at: { x: number; y: number; z: number }, dt: number): void {
+    if (hp <= 0 || b.lost.size === 0 || (b.bleedIn -= dt) > 0) return;
+    b.bleedIn = WOUND.bleedInterval;
+    const a = Math.random() * Math.PI * 2;
+    this.g.effects.bloodDrip(at.x, at.y, at.z);
+    this.g.effects.blood.jet(at.x, at.y + 0.35, at.z, Math.cos(a), Math.sin(a), 0.3, 0.45);
   }
 
   burningBodies(): BurningBody[] {
@@ -209,7 +245,8 @@ export class OnlineSession {
       id: this.me,
       hp: this.hp,
       dead: this.dead,
-      players: [...this.remotes.values()].map((r) => ({ id: r.info.id, name: r.info.name, x: r.x, z: r.z, weapon: r.snap?.[6] ?? null, hp: r.snap?.[7] ?? 0, car: r.snap?.[8] ?? null })),
+      lost: [...this.body.lost],
+      players: [...this.remotes.values()].map((r) => ({ id: r.info.id, name: r.info.name, x: r.x, z: r.z, weapon: r.snap?.[6] ?? null, hp: r.snap?.[7] ?? 0, car: r.snap?.[8] ?? null, lost: [...r.body.lost] })),
     };
   }
 
@@ -246,7 +283,7 @@ export class OnlineSession {
     const c = CHARACTERS.find((o) => o.id === info.character) ?? CHARACTERS[0];
     const avatar = new Avatar(info.name, this.g.baseUrl + c.model, c.height, this.g.weaponModels);
     this.g.scene.add(avatar.root);
-    this.remotes.set(info.id, { info, avatar, poses: new PoseBuffer(mixFoot), snap: null, x: 0, y: 0, z: 0 });
+    this.remotes.set(info.id, { info, avatar, poses: new PoseBuffer(mixFoot), snap: null, body: newBody(), x: 0, y: 0, z: 0 });
     this.hud.setCount(this.remotes.size + 1);
   }
 
@@ -274,11 +311,13 @@ export class OnlineSession {
             this.hp = s[7];
             this.hud.setHp(s[7]);
             this.burning = s[9];
+            setLost(this.body, s[10]);
             continue;
           }
           const r = this.remotes.get(s[0]);
           if (!r) continue;
           r.snap = s;
+          setLost(r.body, s[10]);
           r.poses.push(m.ts, [s[1], s[2], s[3], s[4]]);
         }
         for (const [i, pose] of m.c) if (this.cars[i]?.v.ai) this.cars[i].poses.push(m.ts, pose);
@@ -297,8 +336,13 @@ export class OnlineSession {
         this.hud.setCount(this.remotes.size + 1);
         return;
       }
-      case 'spawn':
+      case 'spawn': {
         effects.puff(...m.p);
+        const body = m.id === this.me ? this.body : this.remotes.get(m.id)?.body;
+        if (body) {
+          setLost(body, 0);
+          body.bulletMarks.length = 0;
+        }
         if (m.id !== this.me) return;
         this.epoch = m.e;
         this.dead = false;
@@ -306,6 +350,7 @@ export class OnlineSession {
         this.hud.setDown(null);
         this.g.respawn({ x: m.p[0], y: m.p[1], z: m.p[2] });
         return;
+      }
       case 'fix':
         this.epoch = m.e;
         player.teleport({ x: m.p[0], y: m.p[1], z: m.p[2] });
@@ -403,6 +448,7 @@ export class OnlineSession {
       effects.bloodBurst(p.x, p.y + 0.55, p.z, m.dx, m.dz, died ? 1.8 : 1);
       effects.bloodPool(p.x, p.y, p.z, died ? 1.05 : 0.55);
     }
+    this.tear(m, p);
     if (mine) this.g.shake(died ? 0.8 : 0.4);
     if (!died) {
       // Sin mareo largo: entre jugadores, un segundo sin responder sería una condena.
@@ -420,6 +466,28 @@ export class OnlineSession {
     // Mareado hasta reaparecer: no responde, pero la gravedad sigue.
     stunPlayer(player.stun, m.dx, m.dz, 2, 60);
     audio.playDeath();
+  }
+
+  /** Lo que el servidor dice que perdió sale volando; un balazo que no arranca nada deja su marca. */
+  private tear(m: Extract<ServerMsg, { t: 'hurt' | 'died' }>, p: { x: number; y: number; z: number }): void {
+    const { effects, player, cat } = this.g;
+    const r = this.remotes.get(m.id);
+    const body = r?.body ?? this.body;
+    const model = r ? r.avatar.model : cat;
+    const before = new Set(body.lost);
+    setLost(body, m.lost);
+    const torn = [...body.lost].filter((z) => !before.has(z));
+    if (torn.length > 0) {
+      const pieces = model?.pieces(torn) ?? [];
+      if (m.how === 'car') effects.dismember(pieces, p.x, p.y, p.z, m.dx, m.dz);
+      else effects.sever(pieces, p.y, m.dx, m.dz);
+      effects.bloodPool(p.x, p.y, p.z, 0.7);
+    } else if ((m.how === 'pistol' || m.how === 'ak47') && body.bulletMarks.length < DISMEMBER.maxMarks) {
+      // La zona de la marca la elige cada navegador: es solo un adorno.
+      const left = ZONES.filter((z) => z !== 'skull' && !body.lost.has(z));
+      const facing = r ? (r.snap?.[4] ?? 0) : player.currentFacing;
+      body.bulletMarks.push({ zone: left[Math.floor(Math.random() * left.length)]!, angle: wrapAngle(Math.atan2(-m.dx, -m.dz) - facing), seed: Math.random() });
+    }
   }
 
   private explode(car: number): void {
@@ -441,6 +509,14 @@ export class OnlineSession {
       if (c?.sim === this.me) c.v.launchCrash(e.impulse);
     }
   }
+}
+
+const newBody = (): Body => ({ lost: new Set(), bulletMarks: [], bleedIn: 0 });
+
+/** Pone las partes perdidas según los bits que manda el servidor. */
+function setLost(b: Body, bits: number): void {
+  b.lost.clear();
+  ZONES.forEach((z, i) => bits & (1 << i) && b.lost.add(z));
 }
 
 const actor = (id: number): string => `net-${id}`;
