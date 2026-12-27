@@ -85,6 +85,27 @@ describe('disparo y puntero (H6)', () => {
     expect(input.consumePressed('shoot')).toBe(false);
   });
 
+  it('el stick de apuntar dispara en su dirección y el toque corto, hacia el punto', () => {
+    const { canvas, input } = make();
+    input.setVirtualAim({ x: -1, y: 0 });
+    expect(input.consumePressed('shoot')).toBe(true);
+    expect(input.isHeld('shoot')).toBe(true);
+    // Sostenido sin mover el dedo no caduca.
+    expect(input.aimDirection(now() + AIM.mouseMemory + 1)).toEqual({ x: -1, y: 0 });
+    input.setVirtualAim({ x: 0, y: 0 });
+    expect(input.isHeld('shoot')).toBe(false);
+    expect(input.aimDirection(now() + AIM.mouseMemory + 1)).toBeNull();
+
+    input.tapShoot({ x: 300, y: 40 });
+    expect(input.consumePressed('shoot')).toBe(true);
+    expect(input.isHeld('shoot')).toBe(false);
+    expect(input.aimDirection(now())).toBeNull();
+    expect(input.pointer(now())).toEqual({ x: 300, y: 40 });
+    expect(input.touchAim).toBe(true);
+    canvas.dispatchEvent(ptr('pointermove', { x: 5, y: 5 }));
+    expect(input.touchAim).toBe(false);
+  });
+
   it('en el mando RT dispara y correr queda solo en RB', () => {
     expect(GAMEPAD_BUTTONS.shoot).toContain(7);
     expect(GAMEPAD_BUTTONS.run).toEqual([5]);

@@ -130,16 +130,38 @@ test('el HUD muestra la pistola y baja la munición al disparar', async ({ page 
   await expect(hud).toHaveAttribute('data-ammo', `${mag} / ${reserve}`);
 });
 
-test('en el móvil, Disparar dispara la pistola', async ({ page, isMobile }) => {
+test('en el móvil, tocar la derecha de la pantalla dispara hacia ahí', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'solo con controles táctiles');
   await ready(page);
-  const shootBtn = page.locator('.touch-btn[data-action="shoot"]');
-  await expect(shootBtn).toBeVisible();
   await page.evaluate(() => window.__ccc!.aimAt(null));
-  await shootBtn.tap();
+  const vp = page.viewportSize()!;
+  await page.touchscreen.tap(vp.width * 0.7, vp.height * 0.5);
   await expect
     .poll(() => page.evaluate(() => window.__ccc!.incidents().some((i) => i.type === 'shot_fired' && i.detail === 'pistol')))
     .toBe(true);
+  // "Derecha" en pantalla = +X y -Z en el mundo.
+  const shot = await page.evaluate(() => window.__ccc!.incidents().find((i) => i.type === 'shot_fired' && i.actor === 'player')!);
+  expect(shot.dirX).toBeGreaterThan(0.5);
+  expect(shot.dirZ).toBeLessThan(-0.5);
+});
+
+test('en el móvil, arrastrar a la derecha dispara en esa dirección, también a la izquierda', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'solo con controles táctiles');
+  await ready(page);
+  await page.evaluate(() => window.__ccc!.aimAt(null));
+  const vp = page.viewportSize()!;
+  const [x, y] = [vp.width * 0.7, vp.height * 0.5];
+  const shots = () => page.evaluate(() => window.__ccc!.incidents().filter((i) => i.type === 'shot_fired' && i.actor === 'player'));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 50, y, { steps: 4 });
+  // Mantenerlo sigue disparando.
+  await expect.poll(async () => (await shots()).length).toBeGreaterThan(1);
+  await page.mouse.up();
+  for (const s of await shots()) {
+    expect(s.dirX).toBeLessThan(-0.5);
+    expect(s.dirZ).toBeGreaterThan(0.5);
+  }
 });
 
 test('recoger la bazuca la equipa sola, Q cambia entre armas y disparar derriba de un cohetazo', async ({ page }) => {

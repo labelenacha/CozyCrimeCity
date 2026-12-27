@@ -83,6 +83,9 @@ export function stepArsenal(a: Arsenal, input: ArsenalInput, dt: number): 'fired
   }
   if (s.mag === 0) {
     a.cooldown = WEAPONS[a.current].fireInterval;
+    // Sin balas ni reserva: pasa a otra arma que sirva (en táctil no hay botón para cambiar).
+    const next = a.owned.find((id) => WEAPONS[id].kind === 'melee' || a.ammo[id].mag + a.ammo[id].reserve > 0);
+    if (next) a.current = next;
     return 'click';
   }
   s.mag--;

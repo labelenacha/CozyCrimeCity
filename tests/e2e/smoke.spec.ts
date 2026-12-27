@@ -291,6 +291,24 @@ test.describe('móvil', () => {
     expect(end.z - start.z).toBeLessThan(-0.5);
   });
 
+  test('el stick a medias camina y a fondo corre', async ({ page }) => {
+    await ready(page);
+    const vp = page.viewportSize()!;
+    const x = vp.width * 0.2;
+    const y = vp.height * 0.6;
+    const anim = () => page.evaluate(() => window.__ccc!.playerState().anim);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 30);
+    await expect.poll(anim).toBe('walk');
+    await page.waitForTimeout(300);
+    expect(await anim()).toBe('walk');
+    await page.mouse.move(x, y - 60);
+    await expect.poll(anim).toBe('run');
+    await page.mouse.up();
+    await expect.poll(anim).toBe('idle');
+  });
+
   test('el botón Saltar hace saltar', async ({ page }) => {
     await ready(page);
     const btn = page.locator('.btn-jump');

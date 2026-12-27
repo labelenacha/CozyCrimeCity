@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { HotlineAudio } from './core/audio';
 import { GameLoop } from './core/game-loop';
 import { Input } from './core/input';
+import { screenToGround } from './core/iso';
 import { wrapAngle } from './core/math';
 import { EXECUTION, type ScoreRank } from './data/hotline';
 import { MASKS, nextMask, type MaskId } from './data/masks';
@@ -479,12 +480,20 @@ async function boot(): Promise<void> {
   let fireSmoke = 0;
   /** Altura del suelo bajo cada cajita (fija: se calcula una vez). */
   const boxGround = new Map<string, number>();
-  /** Punto del suelo (a la altura `y`) bajo el mouse, o `null`. */
+  /** Punto del suelo (a la altura `y`) bajo el mouse o el toque, o hacia donde apunta el stick; si no, `null`. */
   const aimRaycaster = new THREE.Raycaster();
   const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const aimHit = new THREE.Vector3();
   const pointerOnGround = (y: number): { x: number; z: number } | null => {
-    const p = input.pointer(performance.now() / 1000);
+    const now = performance.now() / 1000;
+    const dir = input.aimDirection(now);
+    if (dir) {
+      // A fondo = alcance del arma: así se regula también dónde cae la molotov.
+      const g = screenToGround(dir, rig.yaw);
+      const range = WEAPONS[arsenal.current].range;
+      return { x: player.current.x + g.x * range, z: player.current.z + g.z * range };
+    }
+    const p = input.pointer(now);
     if (!p) return null;
     const el = renderer.domElement;
     if (el.clientWidth === 0 || el.clientHeight === 0) return null;
@@ -1508,7 +1517,8 @@ async function boot(): Promise<void> {
       }
 
       // Cámara Look-Ahead estilo Hotline Miami + Screen Shake.
-      const lookAim = !activeVehicle ? (forcedAim ?? pointerOnGround(renderPos.y)) : null;
+      // Con el dedo no: la cámara saltaría en cada toque.
+      const lookAim = !activeVehicle ? (forcedAim ?? (input.touchAim ? null : pointerOnGround(renderPos.y))) : null;
       if (lookAim) {
         const offset = computeLookAhead(
           lookAim.x - renderPos.x,

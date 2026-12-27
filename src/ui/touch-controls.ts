@@ -2,6 +2,10 @@ import type { ButtonAction, Input } from '../core/input';
 import { joystickVector, knobOffset } from './joystick';
 
 const JOYSTICK_RADIUS = 56;
+/** Magnitud del stick (0..1) desde la que el gatito corre; por debajo camina. */
+const RUN_THRESHOLD = 0.85;
+/** Zona muerta del stick de apuntar: por debajo cuenta como toque corto. */
+const AIM_DEADZONE = 0.3;
 
 interface ButtonDef {
   action: ButtonAction;
@@ -11,11 +15,7 @@ interface ButtonDef {
 
 const FOOT_BUTTONS: readonly ButtonDef[] = [
   { action: 'jump', label: 'Saltar', className: 'btn-jump' },
-  { action: 'run', label: 'Correr', className: 'btn-run' },
   { action: 'interact', label: 'Acción', className: 'btn-action' },
-  { action: 'attack', label: '¡Poc!', className: 'btn-attack' },
-  { action: 'shoot', label: 'Disparar', className: 'btn-shoot' },
-  { action: 'switchWeapon', label: 'Cambiar', className: 'btn-switch' },
 ];
 
 const DRIVE_BUTTONS: readonly ButtonDef[] = [
@@ -28,19 +28,28 @@ export type TouchMode = 'foot' | 'driving';
 
 /**
  * Controles táctiles sobre el canvas: joystick flotante en la mitad izquierda
- * (aparece donde se apoya el pulgar) y botones tipo pegatina a la derecha.
+ * (aparece donde se apoya el pulgar; a fondo, corre) y botones tipo pegatina a la derecha.
+ * El resto de la mitad derecha apunta: arrastrar dispara en esa dirección (stick) y un toque corto,
+ * hacia el punto tocado.
  */
 export class TouchControls {
   readonly root: HTMLDivElement;
   private readonly zone: HTMLDivElement;
   private readonly base: HTMLDivElement;
   private readonly knob: HTMLDivElement;
+  private readonly aimZone: HTMLDivElement;
+  private readonly aimBase: HTMLDivElement;
+  private readonly aimKnob: HTMLDivElement;
   private readonly footGroup: HTMLDivElement;
   private readonly driveGroup: HTMLDivElement;
   private readonly footActionBtn: HTMLButtonElement;
   private mode: TouchMode = 'foot';
   private pointerId: number | null = null;
   private origin = { x: 0, y: 0 };
+  private aimPointerId: number | null = null;
+  private aimOrigin = { x: 0, y: 0 };
+  /** Si el dedo salió de la zona muerta: ya no es un toque corto. */
+  private aimDragged = false;
 
   constructor(
     private readonly input: Input,
@@ -53,6 +62,13 @@ export class TouchControls {
     this.base.appendChild(this.knob);
     this.zone.appendChild(this.base);
     this.root.appendChild(this.zone);
+
+    this.aimZone = el('div', 'stick-zone aim-zone');
+    this.aimBase = el('div', 'stick-base');
+    this.aimKnob = el('div', 'stick-knob');
+    this.aimBase.appendChild(this.aimKnob);
+    this.aimZone.appendChild(this.aimBase);
+    this.root.appendChild(this.aimZone);
 
     this.footGroup = el('div', 'touch-buttons');
     let actionBtn!: HTMLButtonElement;
@@ -76,6 +92,10 @@ export class TouchControls {
     this.zone.addEventListener('pointermove', this.onMove);
     this.zone.addEventListener('pointerup', this.onUp);
     this.zone.addEventListener('pointercancel', this.onUp);
+    this.aimZone.addEventListener('pointerdown', this.onAimDown);
+    this.aimZone.addEventListener('pointermove', this.onAimMove);
+    this.aimZone.addEventListener('pointerup', this.onAimUp);
+    this.aimZone.addEventListener('pointercancel', this.onAimUp);
   }
 
   /** Muestra u oculta los controles (visibles por defecto solo en pantallas táctiles). */
@@ -83,7 +103,7 @@ export class TouchControls {
     this.root.classList.toggle('visible', visible);
   }
 
-  /** Cambia entre controles a pie (Saltar/Correr/Acción/¡Poc!/¡Fiu!/Cambiar) y conducción (Acelerar/Frenar/Bajar). */
+  /** Cambia entre controles a pie (Saltar/Acción) y conducción (Acelerar/Frenar/Bajar). */
   setMode(mode: TouchMode): void {
     if (this.mode === mode) return;
     this.mode = mode;
@@ -91,10 +111,6 @@ export class TouchControls {
     this.driveGroup.classList.toggle('hidden', mode !== 'driving');
     // Suelta botones virtuales del modo anterior para evitar que queden pegados.
     this.input.setVirtualButton('jump', false);
-    this.input.setVirtualButton('run', false);
-    this.input.setVirtualButton('attack', false);
-    this.input.setVirtualButton('shoot', false);
-    this.input.setVirtualButton('switchWeapon', false);
     this.input.setVirtualButton('accelerate', false);
     this.input.setVirtualButton('brake', false);
   }
@@ -149,13 +165,49 @@ export class TouchControls {
     this.base.classList.remove('active');
     this.knob.style.transform = 'translate(-50%, -50%)';
     this.input.setVirtualMove({ x: 0, y: 0 });
+    this.input.setVirtualButton('run', false);
+  };
+
+  private readonly onAimDown = (e: PointerEvent): void => {
+    // Manejando no se dispara.
+    if (this.aimPointerId !== null || this.mode === 'driving') return;
+    e.preventDefault();
+    this.aimPointerId = e.pointerId;
+    this.aimZone.setPointerCapture(e.pointerId);
+    this.aimOrigin = { x: e.clientX, y: e.clientY };
+    this.aimDragged = false;
+    this.aimBase.style.left = `${e.clientX}px`;
+    this.aimBase.style.top = `${e.clientY}px`;
+    this.aimBase.classList.add('active');
+  };
+
+  private readonly onAimMove = (e: PointerEvent): void => {
+    if (e.pointerId !== this.aimPointerId) return;
+    e.preventDefault();
+    const point = { x: e.clientX, y: e.clientY };
+    const k = knobOffset(this.aimOrigin, point, JOYSTICK_RADIUS);
+    this.aimKnob.style.transform = `translate(calc(-50% + ${k.x}px), calc(-50% + ${k.y}px))`;
+    const dir = joystickVector(this.aimOrigin, point, JOYSTICK_RADIUS, AIM_DEADZONE);
+    if (dir.x !== 0 || dir.y !== 0) this.aimDragged = true;
+    this.input.setVirtualAim(dir);
+  };
+
+  private readonly onAimUp = (e: PointerEvent): void => {
+    if (e.pointerId !== this.aimPointerId) return;
+    this.aimPointerId = null;
+    this.aimBase.classList.remove('active');
+    this.aimKnob.style.transform = 'translate(-50%, -50%)';
+    this.input.setVirtualAim({ x: 0, y: 0 });
+    if (!this.aimDragged && e.type === 'pointerup') this.input.tapShoot(this.aimOrigin);
   };
 
   private updateStick(e: PointerEvent): void {
     const point = { x: e.clientX, y: e.clientY };
     const k = knobOffset(this.origin, point, JOYSTICK_RADIUS);
     this.knob.style.transform = `translate(calc(-50% + ${k.x}px), calc(-50% + ${k.y}px))`;
-    this.input.setVirtualMove(joystickVector(this.origin, point, JOYSTICK_RADIUS));
+    const move = joystickVector(this.origin, point, JOYSTICK_RADIUS);
+    this.input.setVirtualMove(move);
+    this.input.setVirtualButton('run', Math.hypot(move.x, move.y) >= RUN_THRESHOLD);
   }
 }
 

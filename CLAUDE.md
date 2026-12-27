@@ -263,7 +263,7 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   en `src/systems/combat.ts`; estados `dizzy` → `knocked` → `getup` / `poof`, vuelo parabólico y reacciones en
   `src/systems/pedestrians.ts` (esquivar según `dodgeChance` de la personalidad; el tráfico IA no atropella).
   Incidentes nuevos: `npc_hit` (`detail` `poc`/`bonk`), `npc_knocked`, `npc_run_over`, `npc_poofed`, `police_called`, `player_hit`.
-  Efectos en `src/render/effects.ts` (escuchan el bus). Control: `J` / botón táctil "¡Poc!".
+  Efectos en `src/render/effects.ts` (escuchan el bus). Control: `J` (en táctil no hay golpe).
 - Ganchos `window.__ccc` de H5: `face`, `playerStunned`, `punches`, `placePedestrian`; `pedestrians()` incluye `y` y `reaction`.
 - Armas reales (H6 — **implementado 21 dic 2026**): reemplaza las armas de juguete anteriores (`bubble`/`confetti`)
   por el **rifle de asalto AK-47** (`src/data/weapons.ts`, `src/systems/weapons.ts`, `src/systems/projectiles.ts`,
@@ -274,7 +274,8 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   `src/systems/pedestrians.ts` y `src/render/pedestrian-renderer.ts`, y HUD con silueta del AK-47 en `src/ui/weapon-hud.ts`.
   Controles: `K` o clic izquierdo dispara (en PC se apunta al mouse si se movió hace ≤ 2 s; si no, auto-apuntado en un
   cono de 40°), `R` recarga, `Q` cambia de arma; mando: RT dispara (correr queda en RB), cruceta izq./der. cambia,
-  abajo recarga; táctil: botones "Disparar" y "Cambiar". No se dispara manejando.
+  abajo recarga; táctil (27 dic 2026): la mitad derecha es un stick de apuntar (arrastrar y mantener dispara en esa dirección; un toque corto, hacia el punto),
+  el stick a fondo corre y solo quedan los botones `Acción` y `Saltar`. Al agotar un arma se pasa sola a otra con munición. No se dispara manejando.
   Incidentes: `shot_fired`, `npc_shot` (`detail`: `ak47`), `npc_wounded`, `npc_downed`, `npc_bleed`, `vehicle_shot`, `pickup_taken`.
 - Sangre y desmembramiento (23 dic 2026): datos en `DISMEMBER` (`src/data/combat.ts`). El primer balazo deja **marca**;
   desde el segundo, la extremidad alcanzada **se arranca** (`Pedestrian.lost`, `bulletMarks`; en vida pierde a lo más una
