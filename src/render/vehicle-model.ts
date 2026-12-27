@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { VEHICLES, type VehicleKind } from '../data/vehicles';
+import { VEHICLES, isMotorcycleKind, type VehicleKind } from '../data/vehicles';
 import type { Vehicle } from '../entities/vehicle';
 import { SEA_SURFACE_Y } from '../world/city/sea';
 import { BlobShadow } from './blob-shadow';
@@ -118,10 +118,13 @@ export class VehicleModel {
     this.sync(1);
   }
 
-  /** Asiento del conductor en el mundo, siguiendo la pose dibujada (llamar después de `sync`). */
-  seatPosition(out: THREE.Vector3): THREE.Vector3 {
-    const { height, seatOffset: o } = this.vehicle.spec;
-    return out.set(o.x, -height * 0.5 + o.y, o.z).applyQuaternion(this.root.quaternion).add(this.root.position);
+  /** Asiento del conductor o del pasajero en el mundo, siguiendo la pose dibujada (llamar después de `sync`). */
+  seatPosition(out: THREE.Vector3, passenger = false): THREE.Vector3 {
+    const { kind, height, seatOffset: o } = this.vehicle.spec;
+    // De pasajero: detrás en las motos; al lado en los autos.
+    const x = passenger ? -o.x : o.x;
+    const z = passenger && isMotorcycleKind(kind) ? o.z - 0.36 : o.z;
+    return out.set(x, -height * 0.5 + o.y, z).applyQuaternion(this.root.quaternion).add(this.root.position);
   }
 
   /** Actualiza posición interpolada, giro de ruedas, manubrio y línea de agua. */

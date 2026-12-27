@@ -82,7 +82,7 @@ test.describe('multijugador', () => {
 
   test('los autos se comparten', async ({ browser }) => {
     test.setTimeout(120_000);
-    const { a, b, idA, errors } = await pair(browser);
+    const { a, b, idA, idB, errors } = await pair(browser);
 
     // Ana maneja y Beto ve moverse el mismo auto con ella adentro.
     const car = await a.evaluate(() => window.__ccc!.vehicles().find((v) => v.id === 'compact-plaza-s')!);
@@ -105,13 +105,45 @@ test.describe('multijugador', () => {
       .toBeLessThan(0.1);
 
 
-    // Beto se sube con Ana adentro: la baja y maneja él.
+    // Beto toca una vez con Ana adentro: va de pasajero y Ana sigue al volante.
+    await expect.poll(async () => Math.abs((await seen()).speed), { timeout: 15_000 }).toBeLessThan(0.6);
     const at = await seen();
-    await goTo(b, at.x, at.z - 1.8);
+    // El auto rodó después de que Ana bajara: también tiene que volver a acercarse.
+    await Promise.all([goTo(a, at.x, at.z - 1.6), goTo(b, at.x, at.z - 1.8)]);
     await a.keyboard.press('KeyE');
     await expect.poll(() => a.evaluate(() => window.__ccc!.driving()?.vehicleId)).toBe('compact-plaza-s');
     await b.keyboard.press('KeyE');
     await expect.poll(() => b.evaluate(() => window.__ccc!.driving()?.vehicleId)).toBe('compact-plaza-s');
+    expect((await me(b)).passenger).toBe(true);
+    expect(await a.evaluate(() => window.__ccc!.driving()?.vehicleId)).toBe('compact-plaza-s');
+    expect((await other(a, idB))?.car).toBe(0);
+    const from = await seen();
+    await a.keyboard.down('KeyS');
+    await expect.poll(async () => Math.hypot((await seen()).x - from.x, (await seen()).z - from.z), { timeout: 15_000 }).toBeGreaterThan(1);
+    await a.keyboard.up('KeyS');
+    await expect.poll(async () => Math.abs((await seen()).speed), { timeout: 15_000 }).toBeLessThan(0.6);
+    if (process.env.SHOTS) await b.screenshot({ path: `${process.env.SHOTS}/pasajero.png` });
+    await b.keyboard.press('KeyE');
+    await expect.poll(() => b.evaluate(() => window.__ccc!.driving())).toBeNull();
+    expect(await a.evaluate(() => window.__ccc!.driving()?.vehicleId)).toBe('compact-plaza-s');
+
+    // Dos toques seguidos: la baja y maneja él.
+    await b.evaluate(
+      () =>
+        new Promise<void>((done) => {
+          const tap = () => ['keydown', 'keyup'].forEach((t) => window.dispatchEvent(new KeyboardEvent(t, { code: 'KeyE' })));
+          // El segundo toque va apenas el juego registró el primero: sin GPU, dos muy juntos caen en el mismo cuadro.
+          const second = () => {
+            if (document.querySelector('.btn-action')!.textContent !== '¡Robar!') return void requestAnimationFrame(second);
+            tap();
+            done();
+          };
+          tap();
+          second();
+        }),
+    );
+    await expect.poll(() => b.evaluate(() => window.__ccc!.driving()?.vehicleId)).toBe('compact-plaza-s');
+    expect((await me(b)).passenger).toBe(false);
     await expect.poll(() => a.evaluate(() => window.__ccc!.driving())).toBeNull();
     await expect(a.locator('.online-feed')).toContainText('Beto te robó el auto');
 

@@ -24,7 +24,7 @@ const DRIVE_BUTTONS: readonly ButtonDef[] = [
   { action: 'interact', label: 'Bajar', className: 'btn-action' },
 ];
 
-export type TouchMode = 'foot' | 'driving';
+export type TouchMode = 'foot' | 'driving' | 'passenger';
 
 /**
  * Controles táctiles sobre el canvas: joystick flotante en la mitad izquierda
@@ -103,12 +103,13 @@ export class TouchControls {
     this.root.classList.toggle('visible', visible);
   }
 
-  /** Cambia entre controles a pie (Saltar/Acción) y conducción (Acelerar/Frenar/Bajar). */
+  /** Cambia entre controles a pie (Saltar/Acción), conducción (Acelerar/Frenar/Bajar) y pasajero (Bajar). */
   setMode(mode: TouchMode): void {
     if (this.mode === mode) return;
     this.mode = mode;
     this.footGroup.classList.toggle('hidden', mode !== 'foot');
-    this.driveGroup.classList.toggle('hidden', mode !== 'driving');
+    this.driveGroup.classList.toggle('hidden', mode === 'foot');
+    this.driveGroup.classList.toggle('passenger', mode === 'passenger');
     // Suelta botones virtuales del modo anterior para evitar que queden pegados.
     this.input.setVirtualButton('jump', false);
     this.input.setVirtualButton('accelerate', false);
@@ -169,8 +170,8 @@ export class TouchControls {
   };
 
   private readonly onAimDown = (e: PointerEvent): void => {
-    // Manejando no se dispara.
-    if (this.aimPointerId !== null || this.mode === 'driving') return;
+    // En un vehículo no se dispara.
+    if (this.aimPointerId !== null || this.mode !== 'foot') return;
     e.preventDefault();
     this.aimPointerId = e.pointerId;
     this.aimZone.setPointerCapture(e.pointerId);

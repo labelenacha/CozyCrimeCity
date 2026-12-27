@@ -215,6 +215,10 @@ body[data-ready='true'] .loading {
   background: #bfe6c8;
 }
 
+.driving-buttons.passenger :is(.btn-accel, .btn-brake) {
+  display: none;
+}
+
 .btn-brake {
   right: 104px;
   bottom: 6px;

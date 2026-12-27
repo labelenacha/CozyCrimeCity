@@ -311,6 +311,8 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   - **Servidor** (`server/src/`): `game.rs` (reglas, sin red, con tests), `world.rs` (datos y rayos), `main.rs` (conexiones). Decide cajitas, munición,
     balas, fuego, vida (100), muertes, quién maneja y explosiones; el cliente mueve a su gato y el servidor rechaza saltos imposibles.
   - **Autos:** cada uno lo simula **un solo cliente** (`sim`); en los demás es cinemático (`Vehicle.driveRemote`). Subir y bajar ocurre cuando el servidor lo confirma.
+  - **Pasajeros:** con conductor adentro, un toque de `E`/`F` sube de pasajero y dos seguidos (`ONLINE.doubleTap`, 0,4 s) roban el auto; vacío, sube al instante.
+    Hasta `seats` por vehículo (motos: 2). El pasajero no maneja ni dispara, y si roban el auto sigue adentro. Lo decide `enter` en `game.rs` (`steal`).
   - **Cliente** (`src/net/`): `protocol.ts` (mismos mensajes que `game.rs`: cambiar ambos a la vez), `connection.ts`, `interp.ts`, `online.ts` (sesión);
     `src/render/avatar.ts` y `src/ui/online-hud.ts`. Con `CityLife.remoteTargets` ≠ `null` los impactos no se resuelven en el navegador.
   - Datos: `server/world.json` se genera desde `src/data`; un test de Vitest falla si quedó viejo.

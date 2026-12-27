@@ -14,8 +14,8 @@ export interface AvatarPose {
   anim: AnimState;
   weapon: WeaponId;
   down: boolean;
-  /** Si maneja: asiento, giro y pose; `hidden` cuando el techo lo tapa. */
-  seat: { position: THREE.Vector3; quaternion: THREE.Quaternion; pose: DrivingPoseInput; hidden: boolean } | null;
+  /** Si va en un vehículo: asiento, giro y pose; `hidden` cuando el techo lo tapa; `place` 0 es el conductor. */
+  seat: { position: THREE.Vector3; quaternion: THREE.Quaternion; pose: DrivingPoseInput; hidden: boolean; place: number } | null;
 }
 
 /** El personaje de otro jugador, con su nombre encima. */
@@ -57,7 +57,8 @@ export class Avatar {
     this.recoil = Math.max(0, this.recoil - dt);
     this.swing = Math.max(0, this.swing - dt);
     const at = p.seat?.position ?? p;
-    this.label.position.set(at.x, at.y + 1.45, at.z);
+    // Los nombres de quienes comparten un auto van uno sobre otro.
+    this.label.position.set(at.x, at.y + 1.45 + (p.seat?.place ?? 0) * 0.42, at.z);
     this.shadow.mesh.visible = !p.seat;
     if (!p.seat) this.shadow.update(p.x, p.y, p.z, groundY, p.facing);
     const m = this.model;

@@ -74,7 +74,7 @@ test('server/world.json está al día con src/data', async () => {
     katana_spots: KATANA_SPOTS.map(pickup),
     cars: COZY_WORLD_VEHICLES.map((d) => {
       const s = VEHICLES[d.kind];
-      return { x: d.x, y: s.groundClearance + s.height / 2, z: d.z, yaw: d.yaw, half_length: s.length / 2, half_width: s.width / 2, hp: maxHpForVehicle(d.kind) };
+      return { x: d.x, y: s.groundClearance + s.height / 2, z: d.z, yaw: d.yaw, half_length: s.length / 2, half_width: s.width / 2, seats: s.seats, hp: maxHpForVehicle(d.kind) };
     }),
     boxes,
   };

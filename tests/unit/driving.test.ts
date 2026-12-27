@@ -23,7 +23,7 @@ describe('catálogo de vehículos (datos)', () => {
     }
     for (const moto of MOTORCYCLE_KINDS) {
       expect(VEHICLES.compact.mass).toBeGreaterThan(VEHICLES[moto].mass);
-      expect(VEHICLES[moto].seats).toBe(1);
+      expect(VEHICLES[moto].seats).toBe(2);
     }
     expect(VEHICLES.compact.seats).toBe(2);
     expect(VEHICLES.car_van.seats).toBe(4);

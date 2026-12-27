@@ -1,5 +1,5 @@
 {
-"rules": {"maxPlayers":32,"nameMax":16,"maxHp":100,"punchDamage":[10,20],"runOver":[[3,25],[6.5,60],[10,100]],"blastDamage":60,"respawnTime":4,"carRespawn":20,"stealSpeed":4,"claimRadius":9,"characters":["cat"],"pickupRadius":1.1,"punchReach":1.15,"punchArc":110,"punchCooldown":0.25,"slashArc":150,"fireTime":6,"burnTime":4,"burnDps":19,"fireCarDamage":45,"carBurnRatio":0.15,"carBurnTime":5.5,"blastLethal":4.2,"blastRadius":9,"carBlastRadius":14,"carBlastDamage":75},
+"rules": {"maxPlayers":32,"nameMax":16,"maxHp":100,"punchDamage":[10,20],"runOver":[[3,25],[6.5,60],[10,100]],"blastDamage":60,"respawnTime":4,"carRespawn":20,"stealSpeed":4,"doubleTap":0.4,"claimRadius":9,"characters":["cat"],"pickupRadius":1.1,"punchReach":1.15,"punchArc":110,"punchCooldown":0.25,"slashArc":150,"fireTime":6,"burnTime":4,"burnDps":19,"fireCarDamage":45,"carBurnRatio":0.15,"carBurnTime":5.5,"blastLethal":4.2,"blastRadius":9,"carBlastRadius":14,"carBlastDamage":75},
 "bounds": [
 60,
 48
@@ -35,14 +35,14 @@
 {"x":57,"z":33,"ammo_only":false,"weapon":"katana","amount":0,"respawn":300}
 ],
 "cars": [
-{"x":-39,"y":0.6,"z":4.1,"yaw":1.5707963267948966,"half_length":1.425,"half_width":0.775,"hp":420},
-{"x":-27,"y":0.6,"z":1.9,"yaw":-1.5707963267948966,"half_length":1.425,"half_width":0.775,"hp":420},
-{"x":-52.1,"y":0.44,"z":-9,"yaw":0,"half_length":0.825,"half_width":0.38,"hp":240},
-{"x":-33,"y":0.45,"z":-19.9,"yaw":1.5707963267948966,"half_length":0.89,"half_width":0.39,"hp":240},
-{"x":-33,"y":0.66,"z":-37.9,"yaw":1.5707963267948966,"half_length":1.55,"half_width":0.8,"hp":520},
-{"x":15,"y":0.7,"z":-37.9,"yaw":1.5707963267948966,"half_length":1.575,"half_width":0.81,"hp":520},
-{"x":15,"y":0.53,"z":4.1,"yaw":1.5707963267948966,"half_length":1.45,"half_width":0.78,"hp":420},
-{"x":-15,"y":0.43000000000000005,"z":22.1,"yaw":1.5707963267948966,"half_length":0.97,"half_width":0.43,"hp":240}
+{"x":-39,"y":0.6,"z":4.1,"yaw":1.5707963267948966,"half_length":1.425,"half_width":0.775,"seats":2,"hp":420},
+{"x":-27,"y":0.6,"z":1.9,"yaw":-1.5707963267948966,"half_length":1.425,"half_width":0.775,"seats":2,"hp":420},
+{"x":-52.1,"y":0.44,"z":-9,"yaw":0,"half_length":0.825,"half_width":0.38,"seats":2,"hp":240},
+{"x":-33,"y":0.45,"z":-19.9,"yaw":1.5707963267948966,"half_length":0.89,"half_width":0.39,"seats":2,"hp":240},
+{"x":-33,"y":0.66,"z":-37.9,"yaw":1.5707963267948966,"half_length":1.55,"half_width":0.8,"seats":2,"hp":520},
+{"x":15,"y":0.7,"z":-37.9,"yaw":1.5707963267948966,"half_length":1.575,"half_width":0.81,"seats":4,"hp":520},
+{"x":15,"y":0.53,"z":4.1,"yaw":1.5707963267948966,"half_length":1.45,"half_width":0.78,"seats":2,"hp":420},
+{"x":-15,"y":0.43000000000000005,"z":22.1,"yaw":1.5707963267948966,"half_length":0.97,"half_width":0.43,"seats":2,"hp":240}
 ],
 "boxes": [
 [-39,1.35,-45,1.6,1.2,1.6,0,0,0,1],

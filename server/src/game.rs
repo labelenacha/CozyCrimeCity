@@ -61,8 +61,11 @@ pub enum ClientMsg {
         heavy: bool,
         f: f32,
     },
+    /// Sin conductor, sube al volante; si ya lo tiene, va de pasajero o, con `steal`, lo baja y maneja.
     Enter {
         car: usize,
+        #[serde(default)]
+        steal: bool,
     },
     Exit,
     Claim {
@@ -112,6 +115,7 @@ pub struct PlayerInfo {
 pub struct CarInfo {
     pose: Pose,
     driver: Option<Id>,
+    passengers: Vec<Id>,
     sim: Option<Id>,
     hp: f32,
     exploded: bool,
@@ -193,6 +197,7 @@ pub enum ServerMsg {
     Car {
         car: usize,
         driver: Option<Id>,
+        passengers: Vec<Id>,
         sim: Option<Id>,
     },
     Hit {
@@ -208,7 +213,7 @@ pub enum ServerMsg {
     },
 }
 
-/// id, x, y, z, rumbo, animación, arma, vida, auto que maneja, en llamas.
+/// id, x, y, z, rumbo, animación, arma, vida, auto en el que va, en llamas.
 pub type PlayerSnap = (Id, f32, f32, f32, f32, u8, Weapon, u32, Option<usize>, bool);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -273,6 +278,7 @@ impl Budget {
 struct Car {
     pose: Pose,
     driver: Option<Id>,
+    passengers: Vec<Id>,
     /// El cliente que calcula su física.
     sim: Option<Id>,
     moved_at: f64,
@@ -287,6 +293,15 @@ struct Car {
 }
 
 impl Car {
+    fn occupants(&self) -> impl Iterator<Item = Id> + '_ {
+        self.driver
+            .into_iter()
+            .chain(self.passengers.iter().copied())
+    }
+    fn remove(&mut self, id: Id) {
+        self.driver = self.driver.filter(|&d| d != id);
+        self.passengers.retain(|&p| p != id);
+    }
     fn yaw(&self) -> f32 {
         let [_, _, _, x, y, z, w, ..] = self.pose;
         (2.0 * (w * y + x * z)).atan2(1.0 - 2.0 * (y * y + z * z))
@@ -456,6 +471,7 @@ impl Game {
                 .map(|c| CarInfo {
                     pose: c.pose,
                     driver: c.driver,
+                    passengers: c.passengers.clone(),
                     sim: c.sim,
                     hp: c.hp,
                     exploded: c.exploded,
@@ -480,10 +496,13 @@ impl Game {
         }
         for i in 0..self.cars.len() {
             let c = &mut self.cars[i];
-            if c.driver == Some(id) || c.sim == Some(id) {
-                c.driver = c.driver.filter(|&d| d != id);
-                c.sim = c.sim.filter(|&s| s != id);
-                c.pose[7] = 0.0;
+            let simulated = c.sim == Some(id);
+            if simulated || c.occupants().any(|o| o == id) {
+                c.remove(id);
+                if simulated {
+                    c.sim = None;
+                    c.pose[7] = 0.0;
+                }
                 self.car_changed(i);
             }
         }
@@ -515,13 +534,17 @@ impl Game {
         let m = ServerMsg::Car {
             car,
             driver: c.driver,
+            passengers: c.passengers.clone(),
             sim: c.sim,
         };
         self.all(m);
     }
 
-    fn driving(&self, id: Id) -> Option<usize> {
-        self.cars.iter().position(|c| c.driver == Some(id))
+    /// Auto en el que va, al volante o de pasajero.
+    fn riding(&self, id: Id) -> Option<usize> {
+        self.cars
+            .iter()
+            .position(|c| c.occupants().any(|o| o == id))
     }
 
     pub fn handle(&mut self, id: Id, msg: ClientMsg) {
@@ -540,10 +563,10 @@ impl Game {
             }
             ClientMsg::Shoot { w, dx, dz, range } => self.shoot(id, w, dx, dz, range),
             ClientMsg::Punch { heavy, f } => self.punch(id, heavy, f),
-            ClientMsg::Enter { car } => self.enter(id, car),
+            ClientMsg::Enter { car, steal } => self.enter(id, car, steal),
             ClientMsg::Exit => {
-                if let Some(i) = self.driving(id) {
-                    self.cars[i].driver = None;
+                if let Some(i) = self.riding(id) {
+                    self.cars[i].remove(id);
                     let until = self.now + 1.0;
                     let p = self.players.get_mut(&id).expect("vivo");
                     p.run_over_until = until;
@@ -570,7 +593,7 @@ impl Game {
     }
 
     fn move_player(&mut self, id: Id, e: u32, p: [f32; 4], a: u8, w: Weapon) {
-        if p.iter().any(|v| !v.is_finite()) || self.driving(id).is_some() {
+        if p.iter().any(|v| !v.is_finite()) || self.riding(id).is_some() {
             return;
         }
         let now = self.now;
@@ -634,21 +657,31 @@ impl Game {
             c.pose = pose;
             c.dirty = true;
             c.moved_at = self.now;
-            if let Some(p) = c.driver.and_then(|d| self.players.get_mut(&d)) {
-                p.pos = [pose[0], pose[1], pose[2]];
-                p.facing = c.yaw();
+            for id in c.occupants() {
+                if let Some(p) = self.players.get_mut(&id) {
+                    p.pos = [pose[0], pose[1], pose[2]];
+                    p.facing = c.yaw();
+                }
             }
         }
     }
 
-    fn enter(&mut self, id: Id, car: usize) {
+    fn enter(&mut self, id: Id, car: usize, steal: bool) {
         let Some(c) = self.cars.get(car) else { return };
         let p = &self.players[&id];
         if c.exploded
-            || self.driving(id).is_some()
+            || self.riding(id).is_some()
             || dist(p.pos[0], p.pos[2], c.pose[0], c.pose[2]) > STEAL_REACH
             || (c.driver.is_some() && c.speed() > self.world.rules.steal_speed)
         {
+            return;
+        }
+        if c.driver.is_some() && !steal {
+            // Un asiento es del conductor.
+            if c.passengers.len() + 1 < self.world.cars[car].seats {
+                self.cars[car].passengers.push(id);
+                self.car_changed(car);
+            }
             return;
         }
         if let Some(old) = c.driver.and_then(|d| self.players.get_mut(&d)) {
@@ -681,7 +714,7 @@ impl Game {
 
     fn shoot(&mut self, id: Id, w: Weapon, dx: f32, dz: f32, range: f32) {
         let len = dx.hypot(dz);
-        if !len.is_finite() || len < 1e-3 || !range.is_finite() || self.driving(id).is_some() {
+        if !len.is_finite() || len < 1e-3 || !range.is_finite() || self.riding(id).is_some() {
             return;
         }
         let (dx, dz) = (dx / len, dz / len);
@@ -756,7 +789,7 @@ impl Game {
                     && (p.pos[1] - me[1]).abs() < 1.5
                     && in_arc(p.pos[0] - me[0], p.pos[2] - me[2], facing, reach, arc)
             })
-            .filter(|&(&o, _)| self.driving(o).is_none())
+            .filter(|&(&o, _)| self.riding(o).is_none())
             .map(|(&o, p)| (dist(p.pos[0], p.pos[2], me[0], me[2]), o))
             .collect();
         v.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -765,7 +798,7 @@ impl Game {
 
     fn punch(&mut self, id: Id, heavy: bool, f: f32) {
         let p = &self.players[&id];
-        if !f.is_finite() || self.now < p.next_punch - 0.1 || self.driving(id).is_some() {
+        if !f.is_finite() || self.now < p.next_punch - 0.1 || self.riding(id).is_some() {
             return;
         }
         let r = &self.world.rules;
@@ -807,8 +840,8 @@ impl Game {
         p.hp = 0.0;
         p.burn_until = 0.0;
         p.respawn_at = self.now + self.world.rules.respawn_time as f64;
-        if let Some(i) = self.driving(id) {
-            self.cars[i].driver = None;
+        if let Some(i) = self.riding(id) {
+            self.cars[i].remove(id);
             self.car_changed(i);
         }
         self.all(ServerMsg::Died {
@@ -864,7 +897,8 @@ impl Game {
         c.hp = 0.0;
         c.burns_until = None;
         c.respawn_at = now + back;
-        let ([x, _, z, ..], by, driver) = (c.pose, c.last_hit_by, c.driver);
+        let ([x, _, z, ..], by) = (c.pose, c.last_hit_by);
+        let occupants: Vec<Id> = c.occupants().collect();
 
         // Alguien tiene que simular a los autos sueltos que van a salir volando: el jugador más cercano.
         let nearest = self
@@ -882,13 +916,13 @@ impl Game {
             }
         }
         self.all(ServerMsg::Boom { car: i });
-        if let Some(d) = driver {
+        for d in occupants {
             self.hurt(d, by, How::Boom, max_hp, 0.0, 0.0);
         }
         let near: Vec<_> = self
             .players
             .iter()
-            .filter(|&(&id, _)| self.driving(id).is_none())
+            .filter(|&(&id, _)| self.riding(id).is_none())
             .map(|(&id, p)| (id, p.pos))
             .collect();
         for (id, p) in near {
@@ -982,7 +1016,7 @@ impl Game {
             .iter()
             .map(|(&id, p)| {
                 let [x, y, z] = p.pos.map(round);
-                let car = self.driving(id);
+                let car = self.riding(id);
                 (
                     id,
                     x,
@@ -1028,7 +1062,7 @@ impl Game {
             if id == s.by
                 || !p.alive()
                 || (p.pos[1] + 0.5 - s.pos[1]).abs() > 1.0
-                || self.driving(id).is_some()
+                || self.riding(id).is_some()
             {
                 continue;
             }
@@ -1078,7 +1112,7 @@ impl Game {
                 .filter(|&(&id, p)| {
                     id != s.by
                         && dist(p.pos[0], p.pos[2], x, z) <= burst
-                        && self.driving(id).is_none()
+                        && self.riding(id).is_none()
                 })
                 .map(|(&id, p)| (id, dir(x, z, p.pos[0], p.pos[2])))
                 .collect();
@@ -1122,9 +1156,9 @@ impl Game {
             .map(|(&id, _)| id)
             .collect();
         for id in ids {
-            let driving = self.driving(id).is_some();
+            let riding = self.riding(id).is_some();
             let p = self.players.get_mut(&id).expect("listado");
-            if driving {
+            if riding {
                 p.burn_until = 0.0;
                 continue;
             }
@@ -1153,7 +1187,7 @@ impl Game {
             if c.burns_until.is_some_and(|t| now >= t) {
                 self.explode(i);
             } else if (c.exploded && now >= c.respawn_at) || c.pose[1] < -8.0 {
-                if let Some(d) = c.driver {
+                for d in c.occupants().collect::<Vec<_>>() {
                     self.hurt(d, None, How::Water, f32::MAX, 0.0, 0.0);
                 }
                 self.cars[i] = new_car(&self.world, i, now);
@@ -1193,7 +1227,7 @@ impl Game {
                     && f.abs() <= def.half_length + 0.3
                     && r.abs() <= def.half_width + 0.3
                     && (p.pos[1] + 0.5 - c.pose[1]).abs() < 1.2
-                    && self.driving(id).is_none()
+                    && self.riding(id).is_none()
             })
             .map(|(&id, _)| id)
             .collect();
@@ -1226,7 +1260,7 @@ impl Game {
                 p.alive()
                     && dist(p.pos[0], p.pos[2], s.x, s.z) <= reach
                     && (!s.ammo_only || p.ammo.contains_key(&s.weapon))
-                    && self.driving(id).is_none()
+                    && self.riding(id).is_none()
             });
             let Some((&id, _)) = who else { continue };
             let def = &self.world.weapons[&s.weapon];
@@ -1250,6 +1284,7 @@ fn new_car(world: &World, i: usize, now: f64) -> Car {
     Car {
         pose: [d.x, d.y, d.z, 0.0, s, 0.0, c, 0.0, 0.0],
         driver: None,
+        passengers: vec![],
         sim: None,
         moved_at: f64::MIN,
         dirty: false,
@@ -1533,6 +1568,14 @@ mod tests {
         );
     }
 
+    fn enter(car: usize) -> ClientMsg {
+        ClientMsg::Enter { car, steal: false }
+    }
+
+    fn steal(car: usize) -> ClientMsg {
+        ClientMsg::Enter { car, steal: true }
+    }
+
     fn drive(g: &mut Game, id: Id, car: usize, speed: f32) {
         let mut pose = g.cars[car].pose;
         pose[7] = speed;
@@ -1552,18 +1595,18 @@ mod tests {
     fn un_auto_tiene_un_conductor_y_se_puede_robar_despacio() {
         let mut g = game();
         let (a, b) = two(&mut g);
-        g.handle(a, ClientMsg::Enter { car: 0 });
+        g.handle(a, enter(0));
         assert_eq!(g.cars[0].driver, None, "demasiado lejos");
         let (x, z) = (g.cars[0].pose[0], g.cars[0].pose[2]);
         put(&mut g, a, x + 1.5, z);
         put(&mut g, b, x - 1.5, z);
-        g.handle(a, ClientMsg::Enter { car: 0 });
+        g.handle(a, enter(0));
         assert_eq!((g.cars[0].driver, g.cars[0].sim), (Some(a), Some(a)));
         drive(&mut g, a, 0, 9.0);
-        g.handle(b, ClientMsg::Enter { car: 0 });
+        g.handle(b, steal(0));
         assert_eq!(g.cars[0].driver, Some(a), "va muy rápido");
         drive(&mut g, a, 0, 1.0);
-        g.handle(b, ClientMsg::Enter { car: 0 });
+        g.handle(b, steal(0));
         assert_eq!((g.cars[0].driver, g.cars[0].sim), (Some(b), Some(b)));
         // El que bajaron ya no mueve el auto.
         let before = g.cars[0].pose;
@@ -1574,12 +1617,78 @@ mod tests {
     }
 
     #[test]
+    fn se_puede_ir_de_pasajero_hasta_llenar_los_asientos() {
+        let mut g = game();
+        let (a, b) = two(&mut g);
+        let c = g.join("Caro", "cat").unwrap();
+        let (x, z) = (g.cars[0].pose[0], g.cars[0].pose[2]);
+        for id in [a, b, c] {
+            put(&mut g, id, x + 1.5, z);
+            g.handle(id, enter(0));
+        }
+        // El compacto tiene dos asientos: Caro se queda abajo.
+        assert_eq!(
+            (g.cars[0].driver, &g.cars[0].passengers),
+            (Some(a), &vec![b])
+        );
+        assert_eq!(g.riding(c), None);
+        // El pasajero viaja con el auto, no dispara y no lo atropella su propio auto.
+        g.cars[0].pose[0] += 1.0;
+        put(&mut g, c, 50.0, -40.0);
+        drive(&mut g, a, 0, 12.0);
+        run(&mut g, 0.1);
+        assert_eq!(g.players[&b].pos[0], g.cars[0].pose[0]);
+        assert_eq!(g.players[&b].hp, 100.0);
+        g.handle(
+            b,
+            ClientMsg::Shoot {
+                w: Weapon::Pistol,
+                dx: 0.0,
+                dz: 1.0,
+                range: 15.0,
+            },
+        );
+        assert!(g.shots.is_empty());
+        // Que el pasajero baje o se desconecte no frena al conductor.
+        g.handle(b, ClientMsg::Exit);
+        assert_eq!((g.cars[0].driver, g.riding(b)), (Some(a), None));
+        drive(&mut g, a, 0, 0.0);
+        g.handle(b, enter(0));
+        g.leave(b);
+        assert_eq!((g.cars[0].driver, g.cars[0].sim), (Some(a), Some(a)));
+        assert!(g.cars[0].passengers.is_empty());
+    }
+
+    #[test]
+    fn robar_deja_al_pasajero_y_la_explosion_mata_a_todos() {
+        let mut g = game();
+        let (a, b) = two(&mut g);
+        let c = g.join("Caro", "cat").unwrap();
+        let (x, z) = (g.cars[0].pose[0], g.cars[0].pose[2]);
+        for id in [a, b, c] {
+            put(&mut g, id, x + 1.5, z);
+        }
+        g.handle(a, enter(0));
+        g.handle(b, enter(0));
+        g.handle(c, steal(0));
+        assert_eq!(
+            (g.cars[0].driver, &g.cars[0].passengers),
+            (Some(c), &vec![b])
+        );
+        assert_eq!(g.riding(a), None);
+        put(&mut g, a, 50.0, -40.0);
+        g.explode(0);
+        assert!(!g.players[&b].alive() && !g.players[&c].alive() && g.players[&a].alive());
+        assert_eq!(g.cars[0].occupants().count(), 0);
+    }
+
+    #[test]
     fn atropellar_rapido_mata() {
         let mut g = game();
         let (a, b) = two(&mut g);
         let (x, z) = (g.cars[0].pose[0], g.cars[0].pose[2]);
         put(&mut g, a, x, z);
-        g.handle(a, ClientMsg::Enter { car: 0 });
+        g.handle(a, enter(0));
         put(&mut g, b, x + 0.5, z);
         drive(&mut g, a, 0, 12.0);
         run(&mut g, 0.05);
@@ -1598,7 +1707,7 @@ mod tests {
         let (a, b) = two(&mut g);
         let (x, z) = (g.cars[0].pose[0], g.cars[0].pose[2]);
         put(&mut g, a, x, z);
-        g.handle(a, ClientMsg::Enter { car: 0 });
+        g.handle(a, enter(0));
         let hit = g.impact(0, x, z, 1.0, 0.0, 400.0, 0.3, 0.1, false);
         g.hit_car(0, hit, Some(b));
         run(&mut g, 5.6);
@@ -1630,7 +1739,7 @@ mod tests {
             g.cars[0].hp
         );
         g.handle(a, ClientMsg::Impact { car: 999, hit });
-        g.handle(a, ClientMsg::Enter { car: 999 });
+        g.handle(a, enter(999));
         g.handle(a, ClientMsg::Claim { car: 999 });
     }
 }

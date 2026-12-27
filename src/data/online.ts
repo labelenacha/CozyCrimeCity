@@ -20,6 +20,8 @@ export const ONLINE = {
   carRespawn: 20,
   /** Si el auto va más rápido (m/s), no se puede bajar a su conductor. */
   stealSpeed: 4,
+  /** Con conductor adentro, segundos para el segundo toque: uno sube de pasajero, dos roban. */
+  doubleTap: 0.4,
   /** Distancia a la que se pide simular un auto quieto antes de chocarlo (m). */
   claimRadius: 9,
 } as const;

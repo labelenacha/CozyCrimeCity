@@ -51,8 +51,9 @@ export interface OnlineGame {
   drivingPose(v: Vehicle): DrivingPoseInput;
   groundBelow(x: number, feetY: number, z: number): number | null;
   weapon(): WeaponId;
-  driving(): Vehicle | null;
-  board(v: Vehicle): void;
+  /** Vehículo en el que va, al volante o de pasajero. */
+  riding(): Vehicle | null;
+  board(v: Vehicle, passenger: boolean): void;
   leaveCar(): void;
   /** Aparece a pie en `p` con el arsenal inicial. */
   respawn(p: { x: number; y: number; z: number }): void;
@@ -75,6 +76,7 @@ interface NetCar {
   readonly v: Vehicle;
   sim: number | null;
   driver: number | null;
+  passengers: number[];
   readonly poses: PoseBuffer<CarPose>;
   sent: CarPose | null;
   claimedAt: number;
@@ -98,6 +100,8 @@ export class OnlineSession {
   private burning = false;
   private hp: number = ONLINE.maxHp;
   private respawnIn = 0;
+  /** Primer toque sobre un auto con conductor: espera el segundo hasta que se acaba el tiempo. */
+  private tap: { car: number; left: number } | null = null;
   private readonly seat = new THREE.Vector3();
 
   constructor(
@@ -113,7 +117,7 @@ export class OnlineSession {
       if (c.exploded) v.damage.stage = 'exploded';
       else v.applyImpact({ damage: v.damage.maxHp - c.hp, lx: 0, ly: 0, lz: 0, nx: 0, ny: 0, nz: 0, radius: 0, depth: 0 });
       v.occupiedBy = c.driver === null ? 'none' : 'player';
-      return { v, sim: c.sim, driver: c.driver, poses: new PoseBuffer(mixCar), sent: null, claimedAt: -1 };
+      return { v, sim: c.sim, driver: c.driver, passengers: c.passengers, poses: new PoseBuffer(mixCar), sent: null, claimedAt: -1 };
     });
     g.pickups.forEach((p, i) => (p.respawnIn = w.pickups[i] ? 0 : p.respawn));
     for (const [x, z, ttl] of w.fires) this.fire(x, z, ttl);
@@ -141,6 +145,13 @@ export class OnlineSession {
       const pose = c.v.ai ? c.poses.at(at) : null;
       if (pose) c.v.driveRemote(pose, dt);
     }
+    if (this.tap && (this.tap.left -= dt) <= 0) {
+      const { car } = this.tap;
+      this.tap = null;
+      const c = this.cars[car]!;
+      if (c.driver !== null && c.passengers.length + 1 >= c.v.spec.seats) this.hud.say('No queda lugar: toca dos veces para robarlo');
+      else this.enter(car, false);
+    }
     this.claimNearby();
     this.sendIn -= dt;
     if (this.sendIn <= 0) this.sendState();
@@ -158,13 +169,33 @@ export class OnlineSession {
     this.net.send({ t: 'punch', heavy, f: this.g.player.loco.facing });
   }
 
-  /** Pide subir al auto o bajar del actual; ocurre cuando el servidor lo confirma. */
+  /**
+   * Pide subir al auto o bajar del actual; ocurre cuando el servidor lo confirma. Si el auto tiene conductor,
+   * un toque sube de pasajero y dos seguidos lo roban.
+   */
   interact(near: Vehicle | null): void {
-    const car = this.g.vehicles.indexOf(near!);
     if (this.dead) return;
+    if (this.g.riding()) {
+      this.sendState();
+      this.net.send({ t: 'exit' });
+    } else if (this.tap) {
+      this.enter(this.tap.car, true);
+      this.tap = null;
+    } else if (near) {
+      const car = this.g.vehicles.indexOf(near);
+      if (this.cars[car]!.driver === null) this.enter(car, false);
+      else this.tap = { car, left: ONLINE.doubleTap };
+    }
+  }
+
+  /** ¿Un segundo toque ahora robaría el auto? */
+  get canSteal(): boolean {
+    return this.tap !== null;
+  }
+
+  private enter(car: number, steal: boolean): void {
     this.sendState();
-    if (this.g.driving()) this.net.send({ t: 'exit' });
-    else if (car >= 0) this.net.send({ t: 'enter', car });
+    this.net.send({ t: 'enter', car, steal });
   }
 
   /** Un choque abolló un auto: lo informa quien lo simula y se aplica al volver del servidor. */
@@ -185,7 +216,8 @@ export class OnlineSession {
       [r.x, r.y, r.z] = pose;
       const v = car === null ? undefined : this.g.vehicles[car];
       const model = car === null ? undefined : this.g.vehicleModels[car];
-      const seat = v && model ? { position: model.seatPosition(this.seat), quaternion: model.root.quaternion, pose: this.g.drivingPose(v), hidden: v.spec.hasRoof } : null;
+      const place = car === null ? 0 : this.cars[car]!.passengers.indexOf(r.info.id) + 1;
+      const seat = v && model ? { position: model.seatPosition(this.seat, place > 0), quaternion: model.root.quaternion, pose: this.g.drivingPose(v), hidden: v.spec.hasRoof, place } : null;
       const ground = seat ? null : this.g.groundBelow(r.x, r.y, r.z);
       r.avatar.update({ x: r.x, y: r.y, z: r.z, facing: pose[3], anim: ANIMS[anim] ?? 'idle', weapon, down: hp === 0, seat }, ground, dt);
       if (hp > 0 && !seat) targets.push({ id: actor(r.info.id), x: r.x, z: r.z });
@@ -209,6 +241,7 @@ export class OnlineSession {
       id: this.me,
       hp: this.hp,
       dead: this.dead,
+      passenger: this.cars.some((c) => c.passengers.includes(this.me)),
       players: [...this.remotes.values()].map((r) => ({ id: r.info.id, name: r.info.name, x: r.x, z: r.z, weapon: r.snap?.[6] ?? null, hp: r.snap?.[7] ?? 0, car: r.snap?.[8] ?? null })),
     };
   }
@@ -355,7 +388,9 @@ export class OnlineSession {
       case 'car': {
         const c = this.cars[m.car];
         if (!c) return;
+        const drove = c.driver === this.me;
         c.driver = m.driver;
+        c.passengers = m.passengers;
         c.sim = m.sim;
         const mine = m.sim === this.me;
         if (mine === c.v.ai) {
@@ -364,11 +399,14 @@ export class OnlineSession {
           c.v.setAi(!mine);
         }
         if (m.sim === null) c.v.speed = 0;
-        const driving = this.g.driving();
-        if (m.driver === this.me && driving !== c.v) this.g.board(c.v);
-        else if (m.driver !== this.me && driving === c.v) {
+        const riding = this.g.riding();
+        const passenger = m.passengers.includes(this.me);
+        if (m.driver === this.me || passenger) {
+          this.tap = null;
+          if (riding !== c.v) this.g.board(c.v, passenger);
+        } else if (riding === c.v) {
           this.g.leaveCar();
-          if (m.driver !== null) {
+          if (drove && m.driver !== null) {
             stunPlayer(player.stun, 0, 0, 0, 0.8);
             this.hud.say(`${this.nameOf(m.driver)} te robó el auto`);
           }
@@ -415,6 +453,7 @@ export class OnlineSession {
     this.hud.say(solo ? `${this.nameOf(m.id)} ${mine ? 'caíste' : 'cayó'} ${HOW[m.how]}` : `${this.nameOf(m.by)} ➜ ${this.nameOf(m.id)} ${HOW[m.how]}`);
     if (!mine) return;
     this.dead = true;
+    this.tap = null;
     this.burning = false;
     this.respawnIn = ONLINE.respawnTime;
     // Mareado hasta reaparecer: no responde, pero la gravedad sigue.

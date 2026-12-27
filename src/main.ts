@@ -378,6 +378,8 @@ async function boot(): Promise<void> {
   const pedRenderer = new PedestrianRenderer(POPULATION.pedestrians + 24, import.meta.env.BASE_URL, weaponModels);
   stage.scene.add(pedRenderer.root);
   let activeVehicle: Vehicle | null = null;
+  /** En línea: va en `activeVehicle` pero maneja otro. */
+  let passenger = false;
   /** Partida en línea; `null` en un jugador. */
   let online: OnlineSession | null = null;
   let punches = 0;
@@ -818,13 +820,14 @@ async function boot(): Promise<void> {
   life.incidents.on('pickup_taken', (inc) => {
     effects.stars(inc.x, player.current.y + 0.7, inc.z, 6);
   });
-  /** Sienta al jugador al volante. */
-  const board = (v: Vehicle): void => {
+  /** Sienta al jugador al volante o, en línea, de pasajero. */
+  const board = (v: Vehicle, asPassenger = false): void => {
+    passenger = asPassenger;
     v.occupiedBy = 'player';
     activeVehicle = v;
     player.setDriving(true);
     rig.setTargetViewHeight(DRIVE_VIEW_HEIGHT);
-    touch.setMode('driving');
+    touch.setMode(asPassenger ? 'passenger' : 'driving');
   };
   /** Baja al jugador del vehículo actual dejándolo al costado (manual o sacado por la policía). */
   const exitActiveVehicle = (): void => {
@@ -1002,7 +1005,7 @@ async function boot(): Promise<void> {
         drivingPose,
         groundBelow,
         weapon: () => arsenal.current,
-        driving: () => activeVehicle,
+        riding: () => activeVehicle,
         board,
         leaveCar: exitActiveVehicle,
         respawn: (p) => {
@@ -1220,7 +1223,7 @@ async function boot(): Promise<void> {
           const driveInput = frozen
             ? buildDriveInput({ x: 0, y: 0 }, false, true, true)
             : buildDriveInput(frame.move, input.isHeld('accelerate'), input.isHeld('brake'), input.isHeld('jump'));
-          updateVehicles(dt, activeVehicle, driveInput);
+          updateVehicles(dt, passenger ? null : activeVehicle, driveInput);
         }
       }
 
@@ -1526,7 +1529,7 @@ async function boot(): Promise<void> {
         const vm = vehicleModels[vehicles.indexOf(activeVehicle)];
         if (vm) {
           cat.root.quaternion.copy(vm.root.quaternion);
-          vm.seatPosition(cat.root.position);
+          vm.seatPosition(cat.root.position, passenger);
         } else {
           cat.root.rotation.set(0, facing, 0);
           cat.root.position.copy(renderPos);
@@ -1568,12 +1571,16 @@ async function boot(): Promise<void> {
 
       // Pistas contextuales (táctil y escritorio).
       const near = !activeVehicle ? nearbyVehicle() : null;
-      touch.setActionLabel(near ? (near.occupiedBy !== 'none' ? 'Robar' : 'Subir') : 'Acción');
+      touch.setActionLabel(online?.canSteal ? '¡Robar!' : near ? (near.occupiedBy !== 'none' && !online ? 'Robar' : 'Subir') : 'Acción');
       if (hintEl) {
         hintEl.textContent = activeVehicle
-          ? `${activeVehicle.spec.name} · W/S: acelerar/frenar · A/D: girar · Espacio: derrape · E/F: bajar`
+          ? passenger
+            ? `${activeVehicle.spec.name} · vas de pasajero · E/F: bajar`
+            : `${activeVehicle.spec.name} · W/S: acelerar/frenar · A/D: girar · Espacio: derrape · E/F: bajar`
           : near
-            ? `E / F: ${near.occupiedBy !== 'none' ? 'robar' : 'subir a'} ${near.spec.name}`
+            ? online && near.occupiedBy !== 'none'
+              ? `E / F: ir de pasajero en ${near.spec.name} · dos veces seguidas: robar`
+              : `E / F: ${near.occupiedBy !== 'none' ? 'robar' : 'subir a'} ${near.spec.name}`
             : online
               ? 'WASD: mover · Shift: correr · Clic izq/K: disparar · J: golpear · R: recargar · Q: cambiar arma · E/F: autos'
               : 'WASD: mover · Clic izq/K: disparar · Clic der/G: lanzar arma · J/X: golpear/ejecutar · C/Alt: explorar cámara · M: máscara · H: modo letal · V: audio';

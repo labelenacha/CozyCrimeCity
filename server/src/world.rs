@@ -85,6 +85,8 @@ pub struct CarDef {
     pub yaw: f32,
     pub half_length: f32,
     pub half_width: f32,
+    /// Lugares, contando al conductor.
+    pub seats: usize,
     pub hp: f32,
 }
 

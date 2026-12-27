@@ -6,7 +6,7 @@ import type { VehicleImpactInput } from '../systems/vehicle-damage';
 
 /** x, y, z, qx, qy, qz, qw, velocidad, volante. */
 export type CarPose = [number, number, number, number, number, number, number, number, number];
-/** id, x, y, z, rumbo, animación, arma, vida, auto que maneja, en llamas. */
+/** id, x, y, z, rumbo, animación, arma, vida, auto en el que va, en llamas. */
 export type PlayerSnap = [number, number, number, number, number, number, WeaponId, number, number | null, boolean];
 
 /** La animación viaja como índice de esta lista. */
@@ -25,7 +25,8 @@ export type ClientMsg =
   | { t: 'state'; e: number; p: [number, number, number, number]; a: number; w: WeaponId; cars: [number, CarPose][] }
   | { t: 'shoot'; w: WeaponId; dx: number; dz: number; range: number }
   | { t: 'punch'; heavy: boolean; f: number }
-  | { t: 'enter' | 'claim'; car: number }
+  | { t: 'enter'; car: number; steal: boolean }
+  | { t: 'claim'; car: number }
   | { t: 'exit' }
   | { t: 'impact'; car: number; hit: VehicleImpactInput };
 
@@ -33,7 +34,7 @@ export interface Welcome {
   t: 'welcome';
   id: number;
   players: PlayerInfo[];
-  cars: { pose: CarPose; driver: number | null; sim: number | null; hp: number; exploded: boolean }[];
+  cars: { pose: CarPose; driver: number | null; passengers: number[]; sim: number | null; hp: number; exploded: boolean }[];
   pickups: boolean[];
   katana: number;
   /** x, z, segundos que le quedan. */
@@ -56,6 +57,6 @@ export type ServerMsg =
   | { t: 'hurt' | 'died'; id: number; by: number | null; how: How; dx: number; dz: number }
   | { t: 'fire'; x: number; z: number }
   | { t: 'pickup'; i: number; id: number | null }
-  | { t: 'car'; car: number; driver: number | null; sim: number | null }
+  | { t: 'car'; car: number; driver: number | null; passengers: number[]; sim: number | null }
   | { t: 'hit'; car: number; hit: VehicleImpactInput }
   | { t: 'boom'; car: number };
