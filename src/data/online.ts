@@ -26,8 +26,14 @@ export const ONLINE = {
   claimRadius: 9,
 } as const;
 
-/** Personajes del multijugador. Para sumar uno basta agregarlo aquí. */
-export const CHARACTERS = [{ id: 'cat', name: 'Gato', emoji: '🐱', model: 'models/characters/cat.glb', height: 1 }] as const;
+/** Personajes del multijugador. Para sumar uno: agregarlo aquí y correr `pnpm run server:data`. */
+export const CHARACTERS = [
+  { id: 'cat', name: 'Gato', emoji: '🐱', model: 'models/characters/cat.glb', height: 1 },
+  { id: 'giraffe', name: 'Jirafa', emoji: '🦒', model: 'models/characters/giraffe.glb', height: 1.15 },
+  // No existe un emoji de capibara: el castor es el más parecido.
+  { id: 'capybara', name: 'Capibara', emoji: '🦫', model: 'models/characters/capybara.glb', height: 1 },
+  { id: 'duck', name: 'Patito', emoji: '🦆', model: 'models/characters/duck.glb', height: 0.92 },
+] as const;
 export type CharacterId = (typeof CHARACTERS)[number]['id'];
 
 /** Celdas de calle donde aparecen los jugadores (columna, fila). */
