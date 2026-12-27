@@ -2,7 +2,7 @@ import { CURB, HOUSE_VARIANTS, PLAYGROUND_STAIRS, SIDEWALK } from '../../data/ci
 import { cellCenter, kindAt } from './map';
 import { mulberry32 } from './rng';
 import { resolveRoad, roadMask } from './roads';
-import type { CityGrid, CityLayout, PieceId, PieceInstance, RoadKind, Side } from './types';
+import type { CellKind, CityGrid, CityLayout, PieceId, PieceInstance, RoadKind, Side } from './types';
 
 const ROAD_PIECE: Record<RoadKind, PieceId> = {
   straight: 'road_straight',
@@ -19,6 +19,9 @@ const FACING: readonly { side: Side; dx: number; dz: number }[] = [
   { side: 'S', dx: 0, dz: 1 },
   { side: 'W', dx: -1, dz: 0 },
 ];
+
+/** Celdas de la base militar: por dentro no llevan cerca. */
+const BASE_KINDS: ReadonlySet<CellKind | null> = new Set<CellKind | null>(['apron', 'gate', 'runway', 'hangar', 'control']);
 
 /** Radio máximo del jitter de props dentro de una celda de parque (deja margen a la vereda). */
 const PARK_RANGE = 2.4;
@@ -137,6 +140,29 @@ export function layoutCity(grid: CityGrid): CityLayout {
         if (kind === 'factory') add('ind_factory', x, CURB, z, rot, Math.floor(rng() * 2));
         else if (kind === 'silo') add('ind_silo', x, CURB, z, rot);
         else add('ind_yard', x, CURB, z, rot, Math.floor(rng() * 3));
+        continue;
+      }
+
+      if (BASE_KINDS.has(kind)) {
+        if (!landmarks.base) landmarks.base = { x, y: CURB, z };
+        if (kind === 'runway') {
+          if (!landmarks.runway) landmarks.runway = { x, y: CURB, z };
+          // La pieza trae su borde blanco al oeste; la columna este va girada.
+          const end = kindAt(grid, col, row - 1) !== 'runway' || kindAt(grid, col, row + 1) !== 'runway';
+          add(end ? 'mil_runway_end' : 'mil_runway', x, 0, z, kindAt(grid, col - 1, row) === 'runway' ? Math.PI : 0);
+          continue;
+        }
+        add('mil_ground', x, 0, z);
+        // El hangar ocupa 2×2 celdas: la suya es la esquina noroeste. Abre hacia la pista (+X).
+        if (kind === 'hangar') add('mil_hangar', x + grid.cell / 2, CURB, z + grid.cell / 2, Math.PI / 2);
+        else if (kind === 'control') add('mil_tower', x, CURB, z);
+        if (kind === 'gate') continue;
+        const edge = grid.cell / 2 - 0.15;
+        for (const f of FACING) {
+          if (!BASE_KINDS.has(kindAt(grid, col + f.dx, row + f.dz))) {
+            add('mil_fence', x + f.dx * edge, CURB, z + f.dz * edge, f.dx === 0 ? 0 : Math.PI / 2);
+          }
+        }
         continue;
       }
 

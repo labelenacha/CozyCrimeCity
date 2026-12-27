@@ -1,5 +1,5 @@
 import { clamp } from '../core/math';
-import { isMotorcycleKind, type VehicleKind, type VehicleSpec } from '../data/vehicles';
+import { isMotorcycleKind, VEHICLES, type VehicleKind, type VehicleSpec } from '../data/vehicles';
 import type { VehicleLaunchImpulse } from './vehicle-collisions';
 
 export type VehicleDamageStage = 'intact' | 'smoke_light' | 'smoke_heavy' | 'burning' | 'exploded';
@@ -66,6 +66,8 @@ export const VEHICLE_DAMAGE = {
 } as const;
 
 export function maxHpForVehicle(kind: VehicleKind): number {
+  const own = VEHICLES[kind].maxHp;
+  if (own) return own;
   if (isMotorcycleKind(kind)) return VEHICLE_DAMAGE.motoMaxHp;
   if (kind === 'car_van' || kind === 'car_pickup' || kind === 'police') {
     return VEHICLE_DAMAGE.heavyCarMaxHp;

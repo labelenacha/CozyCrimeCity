@@ -4,33 +4,34 @@ import type { VehicleSpawnDef } from '../vehicles';
 import type { PickupSpot } from '../weapons';
 
 /**
- * Mapa completo de CozyCrimeCity: 20×16 celdas de 6 m (120 × 96 m) con 4 zonas activas y terreno baldío:
+ * Mapa completo de CozyCrimeCity: 30×16 celdas de 6 m (180 × 96 m) con 5 zonas activas y terreno baldío:
  * - Noroeste (cols 0–8, filas 0–3): Zona de Granja (`C` plantaciones, `B` granero, `c` casitas chicas, `M` molinos, `G` ganado)
  * - Noreste (cols 10–19, filas 0–3): Zona Industrial (`F` fábricas, `I` silos, `K` contenedores)
  * - Suroeste (cols 0–8, filas 5–10): El Poblado (`H` casas, `P` plaza 2×2, `T` parques, `J` juegos, comisaría)
  * - Sureste (cols 10–19, filas 5–10): Terreno baldío (`.`) con plaza y parques sin torres altas que tapen la cámara
- * - Costa sur (cols 0–19, filas 12–15): Zona de Playa (`S` arena con quitasoles/toallas/palmeras y NPCs, `W` agua)
+ * - Este (cols 21–29, filas 0–11): Base militar (`A` losa, `E` entrada, `U` hangar 2×2, `O` torre de control, `R` pista norte–sur)
+ * - Costa sur (cols 0–29, filas 12–15): Zona de Playa (`S` arena con quitasoles/toallas/palmeras y NPCs, `W` agua)
  */
 export const COZY_WORLD: CityMapDef = {
   name: 'cozy-world',
   cell: 6,
   rows: [
-    'C#CcBM#GG#FKIF#FKI#F',
-    '####################',
-    'C#CCBc#GG#F.KF#I.F#I',
-    'G#CcMC#GG#KKIF#FK.#F',
-    '####################',
-    'H#HHTH#HH#..T.#...#.',
-    'H#PPTH#HH#.PP.#.T.#.',
-    'H#PP.H#HH#.PP.#...#.',
-    '####################',
-    'T#HHTH#TT#..T.#...#T',
-    'H#HJ.H#HH#....#.T.#.',
-    '####################',
-    'SSSSSSSSSSSSSSSSSSSS',
-    'SSSSSSSSSSSSSSSSSSSS',
-    'WWWWWWWWWWWWWWWWWWWW',
-    'WWWWWWWWWWWWWWWWWWWW',
+    'C#CcBM#GG#FKIF#FKI#F.OAAAAARRA',
+    '#####################AAAAAARRA',
+    'C#CCBc#GG#F.KF#I.F#I#AUAAAARRA',
+    'G#CcMC#GG#KKIF#FK.#F#AAAAAARRA',
+    '#####################AAAAAARRA',
+    'H#HHTH#HH#..T.#...#.#AUAAAARRA',
+    'H#PPTH#HH#.PP.#.T.#.#AAAAAARRA',
+    'H#PP.H#HH#.PP.#...#.#AAAAAARRA',
+    '#####################EAAAAARRA',
+    'T#HHTH#TT#..T.#...#T#AAAAAARRA',
+    'H#HJ.H#HH#....#.T.#.#AAAAAARRA',
+    '#####################AAAAAARRA',
+    'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSS',
+    'SSSSSSSSSSSSSSSSSSSSSSSSSSSSSS',
+    'WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW',
+    'WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW',
   ],
   seed: 7,
   // Plaza 2×2 del poblado (filas 6–7, cols 2–3).
@@ -122,6 +123,15 @@ export const COZY_WORLD_VEHICLES: readonly VehicleSpawnDef[] = [
     color: '#9bc7d8',
     hasDriver: false,
   },
+  // Base militar: avionetas en la cabecera norte de la pista (miran al sur), tanques y livianos junto a la entrada.
+  { id: 'plane-1', kind: 'plane', ...roadSpot(27, 1), yaw: 0, color: '#f7d58b', hasDriver: false },
+  { id: 'plane-2', kind: 'plane', ...roadSpot(28, 1), yaw: 0, color: '#9bc7d8', hasDriver: false },
+  { id: 'tank-1', kind: 'tank', ...roadSpot(24, 2, 1.5, 3), yaw: Math.PI / 2, color: '#9aa878', hasDriver: false },
+  { id: 'tank-2', kind: 'tank', ...roadSpot(24, 5, 1.5, 3), yaw: Math.PI / 2, color: '#c9b68a', hasDriver: false },
+  { id: 'quad-1', kind: 'quad', ...roadSpot(22, 10), yaw: Math.PI, color: '#9aa878', hasDriver: false },
+  { id: 'quad-2', kind: 'quad', ...roadSpot(23, 10, -3), yaw: Math.PI, color: '#c9b68a', hasDriver: false },
+  { id: 'moto-military-1', kind: 'moto_military', ...roadSpot(24, 10, -3), yaw: Math.PI, color: '#9aa878', hasDriver: false },
+  { id: 'moto-military-2', kind: 'moto_military', ...roadSpot(24, 10), yaw: Math.PI, color: '#c9b68a', hasDriver: false },
 ];
 
 /** Armas flotando y girando repartidas en el poblado y las zonas nuevas (entregan arma o munición nueva). */

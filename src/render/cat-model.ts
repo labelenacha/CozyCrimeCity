@@ -148,6 +148,8 @@ function getDrivingPoseConfig(kind: VehicleKind): DrivingPoseConfig {
   if (kind === 'scooter' || kind === 'moto_sport' || kind === 'moto_cruiser') {
     return DRIVING_POSES[kind];
   }
+  if (kind === 'moto_military') return DRIVING_POSES.moto_cruiser;
+  if (kind === 'quad') return DRIVING_POSES.scooter;
   return DRIVING_POSES.car_convertible;
 }
 

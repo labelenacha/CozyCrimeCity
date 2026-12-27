@@ -80,6 +80,11 @@ const NOT_WALKABLE: ReadonlySet<CellKind> = new Set([
   'yard',
   'tower',
   'water',
+  'apron',
+  'gate',
+  'runway',
+  'hangar',
+  'control',
 ]);
 
 export class WalkGraph {

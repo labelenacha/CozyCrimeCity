@@ -1037,3 +1037,96 @@ def build_police_station() -> list:
         shapes.append(box(ax, cy, az, 0.04, 0.04, cw, 'metalLight', 0.008))
     shapes.append(blob(ax, roof_y + 1.21, az, 0.075, 'policeRed', 1.0, 1))
     return shapes
+
+
+# --- 11. Base militar: hangar 2×2 celdas, torre de control y cerca -----------------------------
+
+def build_mil_hangar() -> list:
+    """Hangar de chapa en arco, abierto al frente (+Z): los vehículos entran."""
+    shapes = [box(0, 0.0, 0, 9.0, 0.03, 9.0, 'stoneDark', 0.0)]
+    rx, ry, base = 4.6, 3.0, 1.4
+
+    def rib(cz: float, depth: float, thick: float, grow: float, color: str, n: int = 12) -> None:
+        """Arco de paneles entre los dos muros, con el espesor hacia afuera."""
+        for i in range(n):
+            a0, a1 = math.pi * i / n, math.pi * (i + 1) / n
+            x0, y0 = (rx + grow) * math.cos(a0), (ry + grow) * math.sin(a0)
+            x1, y1 = (rx + grow) * math.cos(a1), (ry + grow) * math.sin(a1)
+            length = math.hypot(x1 - x0, y1 - y0) + 0.05
+            tilt = math.degrees(math.atan2(y0 - y1, x0 - x1))
+            panel = box(0, 0, 0, length, thick, depth, color, 0.0, bottom=True)
+            shapes.append(transform(panel, move((x0 + x1) / 2, base + (y0 + y1) / 2, cz) @ rot_z(tilt)))
+
+    rib(0, 9.1, 0.1, 0.0, 'milOlive')
+    for cz in (-4.45, -1.5, 1.5, 4.45):
+        rib(cz, 0.32, 0.12, 0.08, 'milOliveDark')
+    for sx in (-1, 1):
+        shapes.append(box(sx * 4.6, 0, 0, 0.26, 1.5, 9.1, 'milOlive', 0.0))
+        shapes.append(box(sx * 4.6, 0, 0, 0.4, 0.4, 9.3, 'indConcrete', 0.03))
+        for cz in (-4.45, -1.5, 1.5, 4.45):
+            shapes.append(box(sx * 4.66, 0, cz, 0.4, 1.5, 0.32, 'milOliveDark', 0.02))
+        # Marcas amarillas y faroles de la entrada.
+        shapes.append(box(sx * 4.6, 0, 4.66, 0.46, 1.1, 0.16, 'indAccent', 0.02))
+        shapes.append(box(sx * 4.6, 1.56, 4.7, 0.24, 0.24, 0.2, 'lampLight', 0.04))
+    back = [(rx * math.cos(math.pi * i / 12), base + ry * math.sin(math.pi * i / 12)) for i in range(13)]
+    shapes.append(transform(front_prism([(-rx, 0), (rx, 0), *back], 0.2, 'stoneBase', 0.0), move(0, 0, -4.55)))
+    shapes.append(transform(front_prism(_star_xy(0, 2.4, 0.9, 0.38), 0.06, 'milOliveDark', 0.0), move(0, 0, -4.34)))
+    # Cajas y tambores al fondo.
+    for cx, y0, cz, s in ((-3.4, 0.03, -3.6, 0.9), (-2.4, 0.03, -3.7, 0.7), (-3.3, 0.93, -3.65, 0.6)):
+        shapes.append(box(cx, y0, cz, s, s, s, 'benchWood', 0.04))
+        shapes.append(box(cx, y0 + s * 0.42, cz, s + 0.04, s * 0.14, s + 0.04, 'woodDark', 0.01))
+    for cx, cz, color in ((3.5, -3.7, 'barnRed'), (2.8, -3.8, 'milOliveDark'), (3.6, -3.0, 'shutterBlue')):
+        shapes.append(transform(frustum(0.3, 0.3, 0.03, 0.85, color, 10), move(cx, 0, cz)))
+    return shapes
+
+
+def build_mil_tower() -> list:
+    """Torre de control: fuste crema, cabina vidriada octogonal, balcón, radar y antena (7,9 m)."""
+    shapes = [
+        prism(round_rect(-1.6, -1.6, 1.6, 1.6, 0.2, 2), 0.0, 0.3, 'stoneDark', 0.04),
+        transform(frustum(1.55, 1.2, 0.3, 4.9, 'windmillStone', 8, False, True, False, 22.5), move(0, 0, 0)),
+        frustum(1.51, 1.475, 1.5, 0.5, 'barnRed', 8, False, True, False, 22.5),
+        frustum(1.38, 1.345, 3.3, 0.5, 'barnRed', 8, False, True, False, 22.5),
+        frustum(1.3, 1.95, 4.8, 0.42, 'stoneBase', 8, False, True, True, 22.5),
+        frustum(2.1, 2.1, 5.2, 0.14, 'milOliveDark', 8, False, True, True, 22.5),
+        frustum(1.62, 1.62, 5.34, 0.45, 'milOlive', 8, False, True, False, 22.5),
+        frustum(1.58, 1.8, 5.79, 0.8, 'windowGlass', 8, False, True, False, 22.5),
+        frustum(2.05, 1.9, 6.59, 0.26, 'milOlive', 8, False, True, True, 22.5),
+        frustum(1.5, 1.2, 6.85, 0.14, 'milOliveDark', 8, False, True, False, 22.5),
+        box(0, 0.3, 1.42, 0.8, 1.25, 0.14, 'milOliveDark', 0.02),
+        box(0, 0.35, 1.48, 0.62, 1.1, 0.1, 'milOlive', 0.02),
+    ]
+    for i in range(8):
+        a = math.radians(22.5 + 45 * i)
+        c, s = math.cos(a), math.sin(a)
+        # Parantes de la cabina (siguen la inclinación del vidrio) y baranda del balcón.
+        post = transform(box(0, 0, 0, 0.09, 0.86, 0.09, 'windowFrame', 0.0), rot_z(-15))
+        shapes.append(transform(post, move(c * 1.6, 5.77, s * 1.6) @ rot_y(-math.degrees(a))))
+        shapes.append(box(c * 2.02, 5.34, s * 2.02, 0.06, 0.42, 0.06, 'metalDark', 0.0))
+        b = math.radians(45 * i)
+        rail = box(0, 0, 0, 0.05, 0.05, 1.56, 'metalLight', 0.0, bottom=True)
+        shapes.append(transform(rail, move(math.cos(b) * 1.87, 5.72, math.sin(b) * 1.87) @ rot_y(-45 * i)))
+    shapes.append(transform(frustum(0.05, 0.03, 6.95, 0.85, 'metalDark', 6), move(-0.55, 0, -0.4)))
+    shapes.append(blob(-0.55, 7.84, -0.4, 0.09, 'policeRed'))
+    shapes.append(transform(frustum(0.07, 0.07, 6.95, 0.35, 'metalDark', 6), move(0.45, 0, 0.2)))
+    dish = frustum(0.12, 0.5, 0, 0.22, 'metalLight', 10, True, True, True)
+    shapes.append(transform(dish, move(0.45, 7.36, 0.2) @ rot_y(45) @ rot_x(60)))
+    return shapes
+
+
+def build_mil_fence() -> list:
+    """Tramo de cerca de 6 m: postes, rieles, malla de alambre y tope inclinado."""
+    shapes = []
+    for px in (-2.94, -0.98, 0.98, 2.94):
+        shapes.append(box(px, 0, 0, 0.1, 1.5, 0.1, 'metalDark', 0.01))
+        shapes.append(transform(box(0, 0, 0, 0.05, 0.3, 0.05, 'metalDark', 0.0), move(px, 1.46, 0) @ rot_x(35)))
+    for y, z in ((0.12, 0), (1.4, 0), (1.58, 0.08), (1.7, 0.16)):
+        shapes.append(box(0, y, z, 6.0, 0.035, 0.035, 'metalLight', 0.0, bottom=True))
+    for i in range(19):
+        x = -2.7 + i * 0.3
+        for deg in (-35, 35):
+            wire = box(0, -0.78, 0, 0.018, 1.56, 0.018, 'metalLight', 0.0)
+            shapes.append(transform(wire, move(x, 0.77, 0) @ rot_z(deg)))
+    shapes.append(box(0, 0.75, 0.05, 0.6, 0.4, 0.04, 'indAccent', 0.01))
+    shapes.append(box(0, 0.92, 0.075, 0.36, 0.07, 0.02, 'metalDark', 0.0))
+    return shapes

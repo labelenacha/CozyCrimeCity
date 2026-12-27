@@ -634,7 +634,7 @@ export class CityLife {
       ...(this.remoteTargets ?? []),
     ];
     const vehicles = this.vehicles
-      .filter((v) => v.active)
+      .filter((v) => v.active && !v.airborne)
       .map((v) => ({
         id: v.id,
         x: v.currentPos.x,
@@ -741,7 +741,7 @@ export class CityLife {
     const external: Obstacle[] = [];
     if (player.onFoot) external.push({ id: 'player', x: player.x, z: player.z, r: 0.4, static: false, ai: false, ped: true });
     for (const v of this.vehicles) {
-      if (!v.active || this.isTraffic(v)) continue;
+      if (!v.active || v.airborne || this.isTraffic(v)) continue;
       // Velocidad medida por desplazamiento: la del controlador de Rapier no llega a 0 estacionado.
       const vel = this.velocities.get(v);
       const still = !vel || Math.hypot(vel.vx, vel.vz) < 0.3;
@@ -773,7 +773,7 @@ export class CityLife {
     // Peatones.
     const pedVehicles: PedVehicle[] = [];
     for (const v of this.vehicles) {
-      if (!v.active) continue;
+      if (!v.active || v.airborne) continue;
       const vel = this.velocities.get(v) ?? { vx: 0, vz: 0 };
       pedVehicles.push({
         id: v.id,

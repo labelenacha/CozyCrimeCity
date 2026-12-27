@@ -38,6 +38,8 @@ BUILDINGS = {
     'ind_yard': (2.8, 3.9, True),
     'city_tower_a': (10.5, 13.0, True),
     'city_tower_b': (14.5, 18.0, True),
+    'mil_hangar': (4.2, 4.8, False),
+    'mil_tower': (7.4, 8.2, False),
 }
 PROPS = {
     # nombre: (alto_min, alto_max, necesita_tint, presupuesto_tris, tol_centro)
@@ -50,6 +52,7 @@ PROPS = {
     'beach_volleyball_net': (1.6, 2.1, False, 2400, 0.30),
     'farm_fence': (0.80, 1.05, False, 2400, 0.25),
     'farm_pasture': (0.80, 1.25, False, 2400, 2.50),
+    'mil_fence': (1.5, 1.9, False, 1400, 0.25),
 }
 PIECES = [*ROADS, *BUILDINGS, *PROPS]
 BUDGET = {

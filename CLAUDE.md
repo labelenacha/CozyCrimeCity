@@ -146,6 +146,7 @@ Reglas para los modelos:
 
 ### 3.3 Vehículos
 - Tipos iniciales: auto compacto, scooter, bus/tranvía. **[PENDIENTE: lista final]**
+- De la base militar (27 dic 2026): tanque con cañón, quad, moto militar y avioneta de 2 plazas (el segundo asiento va vacío).
 - Física arcade (aceleración, frenado, derrape leve, choques con rebote suave; las motos casi no saltan) sobre el controlador de vehículos de Rapier.
 
 ### 3.4 Sistema de "búsqueda" (wanted)
@@ -317,6 +318,14 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   - Para publicarlo: compilar el sitio con `VITE_SERVER_URL=wss://…` y poner el servidor detrás de un proxy con TLS (una página https no puede usar `ws://`).
   - Carga simulada: `cargo run --release --example load -- 32 15` en `server/` (32 jugadores: 3 % de un núcleo, 8 MB, 46 KB/s por jugador).
   - Gancho `window.__ccc.online()`. `E2E_PORT` cambia el puerto de Playwright si otra carpeta usa el 4173.
+- Base militar (27 dic 2026): el mapa creció 60 m al este (30×16 celdas). Celdas `A` losa, `E` entrada, `U` hangar (2×2; la letra va en la
+  esquina noroeste), `O` torre de control, `R` pista; la cerca sale sola en los bordes. No usan el azar del mapa ni entran peatones o tráfico.
+  Landmarks `base` y `runway`. Edificios en `art/blender/city/buildings.py` (`mil_*`); vehículos en `art/blender/vehicles/build_military.py`
+  (`run_military_pipeline.sh`).
+  - **Avioneta** (`flies` en `VEHICLES`, datos en `FLIGHT`): vuelo puro en `src/systems/flying.ts`, aplicado por `Vehicle.fly`. Con el stick va
+    hacia esa dirección, despega y sube de a poco hasta `FLIGHT.cruise`; suelto planea, baja justo sobre lo que tiene al frente y aterriza
+    donde hay espacio (nunca en el mar). Solo se baja en tierra. `Vehicle.airborne` la excluye de peatones, tráfico, balas y props.
+  - **Tanque** (`cannon`): dispara con `K`/clic (táctil: botón `Disparar`) hacia donde mira, con el proyectil de la bazuca. Solo en un jugador.
 - Panel de depuración: **F3** o la tecla `` ` `` (o `?debug` en la URL).
 - Escaleras: se ven con peldaños pero colisionan como **rampa invisible** (el autostep de Rapier
   falla al acercarse despacio). El autostep (≤ 0,35 m) queda para cordones y bordes bajos.
@@ -349,6 +358,7 @@ Plan de trabajo por hitos: ver [ROADMAP.md](ROADMAP.md) (indica en qué hito se 
 - [x] Personajes: animalitos. Protagonista: gato atigrado naranja.
 - [x] Armas y combate (rediseño 21 dic 2026): **arma de fuego real (AK-47)** diseñada desde `art/references/weapons/ak47_ref.jpg` → Gemini → modelo 3D en Blender (`public/models/weapons/ak47.glb`), disparos con **sangre** y NPCs **dañados y heridos** (reemplaza lanzaburbujas y cañón de confeti).
 - [x] Policía (H7): perritos policía a pie y en patrulla; atrapado → comisaría y multa suave.
+- [x] Base militar (27 dic 2026): al este del mapa, sin soldados ni guardias.
 - [x] Mapa inicial (H2): un primer barrio de 8×8 celdas (48 m); más barrios más adelante.
 - [x] Multijugador (27 dic 2026): servidor único en Rust, con autos compartidos desde el primer hito.
 - [ ] Alojamiento del servidor multijugador.

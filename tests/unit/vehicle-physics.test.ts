@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { VEHICLES, type VehicleKind } from '../../src/data/vehicles';
+import { FLIGHT, VEHICLES, type VehicleKind } from '../../src/data/vehicles';
 import { Vehicle } from '../../src/entities/vehicle';
 import { VehicleCollisionTracker } from '../../src/systems/vehicle-collisions';
 import { createPhysicsWorld } from '../../src/world/physics';
@@ -171,5 +171,39 @@ describe('física de vehículos (Rapier)', () => {
       expect(spec.grip).toBeLessThanOrEqual(1);
       expect(spec.driftGrip).toBeLessThanOrEqual(1);
     }
+  });
+
+  it.each(['tank', 'quad', 'moto_military', 'plane'] as const)('%s de la base reposa a la altura de su modelo y anda', async (kind) => {
+    const { v, step } = await flatGround(kind);
+    step(null, 120);
+    expect(Math.abs(v.currentPos.y - v.restHeight)).toBeLessThan(0.17);
+    step({ throttle: 1, steer: 0, handbrake: false }, 120);
+    expect(v.currentPos.z).toBeLessThan(-4);
+    expect(v.airborne).toBe(false);
+  });
+
+  it('la avioneta con piloto despega, y al bajarse el piloto vuelve a la física normal', async () => {
+    const { rapier, world } = await createPhysicsWorld();
+    world.timestep = DT;
+    world.createCollider(rapier.ColliderDesc.cuboid(300, 0.1, 300).setTranslation(0, -0.1, 0));
+    const v = new Vehicle(rapier, world, { id: 'p', kind: 'plane', x: 0, z: 0, yaw: 0, color: '#fff', hasDriver: false });
+    const sky = { halfX: 290, halfZ: 290, groundAt: () => ({ y: 0, landable: true }) };
+    const fly = (stick: { x: number; z: number } | null, n: number) => {
+      for (let i = 0; i < n; i++) {
+        v.fly(stick, DT, sky);
+        world.step();
+        v.syncFromPhysics();
+      }
+    };
+    fly({ x: 0, z: 1 }, 600);
+    expect(v.airborne).toBe(true);
+    expect(v.currentPos.y - v.restHeight).toBeCloseTo(FLIGHT.cruise, 0);
+    expect(v.currentPos.z).toBeGreaterThan(60);
+    fly({ x: 1, z: 0 }, 180);
+    expect(v.yaw).toBeCloseTo(Math.PI / 2, 1);
+    fly(null, 900);
+    expect(v.airborne).toBe(false);
+    v.update(null, DT);
+    expect(v.body.gravityScale()).toBe(1);
   });
 });

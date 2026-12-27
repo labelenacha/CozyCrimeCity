@@ -18,9 +18,9 @@ const layout = layoutCity(grid);
 const nav = buildNavGraph(grid);
 const walk = new WalkGraph(grid, nav);
 
-describe('COZY_WORLD (mapa expandido de 5 zonas)', () => {
-  it('parsea como 20×16 celdas de 6 m con las 5 zonas completas', () => {
-    expect([grid.cols, grid.rows, grid.cell]).toEqual([20, 16, 6]);
+describe('COZY_WORLD (mapa expandido de 5 zonas y base militar)', () => {
+  it('parsea como 30×16 celdas de 6 m con las 5 zonas completas', () => {
+    expect([grid.cols, grid.rows, grid.cell]).toEqual([30, 16, 6]);
     // Granja
     expect(grid.kinds).toContain('crop');
     expect(grid.kinds).toContain('barn');
@@ -41,6 +41,37 @@ describe('COZY_WORLD (mapa expandido de 5 zonas)', () => {
     // Playa
     expect(grid.kinds).toContain('beach');
     expect(grid.kinds).toContain('water');
+  });
+
+  it('la base militar tiene pista libre, hangares, torre y cerca con entrada, y los peatones no entran', () => {
+    const count = (id: PieceId) => layout.instances.filter((i) => i.piece === id).length;
+    expect([count('mil_hangar'), count('mil_tower'), count('mil_runway_end')]).toEqual([2, 1, 4]);
+    expect(count('mil_fence')).toBeGreaterThan(20);
+    for (const id of ['mil_hangar', 'mil_tower', 'mil_fence', 'mil_ground', 'mil_runway', 'mil_runway_end'] as const) {
+      expect(greyboxParts(id).length).toBeGreaterThan(0);
+    }
+    const boxes = pieceColliders(layout).map((b) => ({ b, a: boxAabb(b) }));
+    const isFree = (x: number, z: number, r: number) =>
+      !boxes.some(({ b, a }) => Math.abs(x - b.center.x) < a.hx + r && Math.abs(z - b.center.z) < a.hz + r);
+    // Pista de 60 m o más sin nada encima, y entrada abierta desde la calle.
+    for (let row = 1; row < 12; row++) {
+      for (const col of [27, 28]) {
+        const c = cellCenter(grid, col, row);
+        expect(isFree(c.x, c.z, 2.5), `${col},${row}`).toBe(true);
+      }
+    }
+    const gate = cellCenter(grid, 21, 8);
+    for (let x = gate.x - 6; x <= gate.x; x += 1) expect(isFree(x, gate.z, 1.2)).toBe(true);
+    // Todo vehículo de la base aparece despegado de muros y cercas.
+    const base = COZY_WORLD_VEHICLES.filter((v) => ['plane', 'tank', 'quad', 'moto_military'].includes(v.kind));
+    expect(base).toHaveLength(8);
+    for (const v of base) expect(isFree(v.x, v.z, 1.3), v.id).toBe(true);
+    grid.kinds.forEach((kind, i) => {
+      if (kind && ['apron', 'gate', 'runway', 'hangar', 'control'].includes(kind)) {
+        const key = `walk:${i % grid.cols},${Math.floor(i / grid.cols)}:center`;
+        expect(walk.walkable(key), key).toBe(false);
+      }
+    });
   });
 
   it('genera instancias y landmarks para granja, industrial y playa (sin torres)', () => {
