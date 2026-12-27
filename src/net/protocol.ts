@@ -20,6 +20,8 @@ export interface PlayerInfo {
   id: number;
   name: string;
   character: string;
+  /** Peatón que mueve el servidor: su `character` es una especie de `SPECIES`. */
+  npc: boolean;
 }
 
 export type How = WeaponId | 'punch' | 'bonk' | 'car' | 'boom' | 'water';

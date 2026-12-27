@@ -24,6 +24,14 @@ export const ONLINE = {
   doubleTap: 0.4,
   /** Distancia a la que se pide simular un auto quieto antes de chocarlo (m). */
   claimRadius: 9,
+  /** Peatones NPC en todo el mapa: pocos, para no recargar la red ni los teléfonos. */
+  npcs: 16,
+  /** Velocidad de los peatones al pasear y al huir (m/s). */
+  npcWalkSpeed: 1.2,
+  npcRunSpeed: 3.4,
+  /** Un disparo, herido, fuego o explosión a menos de esto (m) los hace huir, y cuánto huyen (s). */
+  npcScareRadius: 12,
+  npcFleeTime: 6,
 } as const;
 
 /** Personajes del multijugador. Para sumar uno: agregarlo aquí y correr `pnpm run server:data`. */

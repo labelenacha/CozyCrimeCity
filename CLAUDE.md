@@ -308,7 +308,7 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   Incidentes nuevos: `wanted_changed` (`detail`: nivel), `player_caught`, `police_deployed`.
 - Ganchos `window.__ccc` de H7: `wanted()`, `police()`, `setWanted(level)`, `caught()`, `station()`.
 - Multijugador (hito 1, 27 dic 2026): la pantalla de inicio ofrece «Un jugador» (igual que siempre) y «Multijugador» (nombre + personaje;
-  `CHARACTERS` en `src/data/online.ts`, gato, jirafa, capibara y patito; solo cambia el aspecto). En línea no hay NPCs, ganado, máscaras, modo letal ni lanzar armas.
+  `CHARACTERS` en `src/data/online.ts`, gato, jirafa, capibara y patito; solo cambia el aspecto). En línea no hay policía, tráfico, ganado, máscaras, modo letal ni lanzar armas.
   - **Servidor** (`server/src/`): `game.rs` (reglas, sin red, con tests), `world.rs` (datos y rayos), `main.rs` (conexiones). Decide cajitas, munición,
     balas, fuego, vida (100), muertes, quién maneja y explosiones; el cliente mueve a su gato y el servidor rechaza saltos imposibles.
   - **Heridas de los jugadores:** como las de los NPC (`DISMEMBER`), pero las decide el servidor (`Player::tear`) y viajan como bits en el orden de `ZONES`
@@ -317,11 +317,14 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   - **Autos:** cada uno lo simula **un solo cliente** (`sim`); en los demás es cinemático (`Vehicle.driveRemote`). Subir y bajar ocurre cuando el servidor lo confirma.
   - **Pasajeros:** con conductor adentro, un toque de `E`/`F` sube de pasajero y dos seguidos (`ONLINE.doubleTap`, 0,4 s) roban el auto; vacío, sube al instante.
     Hasta `seats` por vehículo (motos, quad y tanque: 2). El pasajero no maneja ni dispara, y si roban el auto sigue adentro. Lo decide `enter` en `game.rs` (`steal`).
+  - **Peatones** (27 dic 2026): 16 en todo el mapa (`ONLINE.npcs` en `src/data/online.ts`; tras cambiarlo, `pnpm run server:data`). Los mueve el servidor
+    (`step_npcs`) por los senderos exportados en `world.json`; son un `Player` con `npc`, así que comparten vida, balas, fuego, atropello y reaparición.
+    No ocupan cupo, no toman cajitas ni simulan autos: para contar solo personas se usa `humans()`. Huyen de disparos, heridos, fuego y explosiones.
   - **Cliente** (`src/net/`): `protocol.ts` (mismos mensajes que `game.rs`: cambiar ambos a la vez), `connection.ts`, `interp.ts`, `online.ts` (sesión);
     `src/render/avatar.ts` y `src/ui/online-hud.ts`. Con `CityLife.remoteTargets` ≠ `null` los impactos no se resuelven en el navegador.
   - Datos: `server/world.json` se genera desde `src/data`; un test de Vitest falla si quedó viejo.
   - Para publicarlo: compilar el sitio con `VITE_SERVER_URL=wss://…` y poner el servidor detrás de un proxy con TLS (una página https no puede usar `ws://`).
-  - Carga simulada: `cargo run --release --example load -- 32 15` en `server/` (32 jugadores: 3 % de un núcleo, 8 MB, 46 KB/s por jugador).
+  - Carga simulada: `cargo run --release --example load -- 32 15` en `server/` (32 jugadores y 16 peatones: 4 % de un núcleo, 9 MB, 65 KB/s por jugador).
   - Gancho `window.__ccc.online()`. `E2E_PORT` cambia el puerto de Playwright si otra carpeta usa el 4173.
 - Base militar (27 dic 2026): el mapa creció 60 m al este (30×16 celdas). Celdas `A` losa, `E` entrada, `U` hangar (2×2; la letra va en la
   esquina noroeste), `O` torre de control, `R` pista; la cerca sale sola en los bordes. No usan el azar del mapa ni entran peatones o tráfico.

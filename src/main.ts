@@ -1017,7 +1017,7 @@ async function boot(): Promise<void> {
       cat.root.removeFromParent();
       cat = model;
       stage.scene.add(cat.root);
-      // En línea no hay NPCs ni ganado: solo jugadores, armas y autos.
+      // En línea no hay ganado ni NPCs locales: jugadores, peatones del servidor, armas y autos.
       for (const a of life.livestock.animals) a.gone = true;
       syncLivestockColliders();
       document.body.dataset.mode = 'online';

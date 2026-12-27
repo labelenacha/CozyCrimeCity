@@ -87,6 +87,43 @@ test.describe('multijugador', () => {
     expect(errors).toEqual([]);
   });
 
+  test('los peatones son pocos, los mismos para todos y se los puede herir', async ({ browser }) => {
+    test.setTimeout(120_000);
+    const { a, b, errors } = await pair(browser);
+    const npcs = async (p: Page) => (await me(p)).players.filter((o) => o.npc);
+    await expect.poll(async () => (await npcs(a)).length).toBe(16);
+    expect((await npcs(b)).map((o) => o.id)).toEqual((await npcs(a)).map((o) => o.id));
+    await expect(a.locator('.online-count')).toHaveText(/^\d en línea$/);
+
+    // Ana dispara al que tenga más cerca hasta herir a uno: Beto ve la misma herida.
+    const wounded = async (p: Page) => (await npcs(p)).find((o) => o.hp < 100)?.id;
+    await expect
+      .poll(
+        async () => {
+          const at = await a.evaluate(() => window.__ccc!.playerPosition());
+          const d = (o: { x: number; z: number }) => Math.hypot(o.x - at.x, o.z - at.z);
+          const t = (await npcs(a)).reduce((p, q) => (d(q) < d(p) ? q : p));
+          await goTo(a, t.x, t.z - 3);
+          await a.evaluate(() => window.__ccc!.face(0));
+          if (process.env.SHOTS) await a.screenshot({ path: `${process.env.SHOTS}/peaton.png` });
+          // Auto-apuntado: no depende de dónde estaba el peatón al leer su posición.
+          await a.keyboard.press('KeyK', { delay: 500 });
+          return wounded(a);
+        },
+        { timeout: 60_000 },
+      )
+      .toBeDefined();
+    const id = (await wounded(a))!;
+    await expect.poll(async () => (await other(b, id))!.hp).toBeLessThan(100);
+    await expect
+      .poll(async () => {
+        const [sa, sb] = await Promise.all([other(a, id), other(b, id)]);
+        return Math.hypot(sa!.x - sb!.x, sa!.z - sb!.z);
+      }, { timeout: 15_000 })
+      .toBeLessThan(1);
+    expect(errors).toEqual([]);
+  });
+
   test('los autos se comparten', async ({ browser }) => {
     test.setTimeout(120_000);
     const { a, b, idA, idB, errors } = await pair(browser);
