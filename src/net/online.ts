@@ -209,7 +209,7 @@ export class OnlineSession {
       id: this.me,
       hp: this.hp,
       dead: this.dead,
-      players: [...this.remotes.values()].map((r) => ({ id: r.info.id, name: r.info.name, x: r.x, z: r.z, weapon: r.snap?.[6] ?? null, hp: r.snap?.[7] ?? 0, car: r.snap?.[8] ?? null })),
+      players: [...this.remotes.values()].map((r) => ({ id: r.info.id, name: r.info.name, character: r.info.character, x: r.x, z: r.z, weapon: r.snap?.[6] ?? null, hp: r.snap?.[7] ?? 0, car: r.snap?.[8] ?? null })),
     };
   }
 

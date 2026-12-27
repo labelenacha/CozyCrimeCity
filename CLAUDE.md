@@ -307,7 +307,7 @@ TypeScript 7.0 · Three.js 0.187 · Rapier (`rapier3d-compat`) 0.21 · Vite 8.4 
   Incidentes nuevos: `wanted_changed` (`detail`: nivel), `player_caught`, `police_deployed`.
 - Ganchos `window.__ccc` de H7: `wanted()`, `police()`, `setWanted(level)`, `caught()`, `station()`.
 - Multijugador (hito 1, 27 dic 2026): la pantalla de inicio ofrece «Un jugador» (igual que siempre) y «Multijugador» (nombre + personaje;
-  `CHARACTERS` en `src/data/online.ts`, por ahora solo el gato). En línea no hay NPCs, ganado, máscaras, modo letal ni lanzar armas.
+  `CHARACTERS` en `src/data/online.ts`, gato, jirafa, capibara y patito; solo cambia el aspecto). En línea no hay NPCs, ganado, máscaras, modo letal ni lanzar armas.
   - **Servidor** (`server/src/`): `game.rs` (reglas, sin red, con tests), `world.rs` (datos y rayos), `main.rs` (conexiones). Decide cajitas, munición,
     balas, fuego, vida (100), muertes, quién maneja y explosiones; el cliente mueve a su gato y el servidor rechaza saltos imposibles.
   - **Autos:** cada uno lo simula **un solo cliente** (`sim`); en los demás es cinemático (`Vehicle.driveRemote`). Subir y bajar ocurre cuando el servidor lo confirma.
