@@ -579,7 +579,7 @@ async function boot(): Promise<void> {
       audio.playDeath();
       return;
     }
-    stunPlayer(player.stun, inc.dirX ?? 0, inc.dirZ ?? 0, RETALIATE.push, isShot ? RETALIATE.stunTime * 0.65 : RETALIATE.stunTime);
+    stunPlayer(player.stun, inc.dirX ?? 0, inc.dirZ ?? 0, RETALIATE.push, isShot ? RETALIATE.shotStunTime : RETALIATE.stunTime);
     if (isShot) {
       effects.bloodBurst(player.current.x, player.current.y + 0.6, player.current.z, inc.dirX ?? 0, inc.dirZ ?? 0, 1);
     } else {

@@ -74,8 +74,10 @@ export const RETALIATE = {
   windup: 0.35,
   /** Empujón al gatito (m/s). */
   push: 4,
-  /** Tiempo que el gatito queda mareado (s). */
+  /** Tiempo que el gatito queda mareado por un golpe cuerpo a cuerpo (s). */
   stunTime: 1,
+  /** Tiempo breve que el gatito queda aturdido al recibir un disparo (s). */
+  shotStunTime: 0.22,
 } as const;
 
 /** Dueño de un auto robado: se levanta furioso, corre a recuperarlo, baja al gatito y le pelea (s, m, m/s). */
