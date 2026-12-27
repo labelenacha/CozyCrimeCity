@@ -1,5 +1,5 @@
 {
-"rules": {"maxPlayers":32,"nameMax":16,"maxHp":100,"punchDamage":[10,20],"runOver":[[3,25],[6.5,60],[10,100]],"blastDamage":60,"respawnTime":4,"carRespawn":20,"stealSpeed":4,"claimRadius":9,"npcs":16,"npcWalkSpeed":1.2,"npcRunSpeed":3.4,"npcScareRadius":12,"npcFleeTime":6,"characters":["cat"],"npcSpecies":["pig","capybara","giraffe","duck","bunny","fox","panda"],"pickupRadius":1.1,"punchReach":1.15,"punchArc":110,"punchCooldown":0.25,"slashArc":150,"fireTime":6,"burnTime":4,"burnDps":19,"fireCarDamage":45,"carBurnRatio":0.15,"carBurnTime":5.5,"blastLethal":4.2,"blastRadius":9,"carBlastRadius":14,"carBlastDamage":75},
+"rules": {"maxPlayers":32,"nameMax":16,"maxHp":100,"punchDamage":[10,20],"runOver":[[3,25],[6.5,60],[10,100]],"blastDamage":60,"respawnTime":4,"carRespawn":20,"stealSpeed":4,"claimRadius":9,"npcs":16,"npcWalkSpeed":1.2,"npcRunSpeed":3.4,"npcScareRadius":12,"npcFleeTime":6,"characters":["cat","giraffe","capybara","duck"],"npcSpecies":["pig","capybara","giraffe","duck","bunny","fox","panda"],"pickupRadius":1.1,"punchReach":1.15,"punchArc":110,"punchCooldown":0.25,"slashArc":150,"fireTime":6,"burnTime":4,"burnDps":19,"fireCarDamage":45,"carBurnRatio":0.15,"carBurnTime":5.5,"blastLethal":4.2,"blastRadius":9,"carBlastRadius":14,"carBlastDamage":75},
 "bounds": [
 60,
 48
